@@ -19,7 +19,7 @@ class MoneyChangingCommands {
     }
 
     ChangeMoneyCommand parse(MoneyChangingRequestBody body) {
-        return new ChangeMoneyCommand(requestId(body.requestId()), membershipId(body.targetMembershipId()), amount(body.amount()));
+        return new ChangeMoneyCommand(requestId(body.requestId()), memberNumber(body.targetMembershipId(), "targetMembershipId"), amount(body.amount()));
     }
 
     RefundMoneyCommand parse(RefundRequestBody body) {
@@ -34,9 +34,13 @@ class MoneyChangingCommands {
         }
     }
 
-    private static String membershipId(String value) {
+    String membershipId(String value) {
+        return memberNumber(value, "membershipId");
+    }
+
+    private static String memberNumber(String value, String field) {
         if (value == null || !value.matches("[0-9]{1,18}")) {
-            throw new MoneyRequestRejected("INVALID_MEMBERSHIP_ID", "Send the targetMembershipId as a member number.");
+            throw new MoneyRequestRejected("INVALID_MEMBERSHIP_ID", "Send the " + field + " as a member number.");
         }
         return value;
     }

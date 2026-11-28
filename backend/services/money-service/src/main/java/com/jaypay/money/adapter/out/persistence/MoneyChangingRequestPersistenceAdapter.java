@@ -3,13 +3,16 @@ package com.jaypay.money.adapter.out.persistence;
 import com.jaypay.common.PersistenceAdapter;
 import com.jaypay.money.application.port.out.ChangeMoneyPort;
 import com.jaypay.money.application.port.out.CreateMemberMoneyPort;
+import com.jaypay.money.application.port.out.FindTopUpsPort;
 import com.jaypay.money.application.port.out.GetMemberMoneyListPort;
 import com.jaypay.money.application.port.out.GetMemberMoneyPort;
 import com.jaypay.money.domain.MemberMoney;
 import com.jaypay.money.domain.MoneyAmount;
 import com.jaypay.money.domain.MoneyChangingRequest;
 import com.jaypay.money.domain.RequestId;
+import com.jaypay.money.domain.TopUp;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
 
 import java.util.List;
 import java.util.Optional;
@@ -17,7 +20,10 @@ import java.util.Optional;
 
 @PersistenceAdapter
 @RequiredArgsConstructor
-public class MoneyChangingRequestPersistenceAdapter implements ChangeMoneyPort, CreateMemberMoneyPort, GetMemberMoneyPort, GetMemberMoneyListPort {
+public class MoneyChangingRequestPersistenceAdapter implements ChangeMoneyPort, CreateMemberMoneyPort, GetMemberMoneyPort, GetMemberMoneyListPort,
+        FindTopUpsPort {
+
+    private static final String REMITTANCE_REQUEST_IDS = "remittance-%";
 
     private final SpringDataMoneyChangingRequestRepository moneyChangingRequestRepository;
     private final SpringDataMemberMoneyRepository memberMoneyRepository;
@@ -90,6 +96,13 @@ public class MoneyChangingRequestPersistenceAdapter implements ChangeMoneyPort, 
 
         return memberMoneyRepository.findByMembershipIdIn(longList).stream()
                 .map(MoneyChangingRequestPersistenceAdapter::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<TopUp> findTopUps(String membershipId, int limit) {
+        return moneyChangingRequestRepository.findTopUps(Long.parseLong(membershipId), REMITTANCE_REQUEST_IDS, Limit.of(limit)).stream()
+                .map(entity -> new TopUp(entity.getRequestId(), entity.getAmount(), entity.getStatus(), entity.getRequestedAt()))
                 .toList();
     }
 
