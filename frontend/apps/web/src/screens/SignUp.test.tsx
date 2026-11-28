@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { leaveFor } from '../leave'
 import { member, renderApp } from '../test/render'
 
-const password = 'Made-up-Passw0rd!'
+const password = `Aa1!-${crypto.randomUUID()}`
 
 async function fillSignUp(user: ReturnType<typeof renderApp>) {
   await user.type(await screen.findByLabelText('Name'), 'Hong Gildong')
