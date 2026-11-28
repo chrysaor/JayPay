@@ -24,7 +24,7 @@ A new component is added to this page in the PR that introduces it.
 | Playwright | Drives the customer site and the admin console of a running stack in Chromium, `make e2e`. It downloads its own Chromium on the first run | `frontend/package.json` |
 | TanStack Query | Server state in both sites | `frontend/apps/*/package.json` |
 | Node | Frontend build | `frontend/Dockerfile` |
-| nginx | Serves both sites, and proxies `/api` for the customer site | `frontend/Dockerfile` |
+| nginx | Serves the static files of the three sites | `frontend/Dockerfile` |
 
 ## Stateful dependencies and messaging
 
@@ -59,7 +59,7 @@ The local cluster mounts the same configuration files as compose, and `make veri
 | kindnet | Pod network that enforces NetworkPolicy, started with `--cni kindnet` | local cluster | minikube |
 | Helm | Renders the charts in `deploy/charts` | gate, Argo CD | `scripts/verify.sh` |
 | Argo CD, core install | Syncs the cluster from `deploy/envs/<env>` | local cluster | `scripts/verify.sh`, with the checksum of the install manifest |
-| Envoy Gateway | Controller of the Kubernetes Gateway API. It holds the routes of both sites, checks the staff token and the role of each admin route, limits the request rate of the customer API in the cluster, and runs Envoy: as the proxies of the Gateway in `deploy/envs/<env>/gateway` with a rate limit service in the cluster, and in its standalone mode in Compose. Decision [0040](decisions/0040-gateway-api-with-envoy-gateway.md) | local cluster, Compose | `scripts/verify.sh`, with the checksum of the install manifest, and `infra/docker/gateway/Dockerfile` |
+| Envoy Gateway | Controller of the Kubernetes Gateway API. It holds the routes of the three sites, checks the staff token and the role of each admin route, limits the request rate of the customer API in the cluster, and runs Envoy: as the proxies of the Gateway in `deploy/envs/<env>/gateway` with a rate limit service in the cluster, and in its standalone mode in Compose. Decision [0040](decisions/0040-gateway-api-with-envoy-gateway.md) | local cluster, Compose | `scripts/verify.sh`, with the checksum of the install manifest, and `infra/docker/gateway/Dockerfile` |
 | Envoy | The proxy that Envoy Gateway configures. The Compose image copies its binary from the Envoy image, the cluster install pulls it | local cluster, Compose | `infra/docker/gateway/Dockerfile`, the Envoy Gateway install |
 | Valkey | Holds the request counts of the gateway's rate limit service, in memory only | local cluster | `deploy/envoy-gateway/local/valkey.yaml` |
 | kubectl | Applies the bootstrap manifests and builds the Argo CD and Envoy Gateway overlays | developer machine, gate | installed by the developer, `scripts/verify.sh` |

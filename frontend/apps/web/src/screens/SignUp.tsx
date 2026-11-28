@@ -27,7 +27,7 @@ export function SignUp() {
               email: form.text('email'),
               address: form.text('address'),
               corp: form.checked('corp'),
-              password: form.text('password'),
+              password: form.raw('password'),
             })
           }}
         >

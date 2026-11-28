@@ -63,7 +63,7 @@ The Vite dev server of the admin console cannot sign in, because Keycloak accept
 
 ## Partner test site
 
-The partner test site stands for a site outside JayPay that lets a visitor sign in with their JayPay account. It calls no `/api`. It offers two buttons, and both run the Authorization Code flow with PKCE of `packages/api/src/oidc.ts` against a public Keycloak client on the same origin:
+The partner test site stands for a site outside JayPay that lets a visitor sign in with their JayPay account. It calls no `/api`. It offers two buttons, and both run the Authorization Code flow with PKCE of `packages/api/src/oidc.ts` against a public Keycloak client. The OIDC button goes to the realm `customer` on the customer site, `http://localhost:8090`, and the SAML button to the realm `partner` on the partner site's own origin:
 
 | Button | Realm | Client | Callback | Extra parameter |
 | --- | --- | --- | --- | --- |

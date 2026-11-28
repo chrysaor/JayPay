@@ -6,10 +6,10 @@ import { member, renderApp } from '../test/render'
 
 const password = `Aa1!-${crypto.randomUUID()}`
 
-async function fillSignUp(user: ReturnType<typeof renderApp>) {
+async function fillSignUp(user: ReturnType<typeof renderApp>, typed = password) {
   await user.type(await screen.findByLabelText('Name'), 'Hong Gildong')
   await user.type(screen.getByLabelText('Email'), 'hong@example.com')
-  await user.type(screen.getByLabelText('Password'), password)
+  await user.type(screen.getByLabelText('Password'), typed)
   await user.type(screen.getByLabelText('Address'), 'Seoul')
   await user.click(screen.getByLabelText('Corporate account'))
   await user.click(screen.getByRole('button', { name: 'Create account' }))
@@ -42,6 +42,16 @@ describe('sign up', () => {
     await waitFor(() => {
       expect(vi.mocked(leaveFor).mock.lastCall?.[0]).toMatch(/^\/realms\/customer\/protocol\/openid-connect\/auth\?/)
     })
+  })
+
+  test('sends the password as typed, with the spaces at its ends', async () => {
+    const requests = fakeRoutes({ 'POST /api/membership/memberships': { body: member } })
+    const user = renderApp('/sign-up')
+
+    await fillSignUp(user, ` ${password} `)
+
+    await screen.findByRole('status')
+    expect(jsonBody(requests[0])).toMatchObject({ password: ` ${password} ` })
   })
 
   test('the password field hides what is typed and names the rule', async () => {

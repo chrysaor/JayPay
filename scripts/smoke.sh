@@ -755,7 +755,8 @@ as_member "$receiver" request "the remittances of the receiver" GET "$web/api/re
 lists "requestId=smoke-remit-$run" "fromMembershipId=$membership_id" remittanceStatus=COMPLETED || fail "the remittances of the receiver lack the one received: $(response)"
 lists "requestId=smoke-bank-remit-$run" toBankName="Jay Bank" || fail "the remittances of the receiver lack the bank remittance: $(response)"
 as_member "$membership_id" request "the payments of the member" GET "$web/api/payment/payment/history/$membership_id" "$(hex 16)"
-lists "requestId=smoke-pay-$run" "franchiseId=$merchant" paymentStatus=PAID || fail "the payments of the member lack the payment: $(response)"
+lists "requestId=smoke-pay-$run" "franchiseId=$merchant" paymentStatus=PAID || lists "requestId=smoke-pay-$run" "franchiseId=$merchant" paymentStatus=SETTLED ||
+  fail "the payments of the member lack the payment: $(response)"
 not_yours "the top-ups of another member" GET "$web/api/money/money/top-ups/$receiver" "$(hex 16)"
 not_yours "the remittances of another member" GET "$web/api/remittance/remittance/$receiver" "$(hex 16)"
 not_yours "the payments of another member" GET "$web/api/payment/payment/history/$receiver" "$(hex 16)"

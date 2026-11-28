@@ -268,6 +268,7 @@ smoke() {
   forward gateway-web envoy-gateway-system "$(gateway_service)" "$web_port:$web_port"
   forward gateway-partner envoy-gateway-system "$(gateway_service)" "$partner_port:$partner_port"
   until_true "the gateway answers through the port-forward" curl -s -o /dev/null "http://localhost:$admin_port/"
+  until_true "the partner site answers through the port-forward" curl -s -o /dev/null "http://localhost:$partner_port/"
   until_true "the gateway answers for the customer site" curl -s -o /dev/null "http://localhost:$web_port/"
   SMOKE_STACK=kubernetes SMOKE_NAMESPACE=$namespace SMOKE_WEB_URL="http://localhost:$web_port" SMOKE_ADMIN_URL="http://localhost:$admin_port" SMOKE_PARTNER_URL="http://localhost:$partner_port" \
     SMOKE_CLICKHOUSE_URL="http://127.0.0.1:$clickhouse" SMOKE_PROMETHEUS_URL="http://127.0.0.1:$prometheus" \

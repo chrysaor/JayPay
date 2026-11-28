@@ -84,7 +84,7 @@
       "displayName": "JayPay",
       "providerId": "saml",
       "enabled": true,
-      "trustEmail": true,
+      "trustEmail": false,
       "storeToken": false,
       "linkOnly": false,
       "firstBrokerLoginFlowAlias": "first broker login",
