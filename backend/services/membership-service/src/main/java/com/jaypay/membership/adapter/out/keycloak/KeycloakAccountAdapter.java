@@ -1,0 +1,108 @@
+package com.jaypay.membership.adapter.out.keycloak;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jaypay.common.CommonHttpClient;
+import com.jaypay.common.HttpReply;
+import com.jaypay.membership.domain.AccountRefusedException;
+import com.jaypay.membership.domain.AccountsNotAvailableException;
+import com.jaypay.membership.application.port.out.CustomerAccountPort;
+import com.jaypay.membership.application.port.out.NewCustomerAccount;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Component
+public class KeycloakAccountAdapter implements CustomerAccountPort {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private final CommonHttpClient commonHttpClient;
+    private final String tokenUrl;
+    private final String usersUrl;
+    private final String clientId;
+    private final String clientSecret;
+
+    public KeycloakAccountAdapter(CommonHttpClient commonHttpClient,
+                                  @Value("${customer-accounts.url}") String keycloakUrl,
+                                  @Value("${customer-accounts.realm}") String realm,
+                                  @Value("${customer-accounts.client-id}") String clientId,
+                                  @Value("${customer-accounts.client-secret}") String clientSecret) {
+        this.commonHttpClient = commonHttpClient;
+        this.tokenUrl = keycloakUrl + "/realms/" + realm + "/protocol/openid-connect/token";
+        this.usersUrl = keycloakUrl + "/admin/realms/" + realm + "/users";
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    @Override
+    public void createAccount(NewCustomerAccount account) {
+        HttpReply<String> reply;
+        try {
+            reply = commonHttpClient.postWithBearer(usersUrl, serviceToken(), new User(account));
+        } catch (UncheckedIOException noAnswer) {
+            throw new AccountsNotAvailableException("no answer");
+        }
+        if (reply.isSuccessful()) {
+            return;
+        }
+        if (reply.status() == 409) {
+            throw new AccountRefusedException("EMAIL_TAKEN", "An account with this email address exists. Sign in with it.");
+        }
+        if (reply.status() == 400) {
+            throw refusal(reply.body());
+        }
+        throw new AccountsNotAvailableException("HTTP " + reply.status());
+    }
+
+    private String serviceToken() {
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("grant_type", "client_credentials");
+        form.put("client_id", clientId);
+        form.put("client_secret", clientSecret);
+        HttpReply<Token> reply;
+        try {
+            reply = commonHttpClient.postForm(tokenUrl, form, Token.class);
+        } catch (UncheckedIOException noAnswer) {
+            throw new AccountsNotAvailableException("no answer");
+        }
+        if (!reply.isSuccessful() || reply.body() == null || reply.body().accessToken() == null) {
+            throw new AccountsNotAvailableException("no service token, HTTP " + reply.status());
+        }
+        return reply.body().accessToken();
+    }
+
+    private static AccountRefusedException refusal(String body) {
+        try {
+            JsonNode answer = JSON.readTree(body == null ? "" : body);
+            if (answer.path("error").asText().startsWith("invalidPassword")) {
+                return new AccountRefusedException("PASSWORD_REFUSED", answer.path("error_description").asText());
+            }
+        } catch (IOException unreadable) {
+            return new AccountRefusedException("ACCOUNT_REFUSED", "The account was refused. Check the email address.");
+        }
+        return new AccountRefusedException("ACCOUNT_REFUSED", "The account was refused. Check the email address.");
+    }
+
+    record Token(@JsonProperty("access_token") String accessToken) {
+    }
+
+    record User(String username, String email, String firstName, boolean emailVerified, boolean enabled,
+                Map<String, List<String>> attributes, List<Credential> credentials) {
+
+        User(NewCustomerAccount account) {
+            this(account.email(), account.email(), account.name(), true, true,
+                    Map.of("membership_id", List.of(account.membershipId())),
+                    List.of(new Credential("password", account.password(), false)));
+        }
+    }
+
+    record Credential(String type, String value, boolean temporary) {
+    }
+}

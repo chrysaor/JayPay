@@ -1,7 +1,9 @@
 package com.jaypay.membership;
 
 import com.jayway.jsonpath.JsonPath;
+import com.jaypay.membership.application.port.out.CustomerAccountPort;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -26,6 +28,9 @@ class AuthMembershipControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private CustomerAccountPort customerAccountPort;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -129,7 +134,7 @@ class AuthMembershipControllerTest {
         String body = mockMvc.perform(post("/memberships")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "kim", "email": "kim@example.com", "address": "address-%s", "corp": false}
+                                {"name": "kim", "email": "kim@example.com", "password": "a-password", "address": "address-%s", "corp": false}
                                 """.formatted(UUID.randomUUID())))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();

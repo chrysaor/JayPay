@@ -15,3 +15,5 @@ axon:
     enabled: false
 jwt:
   secret: test-only-jwt-secret-test-only-jwt-secret-test-only-jwt-secret-test
+customer-accounts:
+  client-secret: test-only-client-secret
