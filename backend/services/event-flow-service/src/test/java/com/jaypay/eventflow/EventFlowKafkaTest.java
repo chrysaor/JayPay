@@ -70,6 +70,31 @@ class EventFlowKafkaTest {
     }
 
     @Test
+    void keepsTheStepsOfARemittanceInTheOrderOfItsFlowWhenTheClockStepsBackBetweenThem() throws Exception {
+        String flowId = UUID.randomUUID().toString();
+
+        send("REMITTANCE", flowId, "REMITTANCE_REQUESTED", "remittance-service", "SUCCEEDED", null, START.plusMillis(80));
+        send("REMITTANCE", flowId, "SENDER_DEBITED", "remittance-service", "SUCCEEDED", null, START);
+        send("REMITTANCE", flowId, "RECEIVER_CREDITED", "remittance-service", "SUCCEEDED", null, START.plusMillis(40));
+
+        JsonNode flow = awaitFlow("REMITTANCE", flowId, 3);
+        assertThat(steps(flow)).containsExactly("REMITTANCE_REQUESTED", "SENDER_DEBITED", "RECEIVER_CREDITED");
+        assertThat(flow.get("lastStep").asText()).isEqualTo("RECEIVER_CREDITED");
+
+        JsonNode listed = null;
+        for (JsonNode summary : json.readTree(get("/flows?flowType=REMITTANCE").body())) {
+            if (summary.get("flowId").asText().equals(flowId)) {
+                listed = summary;
+            }
+        }
+        assertThat(listed).isNotNull();
+        assertThat(listed.get("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(listed.get("lastStep").asText()).isEqualTo("RECEIVER_CREDITED");
+        assertThat(listed.get("startedAt").asText()).isEqualTo(START.toString());
+        assertThat(listed.get("updatedAt").asText()).isEqualTo(START.plusMillis(80).toString());
+    }
+
+    @Test
     void keepsTheFirstCopyOfAStepThatKafkaDeliversTwice() throws Exception {
         String flowId = UUID.randomUUID().toString();
 

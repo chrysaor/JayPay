@@ -448,12 +448,14 @@ remittance-service publishes every remittance step, payment-service every paymen
 
 The service stores each step once per flow and step. A record that Kafka delivers again keeps the first copy, and a record that is not a well formed step is logged and skipped. A record whose step belongs to another type of flow is skipped too. After each new step it recomputes the flow: failed once any step failed, succeeded once its last step succeeded (`WALLET_INCREASED`, `RECEIVER_CREDITED`, `BANK_TRANSFERRED`, `PAYER_DEBITED` or `PAYMENT_SETTLED`), in progress otherwise.
 
+The steps of a flow are in the order their flow type defines, the order `FlowStep` in `backend/libs/common` declares them, and not in the order of `occurredAt`. Each `occurredAt` comes from the clock of the service that reported the step, and a clock can step back, so the times of two steps can run backwards. The last step and the first failed step follow the same order. The start time of a flow is its earliest `occurredAt` and its last time the latest.
+
 Every hour it deletes each flow, with its steps, whose newest step is older than `flow.retention.period`. The period is `FLOW_RETENTION_PERIOD` and defaults to `30d`. The test profile turns the schedule off with `flow.retention.schedule.enabled: false`.
 
 ### Endpoints
 
 - `GET /flows` returns the 50 newest flows by start time, each with its status, member id, amount, start and last time, last step, failed step and step count. `?flowType=RECHARGE`, `REMITTANCE`, `PAYMENT` or `SETTLEMENT` keeps one type, and any other type answers 400 `INVALID_FLOW_TYPE`. `?status=IN_PROGRESS`, `SUCCEEDED` or `FAILED` keeps one status, and any other status answers 400 `INVALID_STATUS`. The two filters combine.
-- `GET /flows/{flowType}/{flowId}` returns one flow with its steps in the order they happened, or 404 `FLOW_NOT_FOUND`.
+- `GET /flows/{flowType}/{flowId}` returns one flow with its steps in the order of its flow type, or 404 `FLOW_NOT_FOUND`.
 
 The admin console reaches both through `/api/event-flow/` for every staff role.
 

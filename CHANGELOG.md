@@ -23,6 +23,7 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ### Fixed
 
+- The event flow shows the steps of each flow in the order of its flow type, and its last step, failed step, start and last time follow from them. Before, it ordered the steps by the clock of each service, and a clock that stepped back showed a remittance with its request after its credit, as its last step ([#263](https://github.com/chrysaor/JayPay/issues/263))
 - A changed configuration file of a dependency, such as `prometheus.yml`, now restarts its pod in the cluster. Before, the ConfigMap changed and the running pod kept the old file until it was deleted ([#240](https://github.com/chrysaor/JayPay/issues/240))
 
 ### Security
