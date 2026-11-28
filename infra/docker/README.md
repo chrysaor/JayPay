@@ -87,6 +87,14 @@ The password policy asks for 12 to 128 characters, an uppercase letter, a lowerc
 
 Keycloak runs `start` with `KC_HTTP_ENABLED`, because the local stack has no TLS. `KC_HOSTNAME` is the admin site's URL, so every token carries the issuer `http://localhost:8091/realms/staff`, which the gateway expects. [docs/architecture.md](../../docs/architecture.md#one-origin-for-the-browser-and-the-containers) explains why.
 
+## Customer accounts
+
+Keycloak keeps the customer accounts in the realm `customer`, which `--import-realm` reads from `keycloak/import/customer.json` when the realm does not exist yet. A sign-up on http://localhost:8090 creates the account: membership-service calls the Admin API with the client `jaypay-membership-service` and `CUSTOMER_ACCOUNTS_CLIENT_SECRET`. The username is the email address, and the password follows the policy of the staff realm.
+
+The realm's `frontendUrl` is http://localhost:8090, so its sign-in page and the issuer of its tokens, `http://localhost:8090/realms/customer`, are on the customer site.
+
+Both realms use the login theme in `keycloak/themes/jaypay`. Keycloak imports a realm only when it does not exist, so a `keycloak` database from before the theme keeps the default sign-in page of the staff realm until the realm's login theme is set to `jaypay` in the admin console. After a change to the theme's CSS, recreate the container with `docker compose up -d --force-recreate keycloak`, because Keycloak keeps a compressed copy of the old file.
+
 ## Observability
 
 | Signal | Path | Store |
@@ -109,7 +117,7 @@ Grafana provisions both data sources and three dashboards in the JayPay folder: 
 | `VAULT_TOKEN` | Root token of the Vault dev server, used only by `vault/encryption-key.sh` inside the Vault container | yes | 48 hex characters |
 | `VAULT_MEMBERSHIP_TOKEN` | Vault token of membership-service, which may only read `kv-v1/data/encrypt/dbkey`. `vault/encryption-key.sh` creates it when Vault starts | yes | 48 hex characters |
 | `ENCRYPTION_KEY` | AES key written to Vault at `kv-v1/data/encrypt/dbkey` when Vault starts; membership-service encrypts member data with it and refuses to start without it | yes | 32 hex characters |
-| `JWT_SECRET` | Signing key for the tokens membership-service issues | yes | 128 hex characters |
+| `CUSTOMER_ACCOUNTS_CLIENT_SECRET` | Secret of the Keycloak client `jaypay-membership-service`, with which membership-service creates the account of a new member in the realm `customer`. The realm import sets it | yes | 48 hex characters |
 | `CLICKHOUSE_PASSWORD` | Password of the ClickHouse user `otel`, used by the Collector and `make smoke` | yes | 48 hex characters |
 | `CLICKHOUSE_GRAFANA_PASSWORD` | Password of the ClickHouse user `grafana`, which may only read the `otel` database, used by the Grafana datasource | yes | 48 hex characters |
 | `GRAFANA_ADMIN_PASSWORD` | Password of the Grafana `admin` account, the only one that may change dashboards or datasources; anonymous visitors are viewers | yes | 48 hex characters |

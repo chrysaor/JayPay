@@ -35,36 +35,35 @@ Members of the customer site: sign up, look-up, edits and the customer tokens.
 | Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a saga top-up |
 | Axon | Command handler `CheckMembershipHandler` for `CheckMembershipCommand`, publishing `CheckedMembershipEvent` |
 | Other stores | Vault, KV version 2 mount `kv-v1/data/encrypt`, secret `dbkey`, field `key`, read once at startup |
-| Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_JPA_HIBERNATE_DDL_AUTO`, `SPRING_CLOUD_VAULT_TOKEN`, `SPRING_CLOUD_VAULT_SCHEME`, `SPRING_CLOUD_VAULT_HOST`, `SPRING_CLOUD_VAULT_PORT`, `JWT_SECRET`. Secrets are `SPRING_DATASOURCE_PASSWORD`, `SPRING_CLOUD_VAULT_TOKEN`, which is `VAULT_MEMBERSHIP_TOKEN` and may only read `dbkey`, and `JWT_SECRET`. |
+| Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_JPA_HIBERNATE_DDL_AUTO`, `SPRING_CLOUD_VAULT_TOKEN`, `SPRING_CLOUD_VAULT_SCHEME`, `SPRING_CLOUD_VAULT_HOST`, `SPRING_CLOUD_VAULT_PORT`, `CUSTOMER_ACCOUNTS_URL`, `CUSTOMER_ACCOUNTS_REALM`, `CUSTOMER_ACCOUNTS_CLIENT_ID`, `CUSTOMER_ACCOUNTS_CLIENT_SECRET`. Secrets are `SPRING_DATASOURCE_PASSWORD`, `SPRING_CLOUD_VAULT_TOKEN`, which is `VAULT_MEMBERSHIP_TOKEN` and may only read `dbkey`, and `CUSTOMER_ACCOUNTS_CLIENT_SECRET`. |
 
 The other services call `GET /memberships/{membershipId}` to check that a member exists and is valid. money-query-service uses the same call to read the member's address. money-aggregation-service calls `GET /memberships/address/{addressName}` to list the members at one address.
 
 ### What it does
 
-- Sign-up stores a member with a name, an email, an address and a corporate flag. A new member is always valid.
+- Sign-up stores a member with a name, an email, an address and a corporate flag, and creates the member's account in the Keycloak realm `customer` with the email as the username, the password of the request and the member id as the attribute `membership_id`. Both happen in one transaction: when Keycloak refuses the account or does not answer, no member is stored. A new member is always valid. Decision [0044](decisions/0044-customers-sign-in-through-keycloak.md).
+- The service gets a token for the Admin API with the client `jaypay-membership-service` and its secret, whose service account may manage the users of the realm and nothing else. It neither stores nor logs the password.
 - The email is encrypted with AES-GCM before it is stored and decrypted on every read. The key comes from Vault. When Vault does not answer, refuses the token or holds no `key` field at startup, the service fails to start.
-- Login takes a member id and returns an access token and a refresh token, both HS512 JWTs signed with `JWT_SECRET`. The access token lives 20 seconds and the refresh token 60 seconds. The service stores the refresh token on the member.
-- An edit replaces the name, email, address, valid flag and corporate flag, and clears the stored refresh token.
+- The service issues and checks no tokens. Customers sign in at Keycloak, and the gateway checks the token.
+- `GET /memberships/{membershipId}` answers 403 `NOT_YOUR_MEMBERSHIP` when the gateway names another member in `X-JayPay-Member-Id`. A request without the header, which is how the other services call, is answered as before.
+- An edit replaces the name, email, address, valid flag and corporate flag.
 - For the first step of a saga top-up, `CheckMembershipCommand` asks whether a member exists and is valid. The answer is `CheckedMembershipEvent` with `valid` false for a member that does not exist or is not valid.
 
 ### Endpoints
 
-- `POST /memberships` signs a member up.
+- `POST /memberships` signs a member up. It answers 400 `PASSWORD_REQUIRED` without a password, 400 `PASSWORD_REFUSED` with the rule the password breaks, 409 `EMAIL_TAKEN` for an email that has an account, and 503 `ACCOUNTS_NOT_AVAILABLE` when Keycloak does not answer.
 - `GET /memberships/{membershipId}` returns one member, or answers 404 when the id names no member.
 - `GET /memberships/address/{addressName}` returns the members at one address.
 - `PUT /memberships/{membershipId}` edits a member.
-- `POST /memberships/login` issues the two tokens for a valid member. It answers 404 `MEMBERSHIP_NOT_FOUND` for an id that names no member and 401 `MEMBERSHIP_NOT_VALID` for a member that is not valid.
-- `POST /memberships/token-validate` answers whether a token has a valid signature and has not expired.
-- `POST /memberships/refresh-token` issues a new access token for the refresh token of the last sign-in. It answers 401 `TOKEN_REFUSED` for any other token and 401 `MEMBERSHIP_NOT_VALID` for a member that is not valid.
-- `POST /memberships/auth` returns the member of an access token or a refresh token that validates, and answers 401 `TOKEN_REFUSED` otherwise.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
 
 ### Known limitations
 
-- Login takes a member id only, with no password or other credential.
 - `PUT /memberships/{membershipId}` edits the member named by `membershipId` in the request body and ignores the id in the path.
-- An access token and a refresh token differ only in how long they live, 20 and 60 seconds.
+- An edit of the email does not change the username of the Keycloak account.
+- When the account was created and the commit of the member then fails, the account stays in Keycloak without a member.
+- The column `refresh_token` is no longer written and is not removed yet, decision [0041](decisions/0041-schema-changes-only-go-forward.md).
 
 ## banking-service
 
@@ -509,18 +508,18 @@ The customer site, a React app that nginx serves as static files. The browser re
 
 The site has these pages:
 
-- `/sign-up` signs a member up and signs the member in.
-- `/sign-in` signs a member in by member id.
+- `/sign-up` signs a member up with a password and then offers to sign in.
+- `/sign-in` has the button that sends the visitor to the sign-in page of Keycloak, realm `customer`, with the Authorization Code flow and PKCE. `/callback` trades the code for tokens, and `/signed-out` is where Keycloak returns after a sign-out.
 - `/` shows the wallet balance and tops it up through `POST /money/increase`. It keeps the request id of a failed top-up and sends it again when the member retries the same amount, so a retry never charges twice.
 - `/account` shows or registers the bank account.
 - `/send` sends money to a member or to a bank account.
 - `/pay` pays a merchant.
 
-The site checks the stored access token on load with `POST /memberships/token-validate` and renews it with `POST /memberships/refresh-token`.
+The sign-in code is `frontend/packages/api/src/oidc.ts`, which the admin console uses too. The tokens live in memory only. The site reads the member id from the claim `membership_id` of the access token, sends the token with every `/api` request, and refreshes the tokens 30 seconds before the access token expires. After a reload a member who was signed in goes through Keycloak again without a click, and Keycloak's session cookie signs the tab in without the form while the session lasts. A failed refresh or a 401 ends the session in the tab and shows the sign-in button.
 
 ### Known limitations
 
-- The gateway forwards the screens' requests without checking a token until [#91](https://github.com/chrysaor/JayPay/issues/91). A member id is enough to sign in, and the top-up, remittance and payment requests name the member in the body.
+- A customer cannot reset a forgotten password or change the email address of the account, and the email address is not verified.
 
 ## frontend-admin
 
@@ -578,15 +577,14 @@ The routes, the rate limits, the staff realm and the roles are values of the cha
 On the listener `web`, port 8090:
 
 - A method and path of the table below go to the service, without the `/api/<service>` prefix. A member id is digits only.
+- Every route of the table except the sign-up needs an access token of the realm `customer` for the client `jaypay-customer-site`, signed with a key of the realm. The gateway answers 401 `UNAUTHENTICATED` without one and refuses an ID token. It writes the claim `membership_id` of the token into the header `X-JayPay-Member-Id`, replacing whatever the client sent, and the service answers 403 `NOT_YOUR_MEMBERSHIP` when the request names another member. On the sign-up, which has no token, the gateway removes the header. Decision [0044](decisions/0044-customers-sign-in-through-keycloak.md).
+- `/realms/customer/` and `/resources/` go to Keycloak, which serves the sign-in page, the tokens and the theme. The master and the staff realm have no route on this listener.
 - Everything else goes to frontend-web.
-- In the cluster, one client address may send 300 requests a minute to these routes together, and 30 a minute to the three routes marked sign-in. The gateway answers 429 above a limit. The counts live in Valkey, so the limit holds across proxies, and a request passes when Valkey does not answer. The Compose stack has no rate limit. Decision [0042](decisions/0042-rate-limits-of-the-customer-api.md).
+- In the cluster, one client address may send 300 requests a minute to these routes together, and 30 a minute to the route marked sign-in, which is the sign-up. The gateway answers 429 above a limit. The counts live in Valkey, so the limit holds across proxies, and a request passes when Valkey does not answer. The Compose stack has no rate limit. Decision [0042](decisions/0042-rate-limits-of-the-customer-api.md).
 
 | Method and path | Limit |
 | --- | --- |
-| `POST /api/membership/memberships` | sign-in |
-| `POST /api/membership/memberships/login` | sign-in |
-| `POST /api/membership/memberships/refresh-token` | sign-in |
-| `POST /api/membership/memberships/token-validate` | |
+| `POST /api/membership/memberships`, without a token | sign-in |
 | `GET /api/membership/memberships/{id}` | |
 | `GET /api/banking/banking/account/{id}` | |
 | `POST /api/banking/banking/account/register` | |

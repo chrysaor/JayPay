@@ -181,11 +181,11 @@ One maintainer develops JayPay with coding agents. The agents follow the rules i
 
 JayPay is a study project and is not safe to run with real money or real users.
 
-**Customers are not authenticated** ([#91](https://github.com/chrysaor/JayPay/issues/91))
+**Customers**
 
-- Login takes a member id only, with no password or other credential.
-- The customer site forwards only the eleven requests its screens make and answers 404 to every other `/api/` path, but it forwards those without a login, so anyone can sign in as any member id, read any member and top up or spend any wallet.
-- A top-up through the customer site adds up to 10000000 to any member's wallet without a bank withdrawal, and a payment and a remittance take the paying or sending member from the request body.
+- A top-up through the customer site adds up to 10000000 to the member's own wallet without a bank withdrawal.
+- A customer cannot reset a forgotten password, and the email address of an account is not verified.
+- A service port that is reached directly, not through the gateway, trusts the request without a token ([#100](https://github.com/chrysaor/JayPay/issues/100)).
 
 **Services trust the machine and the network**
 
