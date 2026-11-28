@@ -18,6 +18,7 @@ The cases:
 | Modify a member | MembershipResponseTest | ModifyMembershipControllerTest | - | - | - |
 | Find a member by id or address | MembershipResponseTest, MembershipPersistenceTest | SignedInCustomerOfMembershipTest (another member), none (unknown id) | - | - | - |
 | Check a member for a recharge (Axon) | CheckMembershipTest | CheckMembershipTest | - | - | - |
+| Name of another member, list of merchants | PublicMembershipTest | PublicMembershipTest (unknown id, member that is not valid) | - | - | - |
 
 ## banking-service
 
@@ -39,6 +40,7 @@ The cases:
 | Refund | WalletInvariantsTest | WalletInvariantsTest | WalletInvariantsTest | - | - |
 | Recharge through the saga | RechargeSagaTest, RechargeSagaFirstStartTest | RechargeSagaTest | RechargeSagaTest | RechargeSagaTest | RechargeSagaTest |
 | Balances of members | MoneyPersistenceTest | - | - | - | - |
+| Top-ups of a member | TopUpHistoryTest | TopUpHistoryTest (another member) | - | - | - |
 
 ## payment-service
 
@@ -47,6 +49,7 @@ The cases:
 | Request a payment | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest (money-service, membership-service) |
 | Resume unconfirmed payments | PaymentInvariantsTest, SchemaUpgradeTest | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest |
 | List paid payments and finish a settlement | PaymentInvariantsTest, PaymentPersistenceTest | PaymentPersistenceTest | PaymentPersistenceTest | - | - |
+| Payments of a member | PaymentHistoryTest | PaymentHistoryTest (another member) | - | - | - |
 
 ## remittance-service
 
@@ -54,7 +57,7 @@ The cases:
 | --- | --- | --- | --- | --- | --- |
 | Request a remittance | RemittanceInvariantsTest | RemittanceInvariantsTest, RemittancePersistenceTest | RemittanceInvariantsTest | RemittanceInvariantsTest | RemittanceInvariantsTest (money-service, banking-service, membership-service) |
 | Resume unfinished remittances | RemittanceInvariantsTest, SchemaUpgradeTest | - | RemittanceInvariantsTest | RemittanceInvariantsTest | RemittanceInvariantsTest |
-| Remittances of a member | RemittanceInvariantsTest | - | - | - | - |
+| Remittances of a member | RemittanceInvariantsTest, RemittanceHistoryTest | RemittanceHistoryTest (another member) | - | - | - |
 
 ## settlement-service
 
