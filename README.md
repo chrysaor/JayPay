@@ -44,7 +44,7 @@ make down
 | --- | --- |
 | `make images` | Builds the image of every service, both sites and the gateway |
 | `make up` | Writes `infra/docker/.env` with random secrets the first time, starts the Compose project `jaypay` and waits until every container is healthy |
-| `make seed` | Fills the running stack with the customers, the merchant, the bank accounts, the top-ups, the remittances and the payments of `scripts/seed.json`, through the customer site. A second run leaves the same state. It prints every address it seeds with its balance |
+| `make seed` | Stops the stack, deletes its databases, the event store and the Kafka log, starts it again and fills it with the customers, the merchant, the bank accounts, the top-ups, the remittances and the payments of `scripts/seed.json`, through the customer site. Everything else that the stack held is gone. It prints every address it seeds with its balance |
 | `make smoke` | Drives the stack end to end through both sites: sign-up, bank account, top-ups through the saga, a payment, the staff roles, and the logs, traces and metrics. It prints the cause and exits non-zero on the first failure |
 | `make down` | Stops the stack and keeps its volumes |
 

@@ -28,7 +28,7 @@ help:
 	@echo "make scan-images [IMAGES=...]  trivy image scan, fails on HIGH or CRITICAL"
 	@echo "make push TAG=<tag>            push images to $(REGISTRY)/jaypay-<name>:<tag>"
 	@echo "make up | down                 start or stop the local stack in infra/docker"
-	@echo "make seed                      fill the running stack with the customers, accounts and transactions of scripts/seed.json"
+	@echo "make seed                      empty the databases of the stack, then fill it with the customers, accounts and transactions of scripts/seed.json"
 	@echo "make smoke                     drive the running stack end to end"
 	@echo "make e2e                       drive the web site and the admin console of the running stack in a browser"
 	@echo "make k8s-up | k8s-down         start or delete the local minikube cluster, profile jaypay"
@@ -100,7 +100,10 @@ infra/docker/.env: infra/docker/.env.example
 up: infra/docker/.env
 	cd infra/docker && docker compose up -d --wait
 
+SEED_VOLUMES := postgres-data axon-data axon-events axon-log axon-config kafka-data dynamodb-data clickhouse-data
+
 seed: infra/docker/.env
+	cd infra/docker && docker compose down && docker volume rm -f $(addprefix jaypay_,$(SEED_VOLUMES)) && docker compose up -d --wait
 	python3 scripts/seed.py
 
 smoke:
