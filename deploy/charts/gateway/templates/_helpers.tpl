@@ -18,3 +18,12 @@ app.kubernetes.io/part-of: jaypay
 {{- end }}
 {{- toJson $names }}
 {{- end }}
+
+{{- define "gateway.customerRoutes" -}}
+{{- $names := dict }}
+{{- range .Values.customerSite.routes }}
+{{- $open := default false .open }}
+{{- $_ := set $names (printf "web-%s-%s" (ternary "open" "api" $open) .service) (dict "open" $open "service" .service) }}
+{{- end }}
+{{- toJson $names }}
+{{- end }}

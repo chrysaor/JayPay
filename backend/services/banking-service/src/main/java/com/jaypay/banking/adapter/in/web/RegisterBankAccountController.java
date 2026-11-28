@@ -1,6 +1,8 @@
 package com.jaypay.banking.adapter.in.web;
 
 
+import com.jaypay.common.customer.SignedInCustomer;
+import org.springframework.web.bind.annotation.RequestHeader;
 import com.jaypay.banking.application.port.in.RegisterBankAccountCommand;
 import com.jaypay.banking.application.port.in.RegisterBankAccountUseCase;
 import com.jaypay.banking.domain.RegisteredBankAccount;
@@ -18,7 +20,9 @@ public class RegisterBankAccountController {
     private final RegisterBankAccountUseCase registeredBankAccountUseCase;
 
     @PostMapping(path = "/banking/account/register")
-    RegisteredBankAccount registerBankAccount(@RequestBody RegisterBankAccountRequest request) {
+    RegisteredBankAccount registerBankAccount(@RequestBody RegisterBankAccountRequest request,
+                                              @RequestHeader(name = SignedInCustomer.HEADER, required = false) String signedInMembershipId) {
+        SignedInCustomer.mayActFor(signedInMembershipId, request.getMembershipId());
         RegisterBankAccountCommand command = RegisterBankAccountCommand.builder()
                 .membershipId(request.getMembershipId())
                 .bankName(request.getBankName())

@@ -15,9 +15,13 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.time.Duration;
 
 @Component
@@ -54,6 +58,28 @@ public class CommonHttpClient {
 
     public <T> HttpReply<T> post(String url, Object body, TypeReference<T> responseType) {
         return send(jsonPost(url, body), JSON.constructType(responseType));
+    }
+
+    public <T> HttpReply<T> postForm(String url, Map<String, String> form, Class<T> responseType) {
+        String body = form.entrySet().stream()
+                .map(field -> URLEncoder.encode(field.getKey(), StandardCharsets.UTF_8) + "=" + URLEncoder.encode(field.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        return send(request(url)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(body)), JSON.constructType(responseType));
+    }
+
+    public HttpReply<String> postWithBearer(String url, String bearerToken, Object body) {
+        try {
+            HttpResponse<String> response = httpClient.send(
+                    jsonPost(url, body).header("Authorization", "Bearer " + bearerToken).build(), HttpResponse.BodyHandlers.ofString());
+            return new HttpReply<>(response.statusCode(), response.body());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     private HttpRequest.Builder request(String url) {

@@ -227,7 +227,7 @@ perl -pi -e 's/role: operator/role: owner/' "$dir/deploy/charts/gateway/values.y
 expect charts fail "$dir" "role"
 
 dir=$(copy_repo charts-gateway-limit)
-perl -pi -e 's/limit: signIn \}/limit: signUp }/ if /refresh-token/' "$dir/deploy/charts/gateway/values.yaml"
+perl -pi -e 's/limit: signIn,/limit: signUp,/' "$dir/deploy/charts/gateway/values.yaml"
 expect charts fail "$dir" "names the limit signUp, which is not a limit of its own in customerSite.limits"
 
 dir=$(copy_repo charts-files-checksum)

@@ -8,8 +8,13 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 - The local cluster runs Envoy Gateway 1.10.0 with a Gateway of its own and a Valkey for its rate limit counts. `make k8s-up` installs it from an install manifest pinned by checksum, Argo CD syncs the Gateway from `deploy/envs/local/gateway`, and `make k8s-smoke` checks that it answers. No route goes through it yet, the sites still use the Ingress. The node needs 544 MiB more memory in requests ([#237](https://github.com/chrysaor/JayPay/issues/237))
 
+- Customers sign in. The sign-up on the customer site asks for a password, membership-service creates the account in the new Keycloak realm `customer`, and the site signs a member in on the Keycloak page with the Authorization Code flow and PKCE. `infra/docker/.env` gains `CUSTOMER_ACCOUNTS_CLIENT_SECRET`, which `make up` generates ([#91](https://github.com/chrysaor/JayPay/issues/91))
+- The Keycloak sign-in pages of both realms use the login theme `jaypay`, with the colours and the card of the sites. A Keycloak that already holds the staff realm keeps the default page until the realm's login theme is set to `jaypay` ([#91](https://github.com/chrysaor/JayPay/issues/91))
+
 ### Changed
 
+- The gateway checks the customer's token on every route of the customer site except the sign-up and passes the member id of the token on in the header `X-JayPay-Member-Id`. A request for another member's data answers 403 `NOT_YOUR_MEMBERSHIP`, and one without a valid token 401 `UNAUTHENTICATED` ([#91](https://github.com/chrysaor/JayPay/issues/91))
+- `POST /memberships/login`, `/memberships/refresh-token`, `/memberships/token-validate` and `/memberships/auth` of membership-service are gone, with the signing key `JWT_SECRET` and the jjwt library. `POST /memberships` requires `password` ([#91](https://github.com/chrysaor/JayPay/issues/91))
 - The README is restructured as the front page: the quick start with its addresses first, the architecture as short lists with the diagrams, the known limitations grouped by topic and one table of the documents. The full address table, the steps of the smoke test and the release flow stay in the documents that own them ([#248](https://github.com/chrysaor/JayPay/issues/248))
 - The admin console goes through the gateway on Compose and on the local cluster. Envoy Gateway serves the site on port 8091, passes the staff sign-in to Keycloak, and checks the staff token and the role of each route in place of nginx and auth-service, from one route table in `deploy/charts/gateway` that `make gateway-config` renders for Compose. A path of the console API that the table does not list answers 404 in place of 403, a staff token for another audience 403 in place of 401, and the console of the local cluster is at `http://localhost:8091` through the port-forward of `make k8s-smoke` in place of `http://admin.jaypay.localhost:8480`. Compose gains the containers `gateway` and `gateway-certificates`, the image `jaypay/gateway` and the volume `gateway-state`. auth-service still runs and nothing calls it ([#238](https://github.com/chrysaor/JayPay/issues/238))
 - The customer site goes through the gateway on Compose and on the local cluster. Envoy Gateway serves it on port 8090 and forwards the requests of its screens from the route table in `deploy/charts/gateway`, in place of the nginx of the site. In the cluster one address may send 300 requests a minute to the customer API and 30 a minute to sign-up, sign-in and token refresh, and gets 429 above that. A path that climbs out of its segment with an encoded slash answers 307 to the plain path in place of 404. `frontend-web` has no host port and reads no `JAYPAY_*_URL` any more, and `make k8s-smoke` reaches the customer site through the gateway instead of the Ingress ([#239](https://github.com/chrysaor/JayPay/issues/239))
@@ -18,6 +23,10 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 ### Fixed
 
 - A changed configuration file of a dependency, such as `prometheus.yml`, now restarts its pod in the cluster. Before, the ConfigMap changed and the running pod kept the old file until it was deleted ([#240](https://github.com/chrysaor/JayPay/issues/240))
+
+### Security
+
+- Anyone could sign in to the customer site with a member id alone and read, top up or spend any member's wallet. A customer now needs the password of the account, and the services refuse a request that names another member ([#91](https://github.com/chrysaor/JayPay/issues/91))
 
 ## [0.6.0] - 2026-11-28
 

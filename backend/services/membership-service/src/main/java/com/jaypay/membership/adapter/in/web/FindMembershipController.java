@@ -1,5 +1,7 @@
 package com.jaypay.membership.adapter.in.web;
 
+import com.jaypay.common.customer.SignedInCustomer;
+import org.springframework.web.bind.annotation.RequestHeader;
 import com.jaypay.common.WebAdapter;
 import com.jaypay.common.membership.MembershipResponse;
 import com.jaypay.membership.application.port.in.FindMembershipCommand;
@@ -21,7 +23,9 @@ public class FindMembershipController {
     private final FindMembershipUseCase findMembershipUseCase;
 
     @GetMapping(path = "/memberships/{membershipId}")
-    ResponseEntity<MembershipResponse> findMembershipByMemberId(@PathVariable String membershipId) {
+    ResponseEntity<MembershipResponse> findMembershipByMemberId(@PathVariable String membershipId,
+                                                                @RequestHeader(name = SignedInCustomer.HEADER, required = false) String signedInMembershipId) {
+        SignedInCustomer.mayActFor(signedInMembershipId, membershipId);
 
         FindMembershipCommand command = FindMembershipCommand.builder()
                 .membershipId(membershipId)

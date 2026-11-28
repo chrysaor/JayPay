@@ -1,5 +1,6 @@
 {{- $site := .Values.customerSite }}
 {{- $parent := dict "name" .Release.Name "sectionName" "web" }}
+{{- $customerRoutes := include "gateway.customerRoutes" . | fromJson }}
 {{- range $site.routes }}
 {{- if not (hasKey $site.services .service) }}{{ fail (printf "the route %s %s goes to %s, which customerSite.services does not list" .method .path .service) }}{{ end }}
 {{- if and .limit (or (eq .limit "all") (not (hasKey $site.limits .limit))) }}{{ fail (printf "the route %s %s names the limit %s, which is not a limit of its own in customerSite.limits" .method .path .limit) }}{{ end }}
@@ -19,10 +20,12 @@ spec:
         pattern: ^/api/{{ $prefix }}/
         substitution: /
 ---
+{{- end }}
+{{- range $name, $group := $customerRoutes }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: web-api-{{ $prefix }}
+  name: {{ $name }}
   labels:
     {{- include "gateway.labels" $ | nindent 4 }}
 spec:
@@ -31,7 +34,7 @@ spec:
   rules:
     - matches:
         {{- range $site.routes }}
-        {{- if eq .service $prefix }}
+        {{- if and (eq .service $group.service) (eq (default false .open) $group.open) }}
         - method: {{ .method }}
           path:
             type: RegularExpression
@@ -43,11 +46,59 @@ spec:
           extensionRef:
             group: gateway.envoyproxy.io
             kind: HTTPRouteFilter
-            name: web-api-{{ $prefix }}
+            name: web-api-{{ $group.service }}
+        {{- if $group.open }}
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - {{ $site.memberHeader }}
+        {{- end }}
       backendRefs:
-        {{- include "gateway.backendRef" $backend | nindent 8 }}
+        {{- include "gateway.backendRef" (get $site.services $group.service) | nindent 8 }}
 ---
 {{- end }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: web-customer
+  labels:
+    {{- include "gateway.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    {{- range $name, $group := $customerRoutes }}
+    {{- if not $group.open }}
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ $name }}
+    {{- end }}
+    {{- end }}
+  jwt:
+    providers:
+      - name: customer
+        issuer: {{ $site.issuer }}
+        audiences:
+          - {{ $site.audience }}
+        remoteJWKS:
+          uri: {{ $site.jwksUri }}
+        claimToHeaders:
+          - claim: {{ $site.memberClaim }}
+            header: {{ $site.memberHeader }}
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: a-customer-with-a-membership
+        action: Allow
+        principal:
+          jwt:
+            provider: customer
+            claims:
+              - name: azp
+                values:
+                  - {{ $site.audience }}
+              - name: typ
+                values:
+                  - Bearer
+---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:
@@ -56,10 +107,10 @@ metadata:
     {{- include "gateway.labels" . | nindent 4 }}
 spec:
   targetRefs:
-    {{- range $prefix, $backend := $site.services }}
+    {{- range $name, $group := $customerRoutes }}
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
-      name: web-api-{{ $prefix }}
+      name: {{ $name }}
     {{- end }}
   timeout:
     tcp:
@@ -98,6 +149,35 @@ spec:
           shared: true
         {{- end }}
   {{- end }}
+  responseOverride:
+    - match:
+        statusCodes:
+          - type: Value
+            value: 401
+      response:
+        contentType: application/json
+        body:
+          type: Inline
+          inline: '{"error":"UNAUTHENTICATED","message":"Sign in again."}'
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web-identity
+  labels:
+    {{- include "gateway.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - {{- toYaml $parent | nindent 6 }}
+  rules:
+    - matches:
+        {{- range $site.identity.paths }}
+        - path:
+            type: PathPrefix
+            value: {{ . }}
+        {{- end }}
+      backendRefs:
+        {{- include "gateway.backendRef" $site.identity.backend | nindent 8 }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

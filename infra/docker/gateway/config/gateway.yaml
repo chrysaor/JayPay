@@ -228,9 +228,22 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: web-api-remittance
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: web-open-membership
   timeout:
     tcp:
       connectTimeout: 5s
+  responseOverride:
+    - match:
+        statusCodes:
+          - type: Value
+            value: 401
+      response:
+        contentType: application/json
+        body:
+          type: Inline
+          inline: '{"error":"UNAUTHENTICATED","message":"Sign in again."}'
 
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -546,22 +559,6 @@ spec:
       sectionName: web
   rules:
     - matches:
-        - method: POST
-          path:
-            type: RegularExpression
-            value: /api/membership/memberships
-        - method: POST
-          path:
-            type: RegularExpression
-            value: /api/membership/memberships/login
-        - method: POST
-          path:
-            type: RegularExpression
-            value: /api/membership/memberships/refresh-token
-        - method: POST
-          path:
-            type: RegularExpression
-            value: /api/membership/memberships/token-validate
         - method: GET
           path:
             type: RegularExpression
@@ -670,6 +667,66 @@ spec:
         - group: gateway.envoyproxy.io
           kind: Backend
           name: remittance-service
+
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web-open-membership
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  parentRefs:
+    -
+      name: gateway
+      sectionName: web
+  rules:
+    - matches:
+        - method: POST
+          path:
+            type: RegularExpression
+            value: /api/membership/memberships
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: web-api-membership
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - X-JayPay-Member-Id
+      backendRefs:
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: membership-service
+
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web-identity
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  parentRefs:
+    -
+      name: gateway
+      sectionName: web
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /realms/customer/
+        - path:
+            type: PathPrefix
+            value: /resources/
+      backendRefs:
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: keycloak
 
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -934,3 +991,55 @@ spec:
                   - viewer
                   - operator
                   - admin
+
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: web-customer
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: web-api-banking
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: web-api-membership
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: web-api-money
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: web-api-payment
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: web-api-remittance
+  jwt:
+    providers:
+      - name: customer
+        issuer: http://localhost:8090/realms/customer
+        audiences:
+          - jaypay-customer-site
+        remoteJWKS:
+          uri: http://keycloak:8080/realms/customer/protocol/openid-connect/certs
+        claimToHeaders:
+          - claim: membership_id
+            header: X-JayPay-Member-Id
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: a-customer-with-a-membership
+        action: Allow
+        principal:
+          jwt:
+            provider: customer
+            claims:
+              - name: azp
+                values:
+                  - jaypay-customer-site
+              - name: typ
+                values:
+                  - Bearer

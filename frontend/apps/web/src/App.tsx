@@ -3,7 +3,7 @@ import { MemberLayout } from './MemberLayout'
 import { BankAccount } from './screens/BankAccount'
 import { Pay } from './screens/Pay'
 import { Send } from './screens/Send'
-import { SignIn } from './screens/SignIn'
+import { Callback, SignedOut, SignIn } from './screens/SignIn'
 import { SignUp } from './screens/SignUp'
 import { Wallet } from './screens/Wallet'
 
@@ -19,6 +19,8 @@ function NotFound() {
 export function App() {
   return (
     <Routes>
+      <Route path="/callback" element={<Callback />} />
+      <Route path="/signed-out" element={<SignedOut />} />
       <Route path="/sign-in" element={<SignIn />} />
       <Route path="/sign-up" element={<SignUp />} />
       <Route element={<MemberLayout />}>

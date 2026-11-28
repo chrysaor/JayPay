@@ -3,7 +3,9 @@ package com.jaypay.membership.application.service;
 import com.jaypay.common.UseCase;
 import com.jaypay.membership.application.port.in.RegisterMembershipCommand;
 import com.jaypay.membership.application.port.in.RegisterMembershipUseCase;
+import com.jaypay.membership.application.port.out.CustomerAccountPort;
 import com.jaypay.membership.application.port.out.EncryptionPort;
+import com.jaypay.membership.application.port.out.NewCustomerAccount;
 import com.jaypay.membership.application.port.out.RegisterMembershipPort;
 import com.jaypay.membership.domain.Membership;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +19,7 @@ public class RegisterMembershipService implements RegisterMembershipUseCase {
 
     private final RegisterMembershipPort registerMembershipPort;
     private final EncryptionPort encryptionPort;
+    private final CustomerAccountPort customerAccountPort;
 
     @Override
     public Membership registerMembership(RegisterMembershipCommand command) {
@@ -28,6 +31,8 @@ public class RegisterMembershipService implements RegisterMembershipUseCase {
         Membership.MembershipId membershipId = registerMembershipPort.createMembership(
                 name, new Membership.MembershipEmail(encryptionPort.encrypt(command.email())), address, isValid, isCorp
         );
+        customerAccountPort.createAccount(
+                new NewCustomerAccount(membershipId.getMembershipId(), command.email(), command.name(), command.password()));
 
         return Membership.generateMember(
                 membershipId, name, new Membership.MembershipEmail(command.email()), address, isValid, isCorp,

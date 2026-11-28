@@ -93,7 +93,7 @@ push:
 	  docker push $(REGISTRY)/jaypay-$$name:$(TAG) || exit 1; \
 	done
 
-infra/docker/.env:
+infra/docker/.env: infra/docker/.env.example
 	python3 scripts/init-env.py
 
 up: infra/docker/.env

@@ -14,13 +14,9 @@ The cases:
 
 | Use case | Normal | Refused | Repeated | Lost answer | Outage |
 | --- | --- | --- | --- | --- | --- |
-| Register a member | RegisterMembershipControllerTest | RegisterMembershipControllerTest (blank address) | - | - | VaultAdapterTest (Vault at start) |
+| Register a member | RegisterMembershipControllerTest, KeycloakAccountAdapterTest | RegisterMembershipControllerTest (blank address, no password, email taken, password refused), KeycloakAccountAdapterTest | - | - | VaultAdapterTest (Vault at start), RegisterMembershipControllerTest and KeycloakAccountAdapterTest (Keycloak) |
 | Modify a member | MembershipResponseTest | ModifyMembershipControllerTest | - | - | - |
-| Find a member by id or address | MembershipResponseTest, MembershipPersistenceTest | none (unknown id) | - | - | - |
-| Sign in | AuthMembershipControllerTest | AuthMembershipControllerTest (unknown member, member that is not valid) | - | - | - |
-| Refresh a token | AuthMembershipControllerTest | AuthMembershipControllerTest | - | - | - |
-| Validate a token | AuthMembershipControllerTest, JwtTokenProviderTest | JwtTokenProviderTest | - | - | - |
-| Member of a token | MembershipResponseTest | AuthMembershipControllerTest | - | - | - |
+| Find a member by id or address | MembershipResponseTest, MembershipPersistenceTest | SignedInCustomerOfMembershipTest (another member), none (unknown id) | - | - | - |
 | Check a member for a recharge (Axon) | CheckMembershipTest | CheckMembershipTest | - | - | - |
 
 ## banking-service
@@ -90,7 +86,7 @@ From the JaCoCo report of all modules at the time of the audit, 293 classes with
 | Class | Not reached | What it means |
 | --- | --- | --- |
 | `GetMoneySumByAggregationService`, `GetMoneySumController` | every line | Closed here by GetMoneySumByAggregationServiceTest. The controller is covered by GetMoneySumControllerTest |
-| `AuthMembershipService` | 9 of 12 branches | Closed here by AuthMembershipControllerTest, and by the answers decision [0037](decisions/0037-sign-in-refusals-answer-401.md) fixed |
+| `AuthMembershipService` | 9 of 12 branches | Closed at the time by AuthMembershipControllerTest. The class is gone since customers sign in through Keycloak, decision [0044](decisions/0044-customers-sign-in-through-keycloak.md), and NoSignInOfItsOwnTest checks that its endpoints are |
 | `RegisterBankAccountService`, `BankAccountAdapter` | 3 of 6 and 4 of 4 branches | The refusals of a registration are closed by [#225](https://github.com/chrysaor/JayPay/issues/225). The branches of `BankAccountAdapter` are the fake bank's refusal of a transfer, which `BankTransferTest` replaces with its own bank |
 | `FlowRetentionScheduler`, `SettlementBatchScheduler` | every line, 5 each | Each only calls its use case on a schedule. The use cases are tested, the schedule is not |
 | `DummyDataGenerator`, `DummyMoneyDataSimulator` in `tools/utility` | every line, 130 | Developer tools that fill a running stack. Not part of a service |

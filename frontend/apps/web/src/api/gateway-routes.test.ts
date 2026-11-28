@@ -10,10 +10,7 @@ import * as payment from './payment'
 import * as remittance from './remittance'
 
 const screenCalls: Record<string, () => Promise<unknown>> = {
-  registerMembership: () => auth.registerMembership({ name: 'Jay', email: 'jay@example.com', address: 'Seoul', corp: false }),
-  logIn: () => auth.logIn('1'),
-  validateToken: () => auth.validateToken('token'),
-  refreshSession: () => auth.refreshSession('refresh'),
+  registerMembership: () => auth.registerMembership({ name: 'Jay', email: 'jay@example.com', address: 'Seoul', corp: false, password: 'p' }),
   findMembership: () => membership.findMembership('12'),
   findBankAccount: () => banking.findBankAccount('12'),
   registerBankAccount: () => banking.registerBankAccount({ membershipId: '1', bankName: 'Jay Bank', bankAccountNumber: '1', valid: true }),

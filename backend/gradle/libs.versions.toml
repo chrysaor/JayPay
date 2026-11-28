@@ -5,7 +5,6 @@ spring-boot = "4.2.0"
 axon = "4.13.3"
 awssdk = "2.59.8"
 springdoc = "3.2.1"
-jjwt = "0.13.0"
 spring-vault = "4.1.2"
 postgresql = "42.7.15"
 json = "20260814"
@@ -47,9 +46,6 @@ awssdk-dynamodb = { module = "software.amazon.awssdk:dynamodb" }
 
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 springdoc-openapi-starter-webmvc-ui = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }
-jjwt-api = { module = "io.jsonwebtoken:jjwt-api", version.ref = "jjwt" }
-jjwt-impl = { module = "io.jsonwebtoken:jjwt-impl", version.ref = "jjwt" }
-jjwt-jackson = { module = "io.jsonwebtoken:jjwt-jackson", version.ref = "jjwt" }
 spring-vault-core = { module = "org.springframework.vault:spring-vault-core", version.ref = "spring-vault" }
 json = { module = "org.json:json", version.ref = "json" }
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }

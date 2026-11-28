@@ -11,8 +11,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-CLIENT_ID = "jaypay-admin-console"
-ENDPOINTS = "/realms/staff/protocol/openid-connect"
 REFUSED = 3
 
 
@@ -59,7 +57,8 @@ def refused(page, otherwise):
     return None, message
 
 
-def sign_in(site, username, password):
+def sign_in(site, realm, client_id, username, password):
+    endpoints = f"/realms/{realm}/protocol/openid-connect"
     callback = f"{site}/callback"
     verifier = base64url(secrets.token_bytes(32))
     state = base64url(secrets.token_bytes(16))
@@ -69,7 +68,7 @@ def sign_in(site, username, password):
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), StopAtCallback(callback))
     query = urllib.parse.urlencode(
         {
-            "client_id": CLIENT_ID,
+            "client_id": client_id,
             "response_type": "code",
             "scope": "openid",
             "redirect_uri": callback,
@@ -79,7 +78,7 @@ def sign_in(site, username, password):
         }
     )
     try:
-        page = opener.open(f"{site}{ENDPOINTS}/auth?{query}", timeout=30).read().decode()
+        page = opener.open(f"{site}{endpoints}/auth?{query}", timeout=30).read().decode()
         action = form_action(page)
         if not action:
             sys.exit("the authorization endpoint did not show a sign-in form")
@@ -92,22 +91,22 @@ def sign_in(site, username, password):
             sys.exit("the callback carried another state")
         token_request = urllib.parse.urlencode(
             {
-                "client_id": CLIENT_ID,
+                "client_id": client_id,
                 "grant_type": "authorization_code",
                 "code": params["code"][0],
                 "redirect_uri": callback,
                 "code_verifier": verifier,
             }
         ).encode()
-        with urllib.request.urlopen(f"{site}{ENDPOINTS}/token", data=token_request, timeout=30) as reply:
+        with urllib.request.urlopen(f"{site}{endpoints}/token", data=token_request, timeout=30) as reply:
             return json.load(reply), None
     except urllib.error.HTTPError as error:
         return refused(error.read().decode(errors="replace"), f"HTTP {error.code} from {error.url}")
 
 
 def main():
-    site, username, password = sys.argv[1], sys.argv[2], sys.stdin.read().rstrip("\n")
-    tokens, refusal = sign_in(site.rstrip("/"), username, password)
+    site, realm, client_id, username = sys.argv[1:5]
+    tokens, refusal = sign_in(site.rstrip("/"), realm, client_id, username, sys.stdin.read().rstrip("\n"))
     if tokens is None:
         print(refusal, file=sys.stderr)
         sys.exit(REFUSED)
