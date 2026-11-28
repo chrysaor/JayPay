@@ -185,6 +185,7 @@ JayPay is a study project and is not safe to run with real money or real users.
 
 - A top-up through the customer site adds up to 10000000 to the member's own wallet without a bank withdrawal.
 - A customer cannot reset a forgotten password, and the email address of an account is not verified.
+- The gateway trusts the customer realm to put a member id into every token and does not limit the request rate of the sign-in page ([#255](https://github.com/chrysaor/JayPay/issues/255)).
 - A service port that is reached directly, not through the gateway, trusts the request without a token ([#100](https://github.com/chrysaor/JayPay/issues/100)).
 
 **Services trust the machine and the network**

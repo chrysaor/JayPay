@@ -53,6 +53,7 @@ One point differs from the report. The report had the services read the member i
 - When the account was created and the commit of the member then fails, the account stays without a member. It cannot sign in to anything, because no member has its id.
 - A service port that is reached directly still trusts the header, or its absence. [#100](https://github.com/chrysaor/JayPay/issues/100) covers trust between services.
 - The limit of 30 a minute from decision [0042](0042-rate-limits-of-the-customer-api.md) now covers the sign-up only. The sign-in is a Keycloak page, and the realm locks an account after five wrong passwords.
+- The gateway does not check that a token carries `membership_id`, the default client `admin-cli` of the realm still trades a password for a token that the gateway refuses, and the Keycloak route of the customer site is outside the rate limit. The realm refuses an account without the attribute, so none of these is open today ([#255](https://github.com/chrysaor/JayPay/issues/255)).
 - The column `refresh_token` of the member table stays and is no longer written. Removing it is a change for a later release, as decision [0041](0041-schema-changes-only-go-forward.md) asks.
 - A Keycloak that already holds the staff realm does not import a changed `staff.json`, so its sign-in page keeps the default theme until the realm's login theme is set to `jaypay` in the admin console or the Keycloak database is recreated.
 

@@ -682,6 +682,23 @@ case "$http_status" in
   401 | 403) ;;
   *) fail "member lookup with an ID token returned HTTP $http_status: $(response)" ;;
 esac
+printf '%s' "$customer_password" >"$work/other-client-password"
+other_client_token=$(curl -s --max-time 20 "$web/realms/customer/protocol/openid-connect/token" \
+  --data-urlencode grant_type=password --data-urlencode client_id=admin-cli \
+  --data-urlencode "username=$(cat "$work/member-$membership_id.email")" \
+  --data-urlencode "password@$work/other-client-password" |
+  python3 -c 'import json, sys; print(json.load(sys.stdin).get("access_token", ""))')
+rm -f "$work/other-client-password"
+if [ -n "$other_client_token" ]; then
+  as "$other_client_token" call GET "$own_url" "$(hex 16)"
+  case "$http_status" in
+    401 | 403) ;;
+    *) fail "member lookup with a token of another client of the realm returned HTTP $http_status: $(response)" ;;
+  esac
+  log "a token that another client of the customer realm issued opens nothing"
+else
+  log "the customer realm gives no token to another client for a password"
+fi
 as_member "$membership_id" request "member lookup of the member itself" GET "$own_url" "$(hex 16)"
 [ "$(json_field membershipId)" = "$membership_id" ] || fail "member lookup of the member itself answered $(response)"
 

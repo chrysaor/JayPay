@@ -101,8 +101,18 @@ public class KeycloakAccountAdapter implements CustomerAccountPort {
                     Map.of("membership_id", List.of(account.membershipId())),
                     List.of(new Credential("password", account.password(), false)));
         }
+
+        @Override
+        public String toString() {
+            return "User[username=" + username + "]";
+        }
     }
 
     record Credential(String type, String value, boolean temporary) {
+
+        @Override
+        public String toString() {
+            return "Credential[type=" + type + "]";
+        }
     }
 }

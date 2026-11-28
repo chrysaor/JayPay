@@ -122,6 +122,16 @@ describe('signing in', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Account is disabled')
   })
 
+  test('an error in a link that this tab did not start shows no text of the link', async () => {
+    pendingSignIn()
+    fakeRoutes({})
+    renderApp('/callback?error=access_denied&error_description=Call%20this%20number&state=state-from-elsewhere')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('This sign-in did not start in this tab. Sign in again.')
+    expect(alert).not.toHaveTextContent('Call this number')
+  })
+
   test('a signed-in member who opens the sign-in page goes to the wallet', async () => {
     fakeRoutes(walletRoutes)
     renderApp('/sign-in', { signedIn: true })

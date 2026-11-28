@@ -58,6 +58,12 @@ class KeycloakAccountAdapterTest {
     }
 
     @Test
+    void theAccountSentToKeycloakPrintsWithoutItsPassword() {
+        assertThat(new KeycloakAccountAdapter.User(KIM).toString()).doesNotContain("a-password");
+        assertThat(new KeycloakAccountAdapter.User(KIM).credentials().toString()).doesNotContain("a-password");
+    }
+
+    @Test
     void createsAnAccountThatCarriesTheMemberId() {
         adapter.createAccount(KIM);
 

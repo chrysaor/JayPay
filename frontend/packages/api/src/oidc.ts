@@ -97,10 +97,11 @@ export function oidcClient({ realm, clientId, pendingKey, leave }: Client) {
     const params = new URLSearchParams(search)
     const pending = takePending()
     const code = params.get('code')
-    if (params.has('error')) throw new Error(params.get('error_description') ?? 'The sign-in server refused the sign-in.')
-    if (!pending || params.get('state') !== pending.state || !code) {
+    if (!pending || params.get('state') !== pending.state) {
       throw new Error('This sign-in did not start in this tab. Sign in again.')
     }
+    if (params.has('error')) throw new Error(params.get('error_description') ?? 'The sign-in server refused the sign-in.')
+    if (!code) throw new Error('This sign-in did not start in this tab. Sign in again.')
     const tokens = await requestTokens({
       grant_type: 'authorization_code',
       code,
