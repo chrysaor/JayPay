@@ -807,6 +807,40 @@ for role in VIEWER OPERATOR; do
     '{"paymentId":"'$payment_id'"}'
 done
 
+log "a viewer finds a member in the member list and reads the wallet, the bank account and the history of the member"
+staff_members="$admin/api/membership/memberships"
+member_page_holds() {
+  python3 - "$work/body" "$@" <<'PY' 2>/dev/null
+import json, sys
+page = json.load(open(sys.argv[1]))
+members = page["members"]
+wanted = {"membershipId": sys.argv[2], "name": sys.argv[3]}
+fields_only = all(set(member) == {"membershipId", "name", "corp", "valid"} for member in members)
+first = len(sys.argv) > 4 and sys.argv[4] == "first"
+found = members[:1] if first else members
+sys.exit(0 if fields_only and any(all(member.get(k) == v for k, v in wanted.items()) for member in found) else 1)
+PY
+}
+as_staff VIEWER request "the member list searched by member id" GET "$staff_members?search=$membership_id" "$(hex 16)"
+member_page_holds "$membership_id" "Smoke Tester" || fail "the member list searched by member id answered $(response)"
+as_staff VIEWER request "the member list searched by name" GET "$staff_members?search=smoke+tester&size=5" "$(hex 16)"
+member_page_holds "$membership_id" "Smoke Tester" first || fail "the member list searched by name does not start with member $membership_id: $(response)"
+[ "$(json_field size)" = 5 ] || fail "the member list searched by name answered the page size $(json_field size)"
+! grep -q -e "smoke-$run@" -e "$region" "$work/body" || fail "the member list shows an email or an address: $(response)"
+as_staff VIEWER request "the balance of the member for a viewer" POST "$admin/api/money/money/member-money" "$(hex 16)" '{"targetMembershipIds":["'$membership_id'"]}'
+[ "$(json_field 0.membershipId)" = "$membership_id" ] || fail "the balance of the member for a viewer answered $(response)"
+as_staff VIEWER request "the bank account of the member for a viewer" GET "$admin/api/banking/banking/account/$membership_id" "$(hex 16)"
+[ "$(json_field bankAccountNumber)" = "1002-$run" ] || fail "the bank account of the member for a viewer answered $(response)"
+as_staff VIEWER request "the top-ups of the member for a viewer" GET "$admin/api/money/money/top-ups/$membership_id" "$(hex 16)"
+lists "requestId=smoke-saga-$run" amount=10000 || fail "the top-ups of the member for a viewer lack the saga top-up: $(response)"
+as_staff VIEWER request "the remittances of the member for a viewer" GET "$admin/api/remittance/remittance/$membership_id" "$(hex 16)"
+lists "requestId=smoke-remit-$run" "toMembershipId=$receiver" || fail "the remittances of the member for a viewer lack the one sent: $(response)"
+as_staff VIEWER request "the payments of the member for a viewer" GET "$admin/api/payment/payment/history/$membership_id" "$(hex 16)"
+lists "requestId=smoke-pay-$run" "franchiseId=$merchant" || fail "the payments of the member for a viewer lack the payment: $(response)"
+expect "the member list without a token" 401 GET "$staff_members" "$(hex 16)"
+as_member "$membership_id" expect "the member list on the admin console with a customer token" 401 GET "$staff_members" "$(hex 16)"
+as_member "$membership_id" expect "the member list on the customer site" 404 GET "$web/api/membership/memberships?search=$membership_id" "$(hex 16)"
+
 log "a viewer follows each saga top-up step by step in the event flow"
 flows="$admin/api/event-flow/flows"
 expect "the event flows without a token" 401 GET "$flows" "$(hex 16)"
