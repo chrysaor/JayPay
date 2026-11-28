@@ -8,6 +8,7 @@ import com.jaypay.common.membership.MembershipResponse;
 import com.jaypay.membership.application.port.in.FindMembershipCommand;
 import com.jaypay.membership.application.port.in.FindMembershipListByAddressCommand;
 import com.jaypay.membership.application.port.in.FindMembershipUseCase;
+import com.jaypay.membership.domain.PublicMembership;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,6 +37,16 @@ public class FindMembershipController {
                 .map(MembershipResponseMapper::toResponse)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @GetMapping(path = "/memberships/{membershipId}/name")
+    PublicMembership findPublicMembership(@PathVariable String membershipId) {
+        return findMembershipUseCase.findPublicMembership(FindMembershipCommand.builder().membershipId(membershipId).build());
+    }
+
+    @GetMapping(path = "/memberships/merchants")
+    List<PublicMembership> findMerchants() {
+        return findMembershipUseCase.findMerchants();
     }
 
     @GetMapping(path = "/memberships/address/{addressName}")

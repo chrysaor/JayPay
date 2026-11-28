@@ -11,4 +11,7 @@ public interface SpringDataMembershipRepository extends JpaRepository<Membership
     @Query("SELECT e FROM MembershipJpaEntity e where e.address = :address")
     List<MembershipJpaEntity> findByAddress(@Param("address") String address);
 
+    @Query("SELECT e FROM MembershipJpaEntity e WHERE e.isCorp = true AND e.isValid = true ORDER BY e.name, e.membershipId")
+    List<MembershipJpaEntity> findMerchants();
+
 }
