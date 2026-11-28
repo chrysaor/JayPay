@@ -240,6 +240,16 @@ button:disabled {
   color: var(--danger);
 }
 
+.notice-info {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.hint {
+  margin: -8px 0 0;
+  font-size: 13px;
+}
+
 .details {
   display: grid;
   grid-template-columns: max-content 1fr;
