@@ -77,7 +77,7 @@ The browser calls only its own site, and each site is a port of the gateway: 809
 - In the cluster it limits how many requests one address may send to the customer API.
 - settlement-service starts its own requests from a batch job.
 
-![The gateway serves the customer site from frontend-web and forwards to banking, money, remittance, membership and payment. It serves the admin console from frontend-admin, passes the staff sign-in to Keycloak, checks the token and the role against the realm keys and forwards to membership, payment, money-aggregation, money-query and event-flow. settlement-service calls banking and payment from its batch job.](docs/diagrams/request-path.svg)
+![The gateway serves the customer site from frontend-web and forwards to banking, money, remittance, membership and payment. It serves the admin console from frontend-admin, passes the staff sign-in to Keycloak, checks the token and the role against the realm keys and forwards to membership, banking, money, remittance, payment, money-aggregation, money-query and event-flow. settlement-service calls banking and payment from its batch job.](docs/diagrams/request-path.svg)
 
 The services then call each other over HTTP. Each row is a caller, each column the service it calls, and each cell what the caller asks for.
 

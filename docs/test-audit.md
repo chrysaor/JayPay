@@ -17,6 +17,7 @@ The cases:
 | Register a member | RegisterMembershipControllerTest, KeycloakAccountAdapterTest | RegisterMembershipControllerTest (no or blank name, email, password or address, malformed email, email taken, password refused), KeycloakAccountAdapterTest | - | - | VaultAdapterTest (Vault at start), RegisterMembershipControllerTest and KeycloakAccountAdapterTest (Keycloak) |
 | Modify a member | MembershipResponseTest | ModifyMembershipControllerTest | - | - | - |
 | Find a member by id or address | MembershipResponseTest, MembershipPersistenceTest | SignedInCustomerOfMembershipTest (another member), none (unknown id) | - | - | - |
+| List the members for staff, by name or member id | MembershipListTest | MembershipListTest (request of the customer site, page size over 100, page below 0) | - | - | - |
 | Check a member for a recharge (Axon) | CheckMembershipTest | CheckMembershipTest | - | - | - |
 | Name of another member, list of merchants | PublicMembershipTest | PublicMembershipTest (unknown id, member that is not valid) | - | - | - |
 

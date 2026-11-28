@@ -39,18 +39,18 @@
 <text class="l bluef" text-anchor="middle" x="312" y="130">member check</text>
 <rect class="cell" x="415" y="107" width="194" height="38" rx="4"/>
 <text class="l bluef" text-anchor="middle" x="512" y="130">registered account</text>
-<text class="t" x="24" y="174" style="text-anchor:start">remittance-service</text>
+<text class="t" x="24" y="174" style="text-anchor:start">payment-service</text>
 <rect class="cell" x="215" y="151" width="194" height="38" rx="4"/>
-<text class="l bluef" text-anchor="middle" x="312" y="174">sender and receiver check</text>
-<rect class="cell" x="415" y="151" width="194" height="38" rx="4"/>
-<text class="l bluef" text-anchor="middle" x="512" y="174">account check, firm banking</text>
+<text class="l bluef" text-anchor="middle" x="312" y="174">payer and merchant check</text>
 <rect class="cell" x="615" y="151" width="194" height="38" rx="4"/>
-<text class="l bluef" text-anchor="middle" x="712" y="174">wallet debit, credit, refund</text>
-<text class="t" x="24" y="218" style="text-anchor:start">payment-service</text>
+<text class="l bluef" text-anchor="middle" x="712" y="174">wallet debit</text>
+<text class="t" x="24" y="218" style="text-anchor:start">remittance-service</text>
 <rect class="cell" x="215" y="195" width="194" height="38" rx="4"/>
-<text class="l bluef" text-anchor="middle" x="312" y="218">payer and merchant check</text>
+<text class="l bluef" text-anchor="middle" x="312" y="218">sender and receiver check</text>
+<rect class="cell" x="415" y="195" width="194" height="38" rx="4"/>
+<text class="l bluef" text-anchor="middle" x="512" y="218">account check, firm banking</text>
 <rect class="cell" x="615" y="195" width="194" height="38" rx="4"/>
-<text class="l bluef" text-anchor="middle" x="712" y="218">wallet debit</text>
+<text class="l bluef" text-anchor="middle" x="712" y="218">wallet debit, credit, refund</text>
 <text class="t" x="24" y="262" style="text-anchor:start">money-aggregation-service</text>
 <rect class="cell" x="215" y="239" width="194" height="38" rx="4"/>
 <text class="l bluef" text-anchor="middle" x="312" y="262">members by address</text>
