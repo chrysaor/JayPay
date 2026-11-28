@@ -41,6 +41,14 @@ adminConsole:
     - { role: viewer, service: event-flow, method: GET, path: "/flows/[^/]+/[^/]+" }
 customerSite:
   site: frontend-web
+  issuer: ""
+  jwksUri: ""
+  audience: jaypay-customer-site
+  memberClaim: membership_id
+  memberHeader: X-JayPay-Member-Id
+  identity:
+    backend: keycloak
+    paths: [/realms/customer/, /resources/]
   services:
     membership: membership-service
     banking: banking-service
@@ -48,10 +56,7 @@ customerSite:
     remittance: remittance-service
     payment: payment-service
   routes:
-    - { service: membership, method: POST, path: /memberships, limit: signIn }
-    - { service: membership, method: POST, path: /memberships/login, limit: signIn }
-    - { service: membership, method: POST, path: /memberships/refresh-token, limit: signIn }
-    - { service: membership, method: POST, path: /memberships/token-validate }
+    - { service: membership, method: POST, path: /memberships, limit: signIn, open: true }
     - { service: membership, method: GET, path: "/memberships/[0-9]+" }
     - { service: banking, method: GET, path: "/banking/account/[0-9]+" }
     - { service: banking, method: POST, path: /banking/account/register }
