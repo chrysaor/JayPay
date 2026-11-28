@@ -139,9 +139,9 @@ class Seed:
         except urllib.error.URLError as error:
             self.fail(f"no answer from {self.site}: {error.reason}. Is the stack up?")
 
-    def expect(self, what, reply, name, value):
+    def expect(self, what, reply, name, *values):
         status, text = reply
-        if status != 200 or field(text, name) != value:
+        if status != 200 or field(text, name) not in values:
             self.fail(f"{what} answered HTTP {status}: {text[:300]}")
 
 
@@ -245,7 +245,7 @@ def run(site, data, password):
         seed.expect(payment["id"], payer.call("/api/payment/payment/request", {
             "requestId": payer.request_id(payment["id"]), "requestMembershipId": payer.membership_id,
             "franchiseId": merchant.membership_id, "requestPrice": payment["price"],
-        }), "paymentStatus", "PAID")
+        }), "paymentStatus", "PAID", "SETTLED")
         print(f"seed: {payment['id']} paid {payment['price']} from {payer.email} to {merchant.email}")
 
     for customer in data["customers"]:

@@ -251,6 +251,16 @@ class SeedTest(StackTest):
 
         self.assertEqual(self.stack.state(), first)
 
+    def test_a_second_run_after_the_settlement_paid_the_merchants_still_passes(self):
+        self.seed()
+        for payment in self.stack.payments.values():
+            payment["status"] = "SETTLED"
+        balances = {email: self.stack.balance_of(email) for email in self.stack.users}
+
+        self.seed()
+
+        self.assertEqual({email: self.stack.balance_of(email) for email in self.stack.users}, balances)
+
     def test_a_second_run_signs_in_instead_of_signing_up_and_registers_no_second_bank_account(self):
         self.seed()
         del self.stack.requests[:]
