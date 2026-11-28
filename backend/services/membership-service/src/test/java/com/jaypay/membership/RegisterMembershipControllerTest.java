@@ -4,7 +4,11 @@ import com.jaypay.membership.domain.AccountRefusedException;
 import com.jaypay.membership.domain.AccountsNotAvailableException;
 import com.jaypay.membership.application.port.out.CustomerAccountPort;
 import com.jaypay.membership.application.port.out.NewCustomerAccount;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,6 +20,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +37,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class RegisterMembershipControllerTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     @Autowired
     private MockMvc mockMvc;
@@ -69,27 +77,60 @@ class RegisterMembershipControllerTest {
         assertThat(account.getValue().password()).isEqualTo("a-password");
     }
 
-    @Test
-    void refusesABlankAddressWith400() throws Exception {
-        register(" ", "a-password")
+    @ParameterizedTest(name = "{0} [{1}] answers {2}")
+    @CsvSource(delimiter = '|', nullValues = "absent", value = {
+            "name     | absent              | NAME_REQUIRED",
+            "name     | ''                  | NAME_REQUIRED",
+            "name     | '   '               | NAME_REQUIRED",
+            "email    | absent              | EMAIL_REQUIRED",
+            "email    | ''                  | EMAIL_REQUIRED",
+            "email    | '   '               | EMAIL_REQUIRED",
+            "email    | kim                 | EMAIL_MALFORMED",
+            "email    | kim@                | EMAIL_MALFORMED",
+            "email    | @example.com        | EMAIL_MALFORMED",
+            "email    | kim@example         | EMAIL_MALFORMED",
+            "email    | kim@example.        | EMAIL_MALFORMED",
+            "email    | kim@@example.com    | EMAIL_MALFORMED",
+            "email    | 'kim @example.com'  | EMAIL_MALFORMED",
+            "email    | ' kim@example.com'  | EMAIL_MALFORMED",
+            "password | absent              | PASSWORD_REQUIRED",
+            "password | '   '               | PASSWORD_REQUIRED",
+            "address  | absent              | ADDRESS_REQUIRED",
+            "address  | '   '               | ADDRESS_REQUIRED"
+    })
+    void aSignUpWithAFieldMissingBlankOrMalformedAnswers400AndCreatesNothing(String field, String value, String error) throws Exception {
+        Map<String, Object> body = signUpBody();
+        if (value == null) {
+            body.remove(field);
+        } else {
+            body.put(field, value);
+        }
+        int membersBefore = members();
+
+        String answer = mockMvc.perform(post("/memberships")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("ADDRESS_REQUIRED"));
+                .andExpect(jsonPath("$.error").value(error))
+                .andExpect(jsonPath("$.message").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(JSON.readValue(answer, Map.class).keySet()).containsExactlyInAnyOrder("error", "message");
+        verify(customerAccountPort, never()).createAccount(any());
+        assertThat(members()).isEqualTo(membersBefore);
     }
 
-    @Test
-    void refusesASignUpWithoutAPasswordAndCreatesNothing() throws Exception {
-        String address = "address-" + UUID.randomUUID();
+    @ParameterizedTest
+    @ValueSource(strings = {"kim@example.com", "first.last+tag@mail.example.co.kr", "o'brien@example.com"})
+    void aSignUpWithAWellFormedEmailGoesThrough(String email) throws Exception {
+        Map<String, Object> body = signUpBody();
+        body.put("email", email);
 
         mockMvc.perform(post("/memberships")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"name": "name", "email": "kim@example.com", "address": "%s", "corp": false}
-                                """.formatted(address)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("PASSWORD_REQUIRED"));
-
-        verify(customerAccountPort, never()).createAccount(any());
-        assertThat(membersAt(address)).isZero();
+                        .content(JSON.writeValueAsString(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(email));
     }
 
     @Test
@@ -137,6 +178,20 @@ class RegisterMembershipControllerTest {
                 .content("""
                         {"name": "name", "email": "kim@example.com", "password": "%s", "address": "%s", "corp": false}
                         """.formatted(password, address)));
+    }
+
+    private static Map<String, Object> signUpBody() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", "name");
+        body.put("email", "kim@example.com");
+        body.put("password", "generated-" + UUID.randomUUID());
+        body.put("address", "address-" + UUID.randomUUID());
+        body.put("corp", false);
+        return body;
+    }
+
+    private int members() {
+        return jdbc.queryForObject("select count(*) from membership", Integer.class);
     }
 
     private int membersAt(String address) {

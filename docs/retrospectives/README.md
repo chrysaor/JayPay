@@ -56,3 +56,4 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | 2026-11-28 | [A member who registered another bank account kept the first one](2026-11-28-account-lookup-kept-the-first-registered-account.md) | [#225](https://github.com/chrysaor/JayPay/issues/225) |
 | 2026-11-28 | [A changed configuration file did not reach the pods of the local cluster](2026-11-28-a-changed-config-file-did-not-reach-the-pods.md) | [#247](https://github.com/chrysaor/JayPay/pull/247) |
 | 2026-11-29 | [The event flow reversed the steps of a flow when a clock stepped back](2026-11-29-flow-steps-ordered-by-wall-clock.md) | [#263](https://github.com/chrysaor/JayPay/issues/263) |
+| 2026-11-29 | [A sign-up without a name or an email answered 500](2026-11-29-sign-up-without-a-name-or-an-email-answered-500.md) | [#257](https://github.com/chrysaor/JayPay/issues/257) |

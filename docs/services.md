@@ -51,10 +51,10 @@ The other services call `GET /memberships/{membershipId}` to check that a member
 
 ### Endpoints
 
-- `POST /memberships` signs a member up. It answers 400 `PASSWORD_REQUIRED` without a password, 400 `PASSWORD_REFUSED` with the rule the password breaks, 409 `EMAIL_TAKEN` for an email that has an account, and 503 `ACCOUNTS_NOT_AVAILABLE` when Keycloak does not answer.
+- `POST /memberships` signs a member up. It answers 400 `NAME_REQUIRED`, `EMAIL_REQUIRED`, `PASSWORD_REQUIRED` or `ADDRESS_REQUIRED` when that field is missing or blank, 400 `EMAIL_MALFORMED` for an email that is not of the form `name@domain.tld`, 400 `PASSWORD_REFUSED` with the rule the password breaks, 409 `EMAIL_TAKEN` for an email that has an account, and 503 `ACCOUNTS_NOT_AVAILABLE` when Keycloak does not answer.
 - `GET /memberships/{membershipId}` returns one member, or answers 404 when the id names no member.
 - `GET /memberships/address/{addressName}` returns the members at one address.
-- `PUT /memberships/{membershipId}` edits a member.
+- `PUT /memberships/{membershipId}` edits a member. It answers 400 `MEMBERSHIP_ID_REQUIRED`, `NAME_REQUIRED`, `EMAIL_REQUIRED` or `ADDRESS_REQUIRED` when that field is missing or blank, and 400 `MEMBERSHIP_MUST_STAY_VALID` for `valid: false`.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
 
