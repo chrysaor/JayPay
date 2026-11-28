@@ -1,6 +1,7 @@
 package com.jaypay.banking.adapter.in.web;
 
 import com.jaypay.common.customer.SignedInCustomer;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.RequestHeader;
 import com.jaypay.banking.application.port.in.GetRegisteredBankAccountCommand;
 import com.jaypay.banking.application.port.in.GetRegisteredBankAccountUseCase;
@@ -21,8 +22,8 @@ public class GetRegisteredBankAccountController {
 
     @GetMapping(path = "/banking/account/{membershipId}")
     ResponseEntity<RegisteredBankAccount> getRegisteredBankAccount(@PathVariable String membershipId,
-                                                                   @RequestHeader(name = SignedInCustomer.HEADER, required = false) String signedInMembershipId) {
-        SignedInCustomer.mayActFor(signedInMembershipId, membershipId);
+                                                                   @RequestHeader HttpHeaders headers) {
+        SignedInCustomer.mayActFor(headers, membershipId);
         GetRegisteredBankAccountCommand command = GetRegisteredBankAccountCommand.builder().membershipId(membershipId).build();
         return getRegisteredBankAccountUseCase.getRegisteredBankAccount(command)
                 .map(ResponseEntity::ok)

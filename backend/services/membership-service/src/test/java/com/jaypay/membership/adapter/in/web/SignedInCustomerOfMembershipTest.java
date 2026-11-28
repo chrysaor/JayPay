@@ -23,7 +23,18 @@ class SignedInCustomerOfMembershipTest {
     @Test
     void aCustomerDoesNotReadAnotherMember() throws Exception {
         mockMvc.perform(get("/memberships/8")
-                        .header(SignedInCustomer.HEADER, "7"))
+                        .header(SignedInCustomer.SITE_HEADER, "true")
+                        .header(SignedInCustomer.MEMBER_HEADER, "7"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("NOT_YOUR_MEMBERSHIP"));
+
+        verifyNoInteractions(findMembership);
+    }
+
+    @Test
+    void aCustomerWhoseTokenNamesNoMemberReadsNoMember() throws Exception {
+        mockMvc.perform(get("/memberships/8")
+                        .header(SignedInCustomer.SITE_HEADER, "true"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("NOT_YOUR_MEMBERSHIP"));
 

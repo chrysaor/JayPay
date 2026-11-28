@@ -30,7 +30,8 @@ class SignedInCustomerOfPaymentTest {
                         .content("""
                                 {"requestId": "r-1", "requestMembershipId": "8", "franchiseId": "f-1", "requestPrice": 1000}
                                 """)
-                        .header(SignedInCustomer.HEADER, "7"))
+                        .header(SignedInCustomer.SITE_HEADER, "true")
+                        .header(SignedInCustomer.MEMBER_HEADER, "7"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("NOT_YOUR_MEMBERSHIP"));
 

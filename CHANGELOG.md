@@ -28,6 +28,7 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 ### Security
 
 - Anyone could sign in to the customer site with a member id alone and read, top up or spend any member's wallet. A customer now needs the password of the account, and the services refuse a request that names another member ([#91](https://github.com/chrysaor/JayPay/issues/91))
+- The customer API no longer depends on the realm alone to keep a token without a member id out. The gateway removes a `X-JayPay-Member-Id` that the client sent and marks every request of the customer site, and a service answers 403 `NOT_YOUR_MEMBERSHIP` to a marked request without a member id. The client `admin-cli` of the realm `customer` gives no token for a password. The Keycloak route of the customer site gets the connect timeout and, in the cluster, 300 requests a minute per address, and the Keycloak route of the admin console the connect timeout. A Keycloak that already holds the realm `customer` keeps the password grant of `admin-cli` until it is turned off in the admin console or the Keycloak database is recreated ([#255](https://github.com/chrysaor/JayPay/issues/255))
 
 ## [0.6.0] - 2026-11-28
 

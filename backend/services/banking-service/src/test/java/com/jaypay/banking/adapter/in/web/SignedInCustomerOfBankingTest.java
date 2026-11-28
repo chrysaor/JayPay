@@ -27,7 +27,8 @@ class SignedInCustomerOfBankingTest {
     @Test
     void aCustomerDoesNotReadTheAccountOfAnotherMember() throws Exception {
         mockMvc.perform(get("/banking/account/8")
-                        .header(SignedInCustomer.HEADER, "7"))
+                        .header(SignedInCustomer.SITE_HEADER, "true")
+                        .header(SignedInCustomer.MEMBER_HEADER, "7"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("NOT_YOUR_MEMBERSHIP"));
 
@@ -41,7 +42,8 @@ class SignedInCustomerOfBankingTest {
                         .content("""
                                 {"membershipId": "8", "bankName": "bank", "bankAccountNumber": "000-0000", "valid": true}
                                 """)
-                        .header(SignedInCustomer.HEADER, "7"))
+                        .header(SignedInCustomer.SITE_HEADER, "true")
+                        .header(SignedInCustomer.MEMBER_HEADER, "7"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("NOT_YOUR_MEMBERSHIP"));
 
