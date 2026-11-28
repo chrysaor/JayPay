@@ -24,6 +24,7 @@ export function RegionalMoney() {
   return (
     <>
       <h1>Regional money</h1>
+      <p className="summary">The money the members of one region hold, counted twice: summed now from the wallets, and read from the query model.</p>
       <form
         className="toolbar"
         onSubmit={(event) => {

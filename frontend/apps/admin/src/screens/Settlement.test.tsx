@@ -36,6 +36,15 @@ describe('settlement', () => {
     )
   })
 
+  test('the paying member and the merchant open their member page', async () => {
+    fakeRoutes({ ...signedInAs('VIEWER'), [listRoute]: { body: [payment] } })
+    renderApp('/settlement')
+
+    const row = within(await screen.findByRole('row', { name: /#10/ }))
+    expect(row.getByRole('link', { name: '1' })).toHaveAttribute('href', '/members/1')
+    expect(row.getByRole('link', { name: '71' })).toHaveAttribute('href', '/members/71')
+  })
+
   test('says that the batch pays out and the bank confirmation clears the list', async () => {
     fakeRoutes({ ...signedInAs(), [listRoute]: { body: [payment] } })
     renderApp('/settlement')

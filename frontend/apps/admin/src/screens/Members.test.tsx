@@ -3,69 +3,124 @@ import { screen, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import { member, renderApp, signedInAs } from '../test/render'
 
-const corporateMember = { ...member, membershipId: '2', name: 'Jaypay Corp', corp: true, valid: false }
+const listed = { membershipId: '1', name: 'Hong Gildong', corp: false, valid: true }
+const corporate = { membershipId: '2', name: 'Jaypay Corp', corp: true, valid: false }
 
-function searches(requests: ReceivedRequest[]) {
-  return requests.filter((r) => r.url.startsWith('/api/membership/')).map((r) => `${r.method} ${r.url}`)
+function list(members: object[], page = 0, total = members.length) {
+  return { body: { members, page, size: 20, total } }
+}
+
+function listRoute(query: string) {
+  return `GET /api/membership/memberships?${query}`
+}
+
+function lists(requests: ReceivedRequest[]) {
+  return requests.filter((r) => r.url.startsWith('/api/membership/')).map((r) => r.url)
 }
 
 function rows() {
   return screen.getAllByRole('row').slice(1)
 }
 
-describe('member search', () => {
-  test('finds a member by membership ID', async () => {
-    const requests = fakeRoutes({ ...signedInAs(), 'GET /api/membership/memberships/1': { body: member } })
-    const user = renderApp('/members')
+describe('the member list', () => {
+  test('opens on the newest members with their ID, name, type and state, and no email or address', async () => {
+    const requests = fakeRoutes({ ...signedInAs('VIEWER'), [listRoute('page=0&size=20')]: list([corporate, listed]) })
+    renderApp('/members')
 
-    await user.type(await screen.findByLabelText('Membership ID or address'), '1')
-    await user.click(screen.getByRole('button', { name: 'Search' }))
-
-    const row = within(await screen.findByRole('row', { name: /Hong Gildong/ }))
-    expect(row.getByText('hong@example.com')).toBeInTheDocument()
-    expect(row.getByText('Personal')).toBeInTheDocument()
-    expect(row.getByText('Active')).toBeInTheDocument()
-    expect(row.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/members/1')
-    expect(searches(requests)).toEqual(['GET /api/membership/memberships/1'])
+    const row = within(await screen.findByRole('row', { name: /Jaypay Corp/ }))
+    expect(row.getByText('Corporate')).toBeInTheDocument()
+    expect(row.getByText('Inactive')).toBeInTheDocument()
+    expect(row.getByRole('link', { name: '2' })).toHaveAttribute('href', '/members/2')
+    const personal = within(screen.getByRole('row', { name: /Hong Gildong/ }))
+    expect(personal.getByText('Personal')).toBeInTheDocument()
+    expect(personal.getByText('Active')).toBeInTheDocument()
+    expect(rows()).toHaveLength(2)
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['ID', 'Name', 'Type', 'Status'])
+    expect(screen.getByText('2 members')).toBeInTheDocument()
+    expect(lists(requests)).toEqual(['/api/membership/memberships?page=0&size=20'])
   })
 
-  test('lists every member at an address', async () => {
+  test('a search by name or member ID asks the service and keeps the search in the address', async () => {
     const requests = fakeRoutes({
       ...signedInAs(),
-      'GET /api/membership/memberships/address/Seoul': { body: [member, corporateMember] },
+      [listRoute('page=0&size=20')]: list([corporate, listed]),
+      [listRoute('search=Hong+Gil&page=0&size=20')]: list([listed]),
     })
     const user = renderApp('/members')
 
-    await user.selectOptions(await screen.findByLabelText('Search by'), 'Address')
-    await user.type(screen.getByLabelText('Membership ID or address'), 'Seoul')
+    await user.type(await screen.findByLabelText('Name or member ID'), 'Hong Gil')
     await user.click(screen.getByRole('button', { name: 'Search' }))
 
-    await screen.findByRole('row', { name: /Jaypay Corp/ })
-    expect(rows()).toHaveLength(2)
-    const corporate = within(screen.getByRole('row', { name: /Jaypay Corp/ }))
-    expect(corporate.getByText('Corporate')).toBeInTheDocument()
-    expect(corporate.getByText('Inactive')).toBeInTheDocument()
-    expect(searches(requests)).toEqual(['GET /api/membership/memberships/address/Seoul'])
+    await screen.findByText('1 member')
+    expect(rows()).toHaveLength(1)
+    expect(lists(requests)).toEqual([
+      '/api/membership/memberships?page=0&size=20',
+      '/api/membership/memberships?search=Hong+Gil&page=0&size=20',
+    ])
   })
 
   test('a search link opens with its results', async () => {
-    fakeRoutes({ ...signedInAs(), 'GET /api/membership/memberships/address/Busan': { body: [corporateMember] } })
-    renderApp('/members?by=address&q=Busan')
+    fakeRoutes({ ...signedInAs(), [listRoute('search=Jaypay&page=0&size=20')]: list([corporate]) })
+    renderApp('/members?q=Jaypay')
 
     expect(await screen.findByRole('row', { name: /Jaypay Corp/ })).toBeInTheDocument()
-    expect(screen.getByLabelText('Membership ID or address')).toHaveValue('Busan')
+    expect(screen.getByLabelText('Name or member ID')).toHaveValue('Jaypay')
   })
 
-  test('an address with no members says so', async () => {
-    fakeRoutes({ ...signedInAs(), 'GET /api/membership/memberships/address/Jeju': { body: [] } })
-    renderApp('/members?by=address&q=Jeju')
+  test('the pages move forward and back, and stop at the first and the last', async () => {
+    const second = { ...listed, membershipId: '21', name: 'Kim Minji' }
+    const requests = fakeRoutes({
+      ...signedInAs(),
+      [listRoute('search=Kim&page=0&size=20')]: list([listed], 0, 25),
+      [listRoute('search=Kim&page=1&size=20')]: list([second], 1, 25),
+    })
+    const user = renderApp('/members?q=Kim')
 
-    expect(await screen.findByText('No members found.')).toBeInTheDocument()
+    const pages = within(await screen.findByRole('navigation', { name: 'Pages' }))
+    expect(await pages.findByText('Page 1 of 2')).toBeInTheDocument()
+    expect(pages.getByRole('button', { name: 'Previous' })).toBeDisabled()
+
+    await user.click(pages.getByRole('button', { name: 'Next' }))
+
+    expect(await screen.findByRole('row', { name: /Kim Minji/ })).toBeInTheDocument()
+    expect(pages.getByText('Page 2 of 2')).toBeInTheDocument()
+    expect(pages.getByRole('button', { name: 'Next' })).toBeDisabled()
+    expect(screen.getByText('25 members')).toBeInTheDocument()
+
+    await user.click(pages.getByRole('button', { name: 'Previous' }))
+
+    expect(await screen.findByRole('row', { name: /Hong Gildong/ })).toBeInTheDocument()
+    expect(pages.getByText('Page 1 of 2')).toBeInTheDocument()
+    expect(lists(requests).slice(0, 2)).toEqual([
+      '/api/membership/memberships?search=Kim&page=0&size=20',
+      '/api/membership/memberships?search=Kim&page=1&size=20',
+    ])
   })
 
-  test('a failed search shows the server error', async () => {
-    fakeRoutes({ ...signedInAs(), 'GET /api/membership/memberships/9': { status: 500 } })
-    renderApp('/members?by=id&q=9')
+  test('a click on a row opens the member', async () => {
+    fakeRoutes({
+      ...signedInAs('VIEWER'),
+      [listRoute('page=0&size=20')]: list([listed]),
+      'GET /api/membership/memberships/1': { body: member },
+    })
+    const user = renderApp('/members')
+
+    await user.click(await screen.findByText('Hong Gildong'))
+
+    expect(await screen.findByRole('heading', { name: 'Member #1' })).toBeInTheDocument()
+  })
+
+  test('a search with no members says so', async () => {
+    fakeRoutes({ ...signedInAs(), [listRoute('search=Nobody&page=0&size=20')]: list([]) })
+    renderApp('/members?q=Nobody')
+
+    expect(await screen.findByText('No member matches this search.')).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Pages' })).not.toBeInTheDocument()
+  })
+
+  test('a list that fails shows the server error', async () => {
+    fakeRoutes({ ...signedInAs(), [listRoute('page=0&size=20')]: { status: 500 } })
+    renderApp('/members')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 500')
   })

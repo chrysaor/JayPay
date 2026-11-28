@@ -51,7 +51,9 @@ function Steps({ flow }: { flow: FlowDetail }) {
         <dt>Type</dt>
         <dd>{flowTypeLabel(flow.flowType)}</dd>
         <dt>Member</dt>
-        <dd>{flow.membershipId}</dd>
+        <dd>
+          <Link to={`/members/${encodeURIComponent(flow.membershipId)}`}>{flow.membershipId}</Link>
+        </dd>
         <dt>Amount</dt>
         <dd>{formatWon(flow.amount)}</dd>
         <dt>Status</dt>

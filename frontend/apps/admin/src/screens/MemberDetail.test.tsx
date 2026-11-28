@@ -1,10 +1,71 @@
 import { fakeRoutes, jsonBody } from '@jaypay/api/testing'
-import { screen } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import { member, region, renderApp, signedInAs } from '../test/render'
 
 const findRoute = 'GET /api/membership/memberships/1'
 const modifyRoute = 'PUT /api/membership/memberships/1'
+const walletRoute = 'POST /api/money/money/member-money'
+const accountRoute = 'GET /api/banking/banking/account/1'
+const topUpsRoute = 'GET /api/money/money/top-ups/1'
+const remittancesRoute = 'GET /api/remittance/remittance/1'
+const paymentsRoute = 'GET /api/payment/payment/history/1'
+
+function remittance(overrides: object) {
+  return {
+    remittanceId: crypto.randomUUID(),
+    requestId: crypto.randomUUID(),
+    fromMembershipId: '1',
+    remittanceType: 0,
+    toMembershipId: '2',
+    toBankName: null,
+    toBankAccountNumber: null,
+    amount: 5000,
+    remittanceStatus: 'COMPLETED',
+    requestedAt: '2026-11-24T10:00:00.000Z',
+    ...overrides,
+  }
+}
+
+const memberRoutes = {
+  [walletRoute]: { body: [{ memberMoneyId: '1', membershipId: '1', balance: 7000 }] },
+  [accountRoute]: {
+    body: { registeredBankAccountId: '5', membershipId: '1', bankName: 'Jay Bank', bankAccountNumber: '9002-1', linkedStatusIsValid: true },
+  },
+  [topUpsRoute]: { body: [{ requestId: 'top-up-1', amount: 10000, status: 'SUCCEEDED', requestedAt: '2026-11-24T09:00:00.000Z' }] },
+  [remittancesRoute]: {
+    body: [
+      remittance({ requestId: 'remit-in', fromMembershipId: '3', toMembershipId: '1', amount: 2000, requestedAt: '2026-11-24T11:00:00.000Z' }),
+      remittance({
+        requestId: 'remit-bank',
+        remittanceType: 1,
+        toMembershipId: null,
+        toBankName: 'Jay Bank',
+        toBankAccountNumber: '4002-1',
+        remittanceStatus: 'REFUNDED',
+        requestedAt: '2026-11-24T10:30:00.000Z',
+      }),
+      remittance({ requestId: 'remit-1' }),
+    ],
+  },
+  [paymentsRoute]: {
+    body: [
+      {
+        paymentId: 10,
+        requestId: 'pay-1',
+        requestMembershipId: '1',
+        franchiseId: '7',
+        requestPrice: 12000,
+        feeRateBasisPoints: 300,
+        fee: 360,
+        payout: 11640,
+        paymentStatus: 'PAID',
+        approvedAt: '2026-11-24T12:00:00.000Z',
+        requestedAt: '2026-11-24T12:00:00.000Z',
+      },
+    ],
+  },
+}
 
 describe('member detail', () => {
   test('shows the member in an edit form', async () => {
@@ -63,6 +124,84 @@ describe('member detail', () => {
     renderApp('/members/1')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('empty response')
+  })
+
+  test('shows the balance and the linked bank account', async () => {
+    const requests = fakeRoutes({ ...signedInAs('VIEWER'), [findRoute]: { body: member }, ...memberRoutes })
+    renderApp('/members/1')
+
+    const wallet = await region('Wallet')
+    expect(await wallet.findByText('₩7,000')).toBeInTheDocument()
+    const account = await region('Bank account')
+    expect(await account.findByText('Jay Bank')).toBeInTheDocument()
+    expect(account.getByText('9002-1')).toBeInTheDocument()
+    expect(account.getByText('Linked')).toBeInTheDocument()
+    expect(jsonBody(requests.find((r) => r.url === '/api/money/money/member-money'))).toEqual({ targetMembershipIds: ['1'] })
+  })
+
+  test('lists the top-ups, remittances and payments newest first, each with its flow and the other member', async () => {
+    fakeRoutes({ ...signedInAs('VIEWER'), [findRoute]: { body: member }, ...memberRoutes })
+    renderApp('/members/1')
+
+    const history = await region('History')
+    await waitFor(() => {
+      expect(history.getAllByRole('row')).toHaveLength(6)
+    })
+    const entries = history.getAllByRole('row').slice(1)
+    expect(entries.map((row) => within(row).getAllByRole('cell')[1]?.textContent)).toEqual([
+      'Payment',
+      'Remittance',
+      'Remittance',
+      'Remittance',
+      'Top-up',
+    ])
+    const payment = within(entries[0] as HTMLElement)
+    expect(payment.getByText('To merchant')).toBeInTheDocument()
+    expect(payment.getByRole('link', { name: '7' })).toHaveAttribute('href', '/members/7')
+    expect(payment.getByText('-₩12,000')).toBeInTheDocument()
+    expect(payment.getByText('Paid')).toBeInTheDocument()
+    expect(payment.getByRole('link', { name: 'pay-1' })).toHaveAttribute('href', '/event-flow?flowType=PAYMENT&flowId=pay-1')
+    const received = within(entries[1] as HTMLElement)
+    expect(received.getByText('From member')).toBeInTheDocument()
+    expect(received.getByRole('link', { name: '3' })).toHaveAttribute('href', '/members/3')
+    expect(received.getByText('+₩2,000')).toBeInTheDocument()
+    expect(within(entries[2] as HTMLElement).getByText('To Jay Bank 4002-1')).toBeInTheDocument()
+    expect(within(entries[2] as HTMLElement).getByText('Refunded')).toBeInTheDocument()
+    const sent = within(entries[3] as HTMLElement)
+    expect(sent.getByText('To member')).toBeInTheDocument()
+    expect(sent.getByRole('link', { name: 'remit-1' })).toHaveAttribute('href', '/event-flow?flowType=REMITTANCE&flowId=remit-1')
+    const topUp = within(entries[4] as HTMLElement)
+    expect(topUp.getByText('+₩10,000')).toBeInTheDocument()
+    expect(topUp.getByText('Succeeded')).toBeInTheDocument()
+    expect(topUp.getByRole('link', { name: 'top-up-1' })).toHaveAttribute('href', '/event-flow?flowType=RECHARGE&flowId=top-up-1')
+  })
+
+  test('a member without a wallet, a bank account or any history says so', async () => {
+    fakeRoutes({
+      ...signedInAs('VIEWER'),
+      [findRoute]: { body: member },
+      [walletRoute]: { body: [] },
+      [accountRoute]: { status: 404 },
+      [topUpsRoute]: { body: [] },
+      [remittancesRoute]: { body: [] },
+      [paymentsRoute]: { body: [] },
+    })
+    renderApp('/members/1')
+
+    expect(await (await region('Wallet')).findByText('No wallet yet.')).toBeInTheDocument()
+    expect(await (await region('Bank account')).findByText('No bank account linked.')).toBeInTheDocument()
+    expect(await (await region('History')).findByText('No top-ups, remittances or payments yet.')).toBeInTheDocument()
+  })
+
+  test('a history list that fails shows its error and the other lists still show', async () => {
+    fakeRoutes({ ...signedInAs('VIEWER'), [findRoute]: { body: member }, ...memberRoutes, [remittancesRoute]: { status: 503 } })
+    renderApp('/members/1')
+
+    const history = await region('History')
+    expect(await history.findByRole('alert')).toHaveTextContent('HTTP 503')
+    expect(await history.findByText('Payment')).toBeInTheDocument()
+    expect(history.getByText('Top-up')).toBeInTheDocument()
+    expect(history.queryByText('Remittance')).not.toBeInTheDocument()
   })
 
   test('a viewer sees the profile without a way to change it', async () => {

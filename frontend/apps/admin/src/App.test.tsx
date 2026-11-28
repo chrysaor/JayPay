@@ -96,7 +96,7 @@ describe('signing in', () => {
     expect(JSON.stringify(sessionStorage)).not.toContain(staffToken)
   })
 
-  test('signing in from the start opens the member search', async () => {
+  test('signing in from the start opens the member list', async () => {
     fakeRoutes(signedInAs())
     renderApp('/')
 
@@ -124,8 +124,8 @@ describe('signing in', () => {
 
   test('a callback replayed after it was used is refused', async () => {
     const requests = fakeRoutes(signedInAs())
-    renderApp('/members')
-    await screen.findByRole('heading', { name: 'Members' })
+    renderApp('/account')
+    await screen.findByRole('heading', { name: 'My account' })
 
     renderApp(`/callback?code=${testCode}&state=state-from-this-tab`)
 
@@ -161,7 +161,7 @@ describe('the signed-in console', () => {
     renderApp('/members')
 
     await screen.findByRole('heading', { name: 'Members' })
-    expect(menuLabels()).toEqual(['Members', 'Regional money', 'Settlement', 'Event flow', 'My account'])
+    expect(menuLabels()).toEqual(['Members', 'Event flow', 'Settlement', 'Regional money', 'My account'])
   })
 
   test('the staff accounts address is gone', async () => {
@@ -203,17 +203,17 @@ describe('the signed-in console', () => {
 
   test('every request after sign-in carries the access token', async () => {
     const requests = fakeRoutes({ ...signedInAs(), [memberRoute]: { body: member } })
-    renderApp('/members?by=id&q=1')
+    renderApp('/members/1')
 
-    await screen.findByRole('row', { name: /Hong Gildong/ })
+    await screen.findByRole('region', { name: 'Profile' })
     expect(requests.find((r) => r.url.endsWith('/memberships/1'))?.authorization).toBe(`Bearer ${staffToken}`)
   })
 })
 
 describe('signing out', () => {
   test('signing out ends the Keycloak session and forgets the tokens', async () => {
-    const requests = fakeRoutes({ ...signedInAs(), [memberRoute]: { body: member } })
-    const user = renderApp('/members')
+    const requests = fakeRoutes(signedInAs())
+    const user = renderApp('/account')
 
     await user.click(await screen.findByRole('button', { name: 'Sign out' }))
 

@@ -2,10 +2,13 @@ import { findMembership, type Membership } from '@jaypay/api/membership'
 import { Card } from '@jaypay/ui/Card'
 import { ErrorNotice } from '@jaypay/ui/ErrorNotice'
 import { readForm } from '@jaypay/ui/form'
+import { formatWon } from '@jaypay/ui/format'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
+import { findBankAccount, findWallet } from '../api/member'
 import { modifyMembership } from '../api/membership'
 import { useAccess } from '../permissions'
+import { MemberHistory } from './MemberHistory'
 
 function ProfileForm({ member }: { member: Membership }) {
   const { editMembers } = useAccess()
@@ -70,6 +73,43 @@ function ProfileForm({ member }: { member: Membership }) {
   )
 }
 
+function Wallet({ membershipId }: { membershipId: string }) {
+  const wallet = useQuery({ queryKey: ['wallet', membershipId], queryFn: () => findWallet(membershipId) })
+  return (
+    <Card title="Wallet">
+      {wallet.isPending ? <p className="muted">Loading...</p> : null}
+      <ErrorNotice error={wallet.error} />
+      {wallet.data ? <p className="amount">{formatWon(wallet.data.balance)}</p> : null}
+      {wallet.data === null ? <p className="muted">No wallet yet.</p> : null}
+    </Card>
+  )
+}
+
+function BankAccount({ membershipId }: { membershipId: string }) {
+  const account = useQuery({ queryKey: ['bank-account', membershipId], queryFn: () => findBankAccount(membershipId) })
+  return (
+    <Card title="Bank account">
+      {account.isPending ? <p className="muted">Loading...</p> : null}
+      <ErrorNotice error={account.error} />
+      {account.data ? (
+        <dl className="facts">
+          <dt>Bank</dt>
+          <dd>{account.data.bankName}</dd>
+          <dt>Account number</dt>
+          <dd>{account.data.bankAccountNumber}</dd>
+          <dt>Status</dt>
+          <dd>
+            <span className={account.data.linkedStatusIsValid ? 'badge badge-ok' : 'badge badge-off'}>
+              {account.data.linkedStatusIsValid ? 'Linked' : 'Not valid'}
+            </span>
+          </dd>
+        </dl>
+      ) : null}
+      {account.data === null ? <p className="muted">No bank account linked.</p> : null}
+    </Card>
+  )
+}
+
 export function MemberDetail() {
   const { membershipId = '' } = useParams()
   const member = useQuery({ queryKey: ['membership', membershipId], queryFn: () => findMembership(membershipId) })
@@ -81,7 +121,18 @@ export function MemberDetail() {
       <h1>Member #{membershipId}</h1>
       {member.isPending ? <p className="muted">Loading...</p> : null}
       <ErrorNotice error={member.error} />
-      {member.data ? <ProfileForm key={membershipId} member={member.data} /> : null}
+      {member.data ? (
+        <div className="member-layout">
+          <ProfileForm key={membershipId} member={member.data} />
+          <div>
+            <Wallet membershipId={membershipId} />
+            <BankAccount membershipId={membershipId} />
+          </div>
+          <div className="member-history">
+            <MemberHistory membershipId={membershipId} />
+          </div>
+        </div>
+      ) : null}
     </>
   )
 }
