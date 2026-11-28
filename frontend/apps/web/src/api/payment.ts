@@ -1,10 +1,6 @@
 import { call, postJson } from '@jaypay/api/client'
-import { paymentSchema } from '@jaypay/api/payment'
+import { madePaymentSchema, paymentSchema } from '@jaypay/api/payment'
 import { z } from 'zod'
-
-const madePaymentSchema = paymentSchema.extend({ requestedAt: z.union([z.string(), z.number()]) })
-
-export type MadePayment = z.output<typeof madePaymentSchema>
 
 export type NewPayment = {
   requestId: string
