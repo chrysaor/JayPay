@@ -97,7 +97,7 @@ public class KeycloakAccountAdapter implements CustomerAccountPort {
                 Map<String, List<String>> attributes, List<Credential> credentials) {
 
         User(NewCustomerAccount account) {
-            this(account.email(), account.email(), account.name(), true, true,
+            this(account.email(), account.email(), account.name(), false, true,
                     Map.of("membership_id", List.of(account.membershipId())),
                     List.of(new Credential("password", account.password(), false)));
         }

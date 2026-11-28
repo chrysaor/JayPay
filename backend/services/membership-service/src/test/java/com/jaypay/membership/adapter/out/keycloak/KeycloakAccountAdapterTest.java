@@ -74,6 +74,7 @@ class KeycloakAccountAdapterTest {
                 .contains("\"username\":\"kim@example.com\"")
                 .contains("\"email\":\"kim@example.com\"")
                 .contains("\"firstName\":\"Kim\"")
+                .contains("\"emailVerified\":false")
                 .contains("\"enabled\":true")
                 .contains("\"membership_id\":[\"42\"]")
                 .contains("\"type\":\"password\"")

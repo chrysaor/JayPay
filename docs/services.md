@@ -1,6 +1,6 @@
 # Services
 
-This page describes each of the ten Spring Boot services in `backend/services` and the two nginx sites in `frontend/apps`. The values in each table come from `infra/docker/compose.yaml`, `deploy/envs/local/network-policy/calls.yaml`, the service's `application.yml` and its code. `make verify` compares the host port, the memory limit and the HTTP calls of every table with those files. Every service also listens on the management port 9080, set once in `backend/libs/common/src/main/resources/jaypay-common.yml`, for health, the liveness and readiness probes and the Prometheus metrics. No host port publishes it, and in the cluster only Prometheus reaches it. The host port serves neither Actuator nor the OpenAPI pages, which springdoc serves only under the Spring profile `local`.
+This page describes each of the ten Spring Boot services in `backend/services` the three nginx sites in `frontend/apps` and the gateway. The values in each table come from `infra/docker/compose.yaml`, `deploy/envs/local/network-policy/calls.yaml`, the service's `application.yml` and its code. `make verify` compares the host port, the memory limit and the HTTP calls of every table with those files. Every service also listens on the management port 9080, set once in `backend/libs/common/src/main/resources/jaypay-common.yml`, for health, the liveness and readiness probes and the Prometheus metrics. No host port publishes it, and in the cluster only Prometheus reaches it. The host port serves neither Actuator nor the OpenAPI pages, which springdoc serves only under the Spring profile `local`.
 
 The services that use PostgreSQL let Hibernate create and update their tables with `SPRING_JPA_HIBERNATE_DDL_AUTO`, `update` in both local stacks. Hibernate adds a check constraint that lists the values of each enum column, and `update` never changes it, so on every start each service drops the checks that cover a single enum column, on a new database and on one that an older version created. The database then takes any status value, and only the code checks it. Checks named on an entity, such as the `wallet` balance and the `payment` fee, stay.
 
@@ -518,7 +518,7 @@ The customer site, a React app that nginx serves as static files. The browser re
 
 ### What it does
 
-`frontend/site.conf.template`, which both sites share, serves the single-page app and answers 404 under `/api/`, which is what a request gets when the gateway has no route for its method and path, internal endpoints, Actuator and the OpenAPI pages included. The routes are `customerSite.routes` of the gateway. `src/api/gateway-routes.test.ts` runs every API call of the screens and fails when one has no route, when more than one route matches it, or when a route is not used.
+`frontend/site.conf.template`, which the three sites share, serves the single-page app and answers 404 under `/api/`, which is what a request gets when the gateway has no route for its method and path, internal endpoints, Actuator and the OpenAPI pages included. The routes are `customerSite.routes` of the gateway. `src/api/gateway-routes.test.ts` runs every API call of the screens and fails when one has no route, when more than one route matches it, or when a route is not used.
 
 The site has these pages:
 
@@ -598,7 +598,7 @@ The site calls no JayPay service. It signs the visitor in and shows the claims o
 
 ## gateway
 
-Envoy Gateway, the one entry of both sites. It holds the route tables, checks the staff token and the role each route of the admin console needs, limits the request rate of the customer API in the cluster, and forwards. Decision [0040](decisions/0040-gateway-api-with-envoy-gateway.md).
+Envoy Gateway, the one entry of the three sites. It holds the route tables, checks the customer token on the customer API, checks the staff token and the role each route of the admin console needs, limits the request rate of the customer API in the cluster, and forwards. Decision [0040](decisions/0040-gateway-api-with-envoy-gateway.md).
 
 | | |
 | --- | --- |

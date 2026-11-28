@@ -7,7 +7,7 @@
 
 JayPay is a study project for a wallet-based payment service: members sign up, register a bank account, top up a wallet, send money and pay merchants, and a batch job settles the payments. The repository shows how to build that as Spring Boot services in a hexagonal layout and connect them with HTTP, Kafka and Axon Framework commands, events and sagas.
 
-Around the services it ships two React sites behind one gateway, a Docker Compose stack and a local Kubernetes cluster that run the same workloads, logs, traces and metrics for every service, and one `make` gate that CI runs. The project started in 2023 and was rebuilt on Java 25 and Spring Boot 4. The documents from before the rebuild are in [docs/legacy](docs/legacy/README.md).
+Around the services it ships two React sites and a partner test site behind one gateway, a Docker Compose stack and a local Kubernetes cluster that run the same workloads, logs, traces and metrics for every service, and one `make` gate that CI runs. The project started in 2023 and was rebuilt on Java 25 and Spring Boot 4. The documents from before the rebuild are in [docs/legacy](docs/legacy/README.md).
 
 JayPay is not safe to run with real money or real users, see [Known limitations](#known-limitations).
 
@@ -42,7 +42,7 @@ make down
 
 | Command | What it does |
 | --- | --- |
-| `make images` | Builds the image of every service, both sites and the gateway |
+| `make images` | Builds the image of every service, the three sites and the gateway |
 | `make up` | Writes `infra/docker/.env` with random secrets the first time, starts the Compose project `jaypay` and waits until every container is healthy |
 | `make seed` | Stops the stack, deletes its databases, the event store and the Kafka log, starts it again and fills it with the customers, the merchant, the bank accounts, the top-ups, the remittances and the payments of `scripts/seed.json`, through the customer site. Everything else that the stack held is gone. It prints every address it seeds with its balance |
 | `make smoke` | Drives the stack end to end through both sites: sign-up, bank account, top-ups through the saga, a payment, the staff roles, and the logs, traces and metrics. It prints the cause and exits non-zero on the first failure |
@@ -54,6 +54,7 @@ Then open these. Every host port binds to `127.0.0.1`.
 | --- | --- |
 | Customer site | http://localhost:8090 |
 | Admin console | http://localhost:8091 |
+| Partner test site, signs in with a JayPay account over OIDC or SAML | http://localhost:8094 |
 | Grafana, view without a login | http://localhost:3030 |
 | Keycloak admin console, user `admin` | http://localhost:8092 |
 
@@ -64,15 +65,16 @@ The admin console asks for a staff account. The first `make up` creates an admin
 ## Architecture
 
 - Ten Spring Boot services. Nine have a host port and their own PostgreSQL database: eight of them serve HTTP endpoints and settlement-service runs a batch job. logging-consumer only consumes a Kafka topic.
-- Two nginx containers serve the customer site and the admin console.
-- One gateway, Envoy Gateway, is the entry of both sites and forwards `/api/<service>/...` to the services.
-- Keycloak signs staff in for the admin console.
+- Three nginx containers serve the customer site, the admin console and the partner test site.
+- One gateway, Envoy Gateway, is the entry of the sites and forwards `/api/<service>/...` to the services.
+- Keycloak signs staff in for the admin console and customers in for the customer site and the partner test site.
 
 ### Request path
 
-The browser calls only its own site, and each site is a port of the gateway: 8090 for the customer site and 8091 for the admin console.
+The browser calls only its own site, and each site is a port of the gateway: 8090 for the customer site, 8091 for the admin console and 8094 for the partner test site.
 
 - The gateway strips `/api/<service>` and forwards the rest of the path to that service, for the methods and paths in the route table of the site. A path without a route gets the 404 of the site.
+- For the customer site it checks the customer's Keycloak token on every route but the sign-up, answers 401 without a valid one, and tells the service which member signed in.
 - For the admin console it first checks the Keycloak token: it answers 401 without a valid token and 403 when the role is not enough. It also passes the sign-in pages of the Keycloak realm `staff`, so the browser and the tokens see one origin.
 - In the cluster it limits how many requests one address may send to the customer API.
 - settlement-service starts its own requests from a batch job.
@@ -116,7 +118,7 @@ Every service and site has a section in [docs/services.md](docs/services.md) wit
 | [frontend-web](docs/services.md#frontend-web) | Customer site: nginx serves the React app | none | The session in the browser | none |
 | [frontend-admin](docs/services.md#frontend-admin) | Admin console: nginx serves the React app | none | The staff tokens in the tab's memory | none |
 | [frontend-partner](docs/services.md#frontend-partner) | Partner test site: nginx serves the React app that signs in with a JayPay account over OIDC or SAML | none | The tokens in the tab's memory | none |
-| [gateway](docs/services.md#gateway) | Envoy Gateway: the entry of both sites. Routes, the staff token check and the role of each admin route, and the rate limits of the customer API in the cluster | 8090, 8091, 8094 | none | none |
+| [gateway](docs/services.md#gateway) | Envoy Gateway: the entry of the sites. Routes, the customer token check, the staff token check and the role of each admin route, and the rate limits of the customer API in the cluster | 8090, 8091, 8094 | none | none |
 
 Inside Compose every service listens on port 8080 and is reached by its service name, for example `http://membership-service:8080`. Actuator listens on the management port 9080, which no host port publishes.
 
@@ -149,7 +151,7 @@ Every command runs from the repository root. Run `make` to list all of them.
 | `make build`, `make test` | Compiles and tests the backend, with PostgreSQL through Testcontainers, and the frontend |
 | `make verify` | Runs the gate that CI runs: `changelog contract docs english env terraform actionlint charts frontend backend`. `make verify STEPS="contract backend"` runs only the named steps |
 | `make verify-selftest` | Plants errors and proves that the gate fails on each of them |
-| `make e2e` | Drives both sites of the running stack in a browser |
+| `make e2e` | Drives the three sites of the running stack in a browser |
 | `make coverage`, `make scorecard` | Prints the line coverage, or writes [docs/scorecard.md](docs/scorecard.md) |
 | `make scan`, `make scan-images` | Runs the Trivy and gitleaks scans, or the Trivy image scan |
 | `make lock` | Refreshes every `gradle.lockfile` and `frontend/package-lock.json` after a version change |
@@ -161,7 +163,7 @@ Docker must be running for `make test` and `make verify`. The terraform, actionl
 | Path | What it holds |
 | --- | --- |
 | `backend/` | Gradle 9 build: one directory per service in `services/`, the shared setup in `libs/common/`, the convention plugins in `build-logic/`, every dependency version in `gradle/libs.versions.toml` |
-| `frontend/` | npm workspace with the two sites and their shared packages, see [frontend/README.md](frontend/README.md) |
+| `frontend/` | npm workspace with the three sites and their shared packages, see [frontend/README.md](frontend/README.md) |
 | `infra/docker/` | `compose.yaml` and the configuration of every container in it, see [infra/docker/README.md](infra/docker/README.md) |
 | `infra/terraform/` | The AWS DynamoDB table of money-query-service. One file defines the table for DynamoDB Local and for AWS, see [infra/terraform/README.md](infra/terraform/README.md) |
 | `deploy/` | Helm charts and the values of every workload per environment, see [deploy/README.md](deploy/README.md) |

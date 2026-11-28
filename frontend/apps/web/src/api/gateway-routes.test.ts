@@ -11,7 +11,7 @@ import * as payment from './payment'
 import * as remittance from './remittance'
 
 const screenCalls: Record<string, () => Promise<unknown>> = {
-  registerMembership: () => auth.registerMembership({ name: 'Jay', email: 'jay@example.com', address: 'Seoul', corp: false, password: 'p' }),
+  registerMembership: () => auth.registerMembership({ name: 'Jay', email: 'jay@example.com', address: 'Seoul', corp: false, password: crypto.randomUUID() }),
   findMembership: () => membership.findMembership('12'),
   findMemberName: () => members.findMemberName('12'),
   findMerchants: () => members.findMerchants(),
