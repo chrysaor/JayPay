@@ -1,6 +1,7 @@
 package com.jaypay.membership.application.port.in;
 
 import com.jaypay.membership.domain.Membership;
+import com.jaypay.membership.domain.MembershipPage;
 import com.jaypay.membership.domain.PublicMembership;
 
 import java.util.List;
@@ -13,5 +14,6 @@ public interface FindMembershipUseCase {
     List<Membership> findMembershipListByAddress(FindMembershipListByAddressCommand command);
     PublicMembership findPublicMembership(FindMembershipCommand command);
     List<PublicMembership> findMerchants();
+    MembershipPage findMemberships(FindMembershipsCommand command);
 
 }

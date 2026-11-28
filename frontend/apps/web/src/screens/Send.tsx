@@ -1,10 +1,11 @@
+import type { Remittance } from '@jaypay/api/remittance'
 import { Card } from '@jaypay/ui/Card'
 import { ErrorNotice } from '@jaypay/ui/ErrorNotice'
 import { readForm } from '@jaypay/ui/form'
 import { formatWon } from '@jaypay/ui/format'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
-import { findRemittances, type Remittance, requestRemittance, toBankAccount, toMembership } from '../api/remittance'
+import { findRemittances, requestRemittance, toBankAccount, toMembership } from '../api/remittance'
 import { useMemberName, useMemberNames } from '../names'
 import { useMember } from '../session'
 

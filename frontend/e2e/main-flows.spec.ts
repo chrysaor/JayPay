@@ -111,7 +111,9 @@ test('a wrong password is refused on the sign-in page', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`^${web}/realms/customer/`))
 })
 
-test('staff sign in through Keycloak and follow the payment step by step in the event flow', async ({ page }) => {
+test('staff sign in through Keycloak, find the member and its balance, and follow the payment step by step in the event flow', async ({
+  page,
+}) => {
   const username = process.env.E2E_STAFF_USERNAME
   const staffPassword = process.env.E2E_STAFF_PASSWORD
   if (!username || !staffPassword) throw new Error('Set E2E_STAFF_USERNAME and E2E_STAFF_PASSWORD, or run make e2e.')
@@ -121,6 +123,12 @@ test('staff sign in through Keycloak and follow the payment step by step in the 
   await fillPassword(page, staffPassword)
   await page.locator('#kc-login').click()
   await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible()
+
+  await page.getByRole('textbox', { name: 'Name or member ID' }).fill('E2E Payer')
+  await page.getByRole('button', { name: 'Search' }).click()
+  await page.getByRole('link', { name: members.payer, exact: true }).click()
+  await expect(page.getByRole('heading', { name: `Member #${members.payer}` })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Wallet' })).toContainText('7,000')
 
   await page.getByRole('link', { name: 'Event flow' }).click()
   await page.getByLabel('Type').selectOption({ label: 'Payment' })

@@ -11,9 +11,9 @@ import { useKeepFresh, useSession, useSignOut, type Session } from './session'
 
 const menu = [
   { to: '/members', label: 'Members' },
-  { to: '/money', label: 'Regional money' },
-  { to: '/settlement', label: 'Settlement' },
   { to: '/event-flow', label: 'Event flow' },
+  { to: '/settlement', label: 'Settlement' },
+  { to: '/money', label: 'Regional money' },
   { to: '/account', label: 'My account' },
 ]
 

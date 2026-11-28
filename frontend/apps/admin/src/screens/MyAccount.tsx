@@ -8,6 +8,7 @@ export function MyAccount() {
   return (
     <>
       <h1>My account</h1>
+      <p className="summary">The staff account you are signed in with and what its role lets you do.</p>
       <Card title="Account">
         <dl className="facts">
           <dt>Username</dt>

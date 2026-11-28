@@ -48,12 +48,14 @@ The other services call `GET /memberships/{membershipId}` to check that a member
 - `GET /memberships/{membershipId}` answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site, which the gateway marks with `X-JayPay-Customer-Site`, names another member in `X-JayPay-Member-Id` or no member. A request without the mark, which is how the other services and the admin console call, is answered as before.
 - `GET /memberships/{membershipId}/name` answers any caller with `membershipId`, `name` and `corp` of a valid member, so the customer site can show whom money goes to. A member that does not exist or is not valid answers 404 `MEMBERSHIP_NOT_FOUND`. It carries neither the email nor the address and decrypts nothing. Decision [0046](decisions/0046-another-member-is-shown-only-the-name.md).
 - `GET /memberships/merchants` lists the valid corporate members, the ones payment-service accepts as a merchant, with the same three fields, ordered by name.
+- `GET /memberships` lists the members for the admin console, newest first, one page at a time. Each member carries `membershipId`, `name`, `corp` and `valid`, and neither the email nor the address, which only `GET /memberships/{membershipId}` shows. `search` of digits only finds the member with that id, and any other `search` finds the members whose name holds it, without regard to case and with `%` and `_` taken as they are. The email is stored encrypted, so it cannot be searched. `page` counts from 0, and `size` is 20 unless given and at most 100. The answer adds `page`, `size` and `total`, the number of members that match. A request of the customer site answers 403 `NOT_YOUR_MEMBERSHIP`, whatever member it names, and the customer site has no route to it.
 - An edit replaces the name, email, address, valid flag and corporate flag.
 - For the first step of a saga top-up, `CheckMembershipCommand` asks whether a member exists and is valid. The answer is `CheckedMembershipEvent` with `valid` false for a member that does not exist or is not valid.
 
 ### Endpoints
 
 - `POST /memberships` signs a member up. It answers 400 `NAME_REQUIRED`, `EMAIL_REQUIRED`, `PASSWORD_REQUIRED` or `ADDRESS_REQUIRED` when that field is missing or blank, 400 `EMAIL_MALFORMED` for an email that is not of the form `name@domain.tld`, 400 `PASSWORD_REFUSED` with the rule the password breaks, 409 `EMAIL_TAKEN` for an email that has an account, and 503 `ACCOUNTS_NOT_AVAILABLE` when Keycloak does not answer.
+- `GET /memberships` returns one page of the members, searched by name or member id, without their email or address.
 - `GET /memberships/{membershipId}` returns one member, or answers 404 when the id names no member.
 - `GET /memberships/{membershipId}/name` returns the name and the corporate flag of a valid member.
 - `GET /memberships/merchants` returns the id, the name and the corporate flag of every valid corporate member.
@@ -68,6 +70,7 @@ The other services call `GET /memberships/{membershipId}` to check that a member
 - An edit of the email does not change the username of the Keycloak account.
 - When the account was created and the commit of the member then fails, the account stays in Keycloak without a member.
 - The column `refresh_token` is no longer written and is not removed yet, decision [0041](decisions/0041-schema-changes-only-go-forward.md).
+- A search of `GET /memberships` by name reads the whole table, because no index covers a part of the name.
 
 ## banking-service
 
@@ -554,12 +557,14 @@ The admin console, a React app that nginx serves as static files. The browser re
 
 `frontend/site.conf.template` serves the app and answers 404 to `/api/` and `/realms/`, which is what a request gets when the gateway has no route for its path and method, including the old `/api/auth/staff/` sign-in.
 
+The menu is Members, Event flow, Settlement, Regional money and My account, and each page opens with a line that says what it shows. A member id on the event flow timeline, on the settlement list and in a member's history links to that member's page, and each request in a member's history links to its flow. `src/api/gateway-routes.test.ts` runs every API call of the screens and fails when one has no route in `adminConsole.routes` of the gateway, when more than one route matches it, when a route is not used, or when a route other than the member edit needs more than the viewer role.
+
 The console has these pages:
 
 - `/callback` finishes a Keycloak sign-in. It refuses a `state` that this tab did not start, trades the code and the PKCE verifier for tokens, and opens the page the visitor asked for.
 - `/signed-out` is where Keycloak returns after sign-out.
-- `/members` finds members by id or by address.
-- `/members/:membershipId` shows a member and lets an operator or admin edit it.
+- `/members` lists the members from `GET /memberships`, newest first, 20 to a page, with the id, the name, personal or corporate, and active or inactive. The search field takes a name or a member id, and the search and the page stay in the address. A click on a row opens the member.
+- `/members/:membershipId` shows the profile, which an operator or admin may edit, the wallet balance from `POST /money/member-money`, the bank account from `GET /banking/account/{id}`, and the history: the top-ups, the remittances sent and received and the payments from `GET /money/top-ups/{id}`, `GET /remittance/{id}` and `GET /payment/history/{id}`, the newest 50 of them, newest first, each with its time, amount, status, the other member and its request id. A list that does not answer shows an error, and the others are still listed. Every staff role sees all of it, and only the profile edit changes data.
 - `/money` shows the sum of balances at an address from money-aggregation-service and the total from money-query-service.
 - `/event-flow` lists the 50 newest flows, newest first, filtered by type and status, with a column that names each type, and refreshes the list every 5 seconds. Selecting a flow shows its steps in order with the service, the outcome, the time since the previous step and the reason of a failure. The timeline refreshes every 2 seconds while the flow is in progress and stops once it succeeded or failed. On a screen narrower than 1500 pixels the timeline shows above the list. Members appear by id only. Every staff role may open it.
 - `/settlement` lists the paid payments with their fee and payout, and lets an operator or admin mark one settled. Marking a payment that is settled already says so and changes nothing.
@@ -617,13 +622,19 @@ On the listener `admin`, port 8091:
 - `/realms/staff/` and `/resources/` go to Keycloak, so the browser signs in on the origin of the console.
 - A method and path of the table below go to the service, without the `/api/<service>` prefix, when the request carries a staff token with the role. A valid token is signed by a key of the realm, has the issuer `http://localhost:8091/realms/staff` and the audience `jaypay-admin-console`, and has not expired. The gateway fetches the keys from Keycloak.
 - Without a valid token the answer is 401 `UNAUTHENTICATED`, and with a token that lacks the role or names another audience 403 `FORBIDDEN`, both as JSON.
+- This listener sets no `X-JayPay-Customer-Site`, so the services answer staff as they answer each other, for any member.
 - Everything else goes to frontend-admin.
 
 | Method and path | Role |
 | --- | --- |
+| `GET /api/membership/memberships` | viewer |
 | `GET /api/membership/memberships/{id}` | viewer |
-| `GET /api/membership/memberships/address/{address}` | viewer |
 | `PUT /api/membership/memberships/{id}` | operator |
+| `GET /api/banking/banking/account/{id}` | viewer |
+| `POST /api/money/money/member-money` | viewer |
+| `GET /api/money/money/top-ups/{id}` | viewer |
+| `GET /api/remittance/remittance/{id}` | viewer |
+| `GET /api/payment/payment/history/{id}` | viewer |
 | `POST /api/money-aggregation/money/aggregation/get-money-sum-by-address` | viewer |
 | `GET /api/money-query/money/query/get-money-sum-by-address/{address}` | viewer |
 | `GET /api/payment/payment/normal-status` | viewer |

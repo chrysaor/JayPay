@@ -8,11 +8,15 @@ import com.jaypay.common.membership.MembershipResponse;
 import com.jaypay.membership.application.port.in.FindMembershipCommand;
 import com.jaypay.membership.application.port.in.FindMembershipListByAddressCommand;
 import com.jaypay.membership.application.port.in.FindMembershipUseCase;
+import com.jaypay.membership.application.port.in.FindMembershipsCommand;
+import com.jaypay.membership.domain.Membership;
+import com.jaypay.membership.domain.MembershipPage;
 import com.jaypay.membership.domain.PublicMembership;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -23,6 +27,25 @@ import java.util.List;
 public class FindMembershipController {
 
     private final FindMembershipUseCase findMembershipUseCase;
+
+    @GetMapping(path = "/memberships")
+    MemberList findMemberships(@RequestParam(defaultValue = "") String search,
+                               @RequestParam(defaultValue = "0") int page,
+                               @RequestParam(defaultValue = "20") int size,
+                               @RequestHeader HttpHeaders headers) {
+        SignedInCustomer.refuseTheCustomerSite(headers);
+        MembershipPage found = findMembershipUseCase.findMemberships(new FindMembershipsCommand(search, page, size));
+        return new MemberList(found.members().stream().map(MemberRow::of).toList(), found.page(), found.size(), found.total());
+    }
+
+    record MemberList(List<MemberRow> members, int page, int size, long total) {
+    }
+
+    record MemberRow(String membershipId, String name, boolean corp, boolean valid) {
+        static MemberRow of(Membership membership) {
+            return new MemberRow(membership.getMembershipId(), membership.getName(), membership.isCorp(), membership.isValid());
+        }
+    }
 
     @GetMapping(path = "/memberships/{membershipId}")
     ResponseEntity<MembershipResponse> findMembershipByMemberId(@PathVariable String membershipId,

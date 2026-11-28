@@ -216,6 +216,18 @@ describe('event flow', () => {
     expect(charged.getByText('The bank declined the charge.')).toBeInTheDocument()
   })
 
+  test('a flow a member page links to opens with its steps and links back to the member', async () => {
+    fakeRoutes({
+      ...signedInAs('VIEWER'),
+      [listRoute]: { body: [] },
+      [detailRoute]: { body: detail(failed, failedSteps) },
+    })
+    renderApp('/event-flow?flowType=RECHARGE&flowId=saga-2')
+
+    expect(await screen.findByRole('list', { name: 'Steps' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '13' })).toHaveAttribute('href', '/members/13')
+  })
+
   test('a step the console does not know is shown by its code', async () => {
     fakeRoutes({
       ...signedInAs(),

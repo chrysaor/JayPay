@@ -26,14 +26,22 @@ adminConsole:
     paths: [/realms/staff/, /resources/]
   services:
     membership: membership-service
+    banking: banking-service
+    money: money-service
+    remittance: remittance-service
     payment: payment-service
     money-aggregation: money-aggregation-service
     money-query: money-query-service
     event-flow: event-flow-service
   routes:
+    - { role: viewer, service: membership, method: GET, path: /memberships }
     - { role: viewer, service: membership, method: GET, path: "/memberships/[^/]+" }
-    - { role: viewer, service: membership, method: GET, path: "/memberships/address/[^/]+" }
     - { role: operator, service: membership, method: PUT, path: "/memberships/[^/]+" }
+    - { role: viewer, service: banking, method: GET, path: "/banking/account/[0-9]+" }
+    - { role: viewer, service: money, method: POST, path: /money/member-money }
+    - { role: viewer, service: money, method: GET, path: "/money/top-ups/[0-9]+" }
+    - { role: viewer, service: remittance, method: GET, path: "/remittance/[0-9]+" }
+    - { role: viewer, service: payment, method: GET, path: "/payment/history/[0-9]+" }
     - { role: viewer, service: money-aggregation, method: POST, path: /money/aggregation/get-money-sum-by-address }
     - { role: viewer, service: money-query, method: GET, path: "/money/query/get-money-sum-by-address/[^/]+" }
     - { role: viewer, service: payment, method: GET, path: /payment/normal-status }

@@ -330,6 +330,7 @@ def request_path(m):
         return cx[row[round(sum(row.index(t) for t in targets) / len(targets) - 0.01)]]
 
     web_c, admin_c = site_center(web_targets), site_center(admin_targets)
+    admin_c = min(x for x in [*cx.values(), admin_c] if x >= max(admin_c, web_c + 200 + gap))
     site_x = row_width - 16 - side_w
     keycloak_x = width - 16 - side_w
     svg.box(web_c - 100, 24, 200, 52, GATEWAY, f"{SITE_ROLES[web['site']]}, port {web['port']}", "bluebox")

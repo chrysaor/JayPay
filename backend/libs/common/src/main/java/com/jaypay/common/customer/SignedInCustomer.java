@@ -17,6 +17,12 @@ public final class SignedInCustomer {
         mayActFor(headers, membershipId == null ? List.of() : List.of(membershipId));
     }
 
+    public static void refuseTheCustomerSite(HttpHeaders headers) {
+        if (headers.containsHeader(SITE_HEADER)) {
+            throw new NotYourMembershipException();
+        }
+    }
+
     public static void mayActFor(HttpHeaders headers, Collection<String> membershipIds) {
         if (!headers.containsHeader(SITE_HEADER)) {
             return;

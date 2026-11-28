@@ -2,6 +2,7 @@ import { ErrorNotice } from '@jaypay/ui/ErrorNotice'
 import { formatFeeRate } from '@jaypay/api/payment'
 import { formatDateTime, formatWon } from '@jaypay/ui/format'
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { findAwaitingSettlement } from '../api/settlement'
 
 export function Settlement() {
@@ -23,7 +24,7 @@ export function Settlement() {
           Refresh
         </button>
       </div>
-      <p className="muted">
+      <p className="summary">
         The settlement batch pays each merchant. A payment leaves this list once the bank confirms its transfer.
       </p>
       <ErrorNotice error={queue.error} />
@@ -52,8 +53,12 @@ export function Settlement() {
               {payments.map((payment) => (
                 <tr key={payment.paymentId}>
                   <td>#{payment.paymentId}</td>
-                  <td>{payment.requestMembershipId}</td>
-                  <td>{payment.franchiseId}</td>
+                  <td>
+                    <Link to={`/members/${encodeURIComponent(payment.requestMembershipId)}`}>{payment.requestMembershipId}</Link>
+                  </td>
+                  <td>
+                    <Link to={`/members/${encodeURIComponent(payment.franchiseId)}`}>{payment.franchiseId}</Link>
+                  </td>
                   <td>{formatWon(payment.requestPrice)}</td>
                   <td>{formatFeeRate(payment.feeRateBasisPoints)}</td>
                   <td>{formatWon(payment.fee)}</td>
