@@ -23,6 +23,8 @@ public interface PaymentPort {
 
     List<Payment> findPaid();
 
+    List<Payment> findPaidBy(String membershipId, int limit);
+
     List<SweptPayment> sweep(Duration retryAfter, int attempts);
 
     record SweptPayment(Payment payment, int attempt) {

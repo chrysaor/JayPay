@@ -26,6 +26,10 @@ class PaymentCommands {
                 amount(body.requestPrice()));
     }
 
+    String membershipId(String value) {
+        return memberNumber(value, "INVALID_MEMBERSHIP_ID", "Send the membershipId as a member number.");
+    }
+
     long paymentId(FinishSettlementRequest body) {
         if (body.paymentId() == null || !body.paymentId().matches(MEMBER_NUMBER)) {
             throw new PaymentRequestRejected("INVALID_PAYMENT_ID", "Send the paymentId as a number.");

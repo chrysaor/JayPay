@@ -1,6 +1,7 @@
 package com.jaypay.payment.adapter.out.persistence;
 
 import com.jaypay.payment.domain.PaymentStatus;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -15,6 +16,8 @@ public interface SpringDataPaymentRepository extends JpaRepository<PaymentJpaEnt
     Optional<PaymentJpaEntity> findByRequestId(String requestId);
 
     List<PaymentJpaEntity> findByPaymentStatusOrderByPaymentId(PaymentStatus paymentStatus);
+
+    List<PaymentJpaEntity> findByRequestMembershipIdOrderByRequestedAtDescPaymentIdDesc(Long requestMembershipId, Limit limit);
 
     @Transactional
     @Modifying(clearAutomatically = true)

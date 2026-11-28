@@ -9,6 +9,7 @@ import com.jaypay.payment.domain.Payment;
 import com.jaypay.payment.domain.PaymentStatus;
 import com.jaypay.payment.domain.RequestId;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
 
 import java.time.Duration;
 import java.util.List;
@@ -62,6 +63,13 @@ public class PaymentPersistenceAdapter implements PaymentPort {
     }
 
     @Override
+    public List<Payment> findPaidBy(String membershipId, int limit) {
+        return paymentRepository.findByRequestMembershipIdOrderByRequestedAtDescPaymentIdDesc(Long.parseLong(membershipId), Limit.of(limit)).stream()
+                .map(PaymentPersistenceAdapter::toDomain)
+                .toList();
+    }
+
+    @Override
     public List<SweptPayment> sweep(Duration retryAfter, int attempts) {
         return paymentRepository.sweep(retryAfter.toMillis() / 1000.0, attempts).stream()
                 .map(entity -> new SweptPayment(toDomain(entity), entity.getSweepAttempts()))
@@ -78,6 +86,7 @@ public class PaymentPersistenceAdapter implements PaymentPort {
                 new FeeRate(entity.getFeeRateBasisPoints()),
                 new Charge(entity.getFee(), entity.getPayout()),
                 entity.getPaymentStatus(),
+                entity.getRequestedAt(),
                 entity.getApprovedAt());
     }
 }

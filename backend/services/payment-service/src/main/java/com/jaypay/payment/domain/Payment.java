@@ -11,6 +11,7 @@ public record Payment(
         FeeRate feeRate,
         Charge charge,
         PaymentStatus paymentStatus,
+        Instant requestedAt,
         Instant approvedAt
 ) {
 
