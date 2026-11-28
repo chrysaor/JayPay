@@ -8,6 +8,7 @@ import com.jaypay.remittance.domain.Remittance;
 import com.jaypay.remittance.domain.RemittanceStatus;
 import com.jaypay.remittance.domain.RequestId;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
 
 import java.time.Duration;
 import java.util.Arrays;
@@ -54,9 +55,8 @@ public class RemittancePersistenceAdapter implements RemittancePort {
     }
 
     @Override
-    public List<Remittance> findSentOrReceivedBy(String membershipId) {
-        long member = Long.parseLong(membershipId);
-        return remittanceRepository.findByFromMembershipIdOrToMembershipIdOrderByRequestedAtDesc(member, member).stream()
+    public List<Remittance> findSentOrReceivedBy(String membershipId, int limit) {
+        return remittanceRepository.findSentOrReceived(Long.parseLong(membershipId), Limit.of(limit)).stream()
                 .map(RemittancePersistenceAdapter::toDomain)
                 .toList();
     }
@@ -75,6 +75,6 @@ public class RemittancePersistenceAdapter implements RemittancePort {
                 : new Receiver.BankAccount(entity.getToBankName(), entity.getToBankAccountNumber());
         NewRemittance request = new NewRemittance(new RequestId(entity.getRequestId()), entity.getFromMembershipId().toString(),
                 receiver, entity.getAmount());
-        return new Remittance(entity.getRemittanceId(), request, entity.getRemittanceStatus());
+        return new Remittance(entity.getRemittanceId(), request, entity.getRemittanceStatus(), entity.getRequestedAt());
     }
 }
