@@ -11,4 +11,6 @@ public interface FindMembershipPort {
     boolean isValidMembership(Membership.MembershipId membershipId);
 
     List<Membership> findMembershipListByAddress(Membership.MembershipAddress membershipAddress);
+
+    List<Membership> findMerchants();
 }

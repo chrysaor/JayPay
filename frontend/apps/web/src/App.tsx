@@ -1,6 +1,7 @@
 import { Link, Route, Routes } from 'react-router'
 import { MemberLayout } from './MemberLayout'
 import { BankAccount } from './screens/BankAccount'
+import { History } from './screens/History'
 import { Pay } from './screens/Pay'
 import { Send } from './screens/Send'
 import { Callback, SignedOut, SignIn } from './screens/SignIn'
@@ -25,6 +26,7 @@ export function App() {
       <Route path="/sign-up" element={<SignUp />} />
       <Route element={<MemberLayout />}>
         <Route index element={<Wallet />} />
+        <Route path="history" element={<History />} />
         <Route path="account" element={<BankAccount />} />
         <Route path="send" element={<Send />} />
         <Route path="pay" element={<Pay />} />

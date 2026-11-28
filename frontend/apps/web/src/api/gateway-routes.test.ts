@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import * as auth from './auth'
 import * as banking from './banking'
+import * as members from './members'
 import * as money from './money'
 import * as payment from './payment'
 import * as remittance from './remittance'
@@ -12,6 +13,11 @@ import * as remittance from './remittance'
 const screenCalls: Record<string, () => Promise<unknown>> = {
   registerMembership: () => auth.registerMembership({ name: 'Jay', email: 'jay@example.com', address: 'Seoul', corp: false, password: 'p' }),
   findMembership: () => membership.findMembership('12'),
+  findMemberName: () => members.findMemberName('12'),
+  findMerchants: () => members.findMerchants(),
+  findTopUps: () => money.findTopUps('1'),
+  findPayments: () => payment.findPayments('1'),
+  findRemittances: () => remittance.findRemittances('1'),
   findBankAccount: () => banking.findBankAccount('12'),
   registerBankAccount: () => banking.registerBankAccount({ membershipId: '1', bankName: 'Jay Bank', bankAccountNumber: '1', valid: true }),
   findBalance: () => money.findBalance('1'),
@@ -51,7 +57,7 @@ async function screenRequests() {
 
 describe('the customer site routes of the gateway', () => {
   it('lists every API call the screens make', () => {
-    expect(Object.keys(screenCalls).sort()).toEqual(functionsOf(auth, banking, membership, money, payment, remittance).sort())
+    expect(Object.keys(screenCalls).sort()).toEqual(functionsOf(auth, banking, members, membership, money, payment, remittance).sort())
   })
 
   it('has exactly one route for each screen request, to the service its path names', async () => {

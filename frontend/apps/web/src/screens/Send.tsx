@@ -2,23 +2,60 @@ import { Card } from '@jaypay/ui/Card'
 import { ErrorNotice } from '@jaypay/ui/ErrorNotice'
 import { readForm } from '@jaypay/ui/form'
 import { formatWon } from '@jaypay/ui/format'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
-import { type Remittance, requestRemittance, toBankAccount, toMembership } from '../api/remittance'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useId, useRef, useState } from 'react'
+import { findRemittances, type Remittance, requestRemittance, toBankAccount, toMembership } from '../api/remittance'
+import { useMemberName, useMemberNames } from '../names'
 import { useMember } from '../session'
+
+const recentShown = 5
+const lookupDelay = 300
+const memberNumber = /^[0-9]+$/
 
 type Transfer = { amount: number } & (
   | { remittanceType: typeof toMembership; toMembershipId: string }
   | { remittanceType: typeof toBankAccount; toBankName: string; toBankAccountNumber: string }
 )
 
-function receiverOf(remittance: Remittance) {
-  return remittance.remittanceType === toMembership
-    ? `member ${remittance.toMembershipId ?? ''}`
-    : `${remittance.toBankName ?? ''} ${remittance.toBankAccountNumber ?? ''}`
+function useSettled(value: string) {
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSettled(value)
+    }, lookupDelay)
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [value])
+  return settled
+}
+
+function recentRecipients(membershipId: string, remittances: readonly Remittance[]) {
+  const sent = remittances
+    .filter((remittance) => remittance.fromMembershipId === membershipId && remittance.remittanceType === toMembership)
+    .map((remittance) => remittance.toMembershipId)
+    .filter((id): id is string => typeof id === 'string')
+  return [...new Set(sent)].slice(0, recentShown)
+}
+
+function Recipient({ recipient, own, name }: { recipient: string; own: boolean; name: ReturnType<typeof useMemberName> }) {
+  if (own) return <p className="recipient">This is your own ID. Send money to another member.</p>
+  if (name.isPending) return null
+  if (name.isError) return <p className="recipient">The name of member {recipient} could not be checked. {name.error.message}</p>
+  if (name.data === null) return <p className="recipient">No JayPay member has the ID {recipient}.</p>
+  return (
+    <p className="recipient">
+      Sending to <strong>{name.data.name ?? `member ${recipient}`}</strong>
+    </p>
+  )
 }
 
 function Outcome({ remittance }: { remittance: Remittance }) {
+  const member = useMemberName(remittance.remittanceType === toMembership ? (remittance.toMembershipId ?? null) : null)
+  const receiverOf = (sent: Remittance) =>
+    sent.remittanceType === toMembership
+      ? (member.data?.name ?? `member ${sent.toMembershipId ?? ''}`)
+      : `${sent.toBankName ?? ''} ${sent.toBankAccountNumber ?? ''}`
   const amount = formatWon(remittance.amount)
   switch (remittance.remittanceStatus) {
     case 'COMPLETED':
@@ -58,6 +95,15 @@ export function Send() {
   const { membershipId } = useMember()
   const queryClient = useQueryClient()
   const [target, setTarget] = useState<typeof toMembership | typeof toBankAccount>(toMembership)
+  const [recipient, setRecipient] = useState('')
+  const settledRecipient = useSettled(recipient)
+  const own = recipient === membershipId
+  const recipientName = useMemberName(settledRecipient === recipient && memberNumber.test(recipient) && !own ? recipient : null)
+  const confirmed = target === toBankAccount || Boolean(recipientName.data)
+  const sent = useQuery({ queryKey: ['remittances', membershipId], queryFn: () => findRemittances(membershipId) })
+  const recent = recentRecipients(membershipId, sent.data ?? [])
+  const nameOf = useMemberNames(recent)
+  const recentLabel = useId()
   const pending = useRef<{ transfer: string; requestId: string } | null>(null)
   const remit = useMutation({
     mutationFn: (transfer: Transfer) => {
@@ -67,7 +113,10 @@ export function Send() {
     },
     onSuccess: () => {
       pending.current = null
-      return queryClient.invalidateQueries({ queryKey: ['balance', membershipId] })
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['balance', membershipId] }),
+        queryClient.invalidateQueries({ queryKey: ['remittances', membershipId] }),
+      ])
     },
   })
   return (
@@ -81,7 +130,7 @@ export function Send() {
             const amount = form.number('amount')
             remit.mutate(
               target === toMembership
-                ? { amount, remittanceType: toMembership, toMembershipId: form.text('toMembershipId') }
+                ? { amount, remittanceType: toMembership, toMembershipId: recipient }
                 : {
                     amount,
                     remittanceType: toBankAccount,
@@ -117,10 +166,43 @@ export function Send() {
             </label>
           </fieldset>
           {target === toMembership ? (
-            <label>
-              Recipient membership ID
-              <input name="toMembershipId" inputMode="numeric" pattern="[0-9]+" required />
-            </label>
+            <>
+              {recent.length > 0 ? (
+                <div className="stack">
+                  <span id={recentLabel} className="muted">
+                    Recent recipients
+                  </span>
+                  <div role="group" aria-labelledby={recentLabel} className="recent">
+                    {recent.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={recipient === id}
+                        onClick={() => {
+                          setRecipient(id)
+                        }}
+                      >
+                        {nameOf(id)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              <label>
+                Recipient membership ID
+                <input
+                  name="toMembershipId"
+                  inputMode="numeric"
+                  pattern="[0-9]+"
+                  required
+                  value={recipient}
+                  onChange={(event) => {
+                    setRecipient(event.target.value.trim())
+                  }}
+                />
+              </label>
+              <Recipient recipient={recipient} own={own} name={recipientName} />
+            </>
           ) : (
             <>
               <label>
@@ -137,7 +219,7 @@ export function Send() {
             Amount
             <input name="amount" type="number" min="1" step="1" required />
           </label>
-          <button className="primary" disabled={remit.isPending}>
+          <button className="primary" disabled={remit.isPending || !confirmed}>
             Send money
           </button>
         </form>

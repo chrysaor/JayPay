@@ -27,6 +27,8 @@ import java.util.Optional;
 @Slf4j
 public class RemittanceService implements RequestRemittanceUseCase, FindRemittanceUseCase, ResumeUnfinishedRemittancesUseCase {
 
+    private static final int HISTORY_SIZE = 50;
+
     private final RemittancePort remittancePort;
     private final MembershipPort membershipPort;
     private final WalletPort walletPort;
@@ -79,7 +81,7 @@ public class RemittanceService implements RequestRemittanceUseCase, FindRemittan
 
     @Override
     public List<Remittance> findRemittanceHistory(String membershipId) {
-        return remittancePort.findSentOrReceivedBy(membershipId);
+        return remittancePort.findSentOrReceivedBy(membershipId, HISTORY_SIZE);
     }
 
     private Remittance claim(NewRemittance requested) {

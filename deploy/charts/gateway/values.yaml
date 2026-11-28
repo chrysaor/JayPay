@@ -59,12 +59,17 @@ customerSite:
   routes:
     - { service: membership, method: POST, path: /memberships, limit: signIn, open: true }
     - { service: membership, method: GET, path: "/memberships/[0-9]+" }
+    - { service: membership, method: GET, path: "/memberships/[0-9]+/name" }
+    - { service: membership, method: GET, path: /memberships/merchants }
     - { service: banking, method: GET, path: "/banking/account/[0-9]+" }
     - { service: banking, method: POST, path: /banking/account/register }
     - { service: money, method: POST, path: /money/member-money }
     - { service: money, method: POST, path: /money/increase }
+    - { service: money, method: GET, path: "/money/top-ups/[0-9]+" }
     - { service: remittance, method: POST, path: /remittance/request }
+    - { service: remittance, method: GET, path: "/remittance/[0-9]+" }
     - { service: payment, method: POST, path: /payment/request }
+    - { service: payment, method: GET, path: "/payment/history/[0-9]+" }
   limits:
     all: { requests: 300, unit: Minute }
     signIn: { requests: 30, unit: Minute }

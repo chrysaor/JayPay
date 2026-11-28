@@ -33,7 +33,9 @@ public class RemittanceController {
     }
 
     @GetMapping(path = "/remittance/{membershipId}")
-    List<RemittanceDetail> findRemittanceHistory(@PathVariable String membershipId) {
+    List<RemittanceDetail> findRemittanceHistory(@PathVariable String membershipId,
+                                                 @RequestHeader HttpHeaders headers) {
+        SignedInCustomer.mayActFor(headers, membershipId);
         return findRemittanceUseCase.findRemittanceHistory(remittanceCommands.membershipId(membershipId)).stream()
                 .map(RemittanceDetail::of)
                 .toList();

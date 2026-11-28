@@ -15,6 +15,7 @@ public record PaymentDetail(
         long fee,
         long payout,
         PaymentStatus paymentStatus,
+        Instant requestedAt,
         Instant approvedAt
 ) {
 
@@ -29,6 +30,7 @@ public record PaymentDetail(
                 payment.charge().fee(),
                 payment.charge().payout(),
                 payment.paymentStatus(),
+                payment.requestedAt(),
                 payment.approvedAt());
     }
 }

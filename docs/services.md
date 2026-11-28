@@ -46,6 +46,8 @@ The other services call `GET /memberships/{membershipId}` to check that a member
 - The email is encrypted with AES-GCM before it is stored and decrypted on every read. The key comes from Vault. When Vault does not answer, refuses the token or holds no `key` field at startup, the service fails to start.
 - The service issues and checks no tokens. Customers sign in at Keycloak, and the gateway checks the token.
 - `GET /memberships/{membershipId}` answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site, which the gateway marks with `X-JayPay-Customer-Site`, names another member in `X-JayPay-Member-Id` or no member. A request without the mark, which is how the other services and the admin console call, is answered as before.
+- `GET /memberships/{membershipId}/name` answers any caller with `membershipId`, `name` and `corp` of a valid member, so the customer site can show whom money goes to. A member that does not exist or is not valid answers 404 `MEMBERSHIP_NOT_FOUND`. It carries neither the email nor the address and decrypts nothing. Decision [0046](decisions/0046-another-member-is-shown-only-the-name.md).
+- `GET /memberships/merchants` lists the valid corporate members, the ones payment-service accepts as a merchant, with the same three fields, ordered by name.
 - An edit replaces the name, email, address, valid flag and corporate flag.
 - For the first step of a saga top-up, `CheckMembershipCommand` asks whether a member exists and is valid. The answer is `CheckedMembershipEvent` with `valid` false for a member that does not exist or is not valid.
 
@@ -53,6 +55,8 @@ The other services call `GET /memberships/{membershipId}` to check that a member
 
 - `POST /memberships` signs a member up. It answers 400 `NAME_REQUIRED`, `EMAIL_REQUIRED`, `PASSWORD_REQUIRED` or `ADDRESS_REQUIRED` when that field is missing or blank, 400 `EMAIL_MALFORMED` for an email that is not of the form `name@domain.tld`, 400 `PASSWORD_REFUSED` with the rule the password breaks, 409 `EMAIL_TAKEN` for an email that has an account, and 503 `ACCOUNTS_NOT_AVAILABLE` when Keycloak does not answer.
 - `GET /memberships/{membershipId}` returns one member, or answers 404 when the id names no member.
+- `GET /memberships/{membershipId}/name` returns the name and the corporate flag of a valid member.
+- `GET /memberships/merchants` returns the id, the name and the corporate flag of every valid corporate member.
 - `GET /memberships/address/{addressName}` returns the members at one address.
 - `PUT /memberships/{membershipId}` edits a member. It answers 400 `MEMBERSHIP_ID_REQUIRED`, `NAME_REQUIRED`, `EMAIL_REQUIRED` or `ADDRESS_REQUIRED` when that field is missing or blank, and 400 `MEMBERSHIP_MUST_STAY_VALID` for `valid: false`.
 
@@ -147,6 +151,7 @@ Every change of a balance takes a JSON body with `requestId`, `targetMembershipI
 - At start and every `money.recharge.sweep.every`, 30 seconds, money-service publishes `RechargeSweptEvent` for each top-up saga that is still running. A saga whose deadline or rollback deadline is due by more than that period runs the deadline itself, so a top-up still settles after every money-service instance restarted. A saga that is not due ignores the event, and the saga event processor handles one event at a time, so instances that sweep at once settle a top-up once.
 - `POST /money/create-member-money` creates a `MemberMoneyAggregate` and a wallet with the balance 0, or links the aggregate to the wallet that a top-up already created. It waits for the command, so a failure answers as an error. A wallet keeps the first aggregate it was linked to. A saga top-up for a member without an aggregate creates one first.
 - `POST /money/member-money` returns the wallets of a list of member ids. money-aggregation-service uses it to read balances.
+- `GET /money/top-ups/{membershipId}` returns the newest 50 top-ups of the member, newest first, each with `requestId`, `amount`, `status` (`PENDING`, `SUCCEEDED`, `FAILED` or `ROLLBACK_UNCONFIRMED`) and `requestedAt`. A top-up is an increase that is no refund and whose request id does not start with `remittance-`, the prefix of the credit of a remittance. It answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site names another member or no member, and a request without the mark of the site passes.
 
 ### Endpoints
 
@@ -156,6 +161,7 @@ Every change of a balance takes a JSON body with `requestId`, `targetMembershipI
 - `POST /money/refund` gives a decrease back to its member.
 - `POST /money/create-member-money` creates a wallet.
 - `POST /money/member-money` returns the wallets of the given members.
+- `GET /money/top-ups/{membershipId}` returns the newest top-ups of a member.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
 
@@ -164,6 +170,7 @@ Every change of a balance takes a JSON body with `requestId`, `targetMembershipI
 - `POST /money/increase` is open to the customer site and tops up any member's wallet without a bank withdrawal. Moving the wallet page to the saga needs the member from the token ([#91](https://github.com/chrysaor/JayPay/issues/91)) first.
 - The saga deadline and the rollback retries live in the memory of the money-service instance. When that instance stops, the sweep runs a lost deadline on any instance that runs, but only once the deadline is `money.recharge.sweep.every` past due, so a top-up settles up to two sweep periods, about a minute, late. A crash between a rollback send and the save of the saga can send one rollback more than `money.recharge.rollback.attempts`. A saga that 0.4.0 started has no due time, so the first sweep after the upgrade runs its deadline at once.
 - Two concurrent first top-ups of a member without an aggregate can each create an aggregate. The wallet keeps one, and the other stays unused.
+- `GET /money/top-ups/{membershipId}` does not tell a direct top-up from a saga top-up, because a `wallet_change` row does not record which one it was. A top-up whose caller chose a request id that starts with `remittance-` is not listed.
 - Wallets from before the `wallet` table stay in the old `member_money` table, which money-service no longer reads.
 
 ## remittance-service
@@ -220,20 +227,20 @@ A bank remittance sends its transfer with the request id `remittance-<remittance
 
 At start and every `remittance.sweep.every`, 30 seconds, remittance-service sweeps the remittances that are still `REQUESTED`, `DEBITED`, `TRANSFERRING` or `REFUNDING` after `remittance.sweep.retry-after`, 60 seconds, and carries each on through the same code as a repeated request, with the same request ids. A remittance is swept again each further `remittance.sweep.retry-after` after its request, up to `remittance.sweep.attempts`, five sweeps. The sweep counts each one in `sweep_attempts` in the same `UPDATE ... FOR UPDATE SKIP LOCKED` that picks the remittance, so instances that sweep at once do not pick it twice in one wait, and a sweep and a repeated request at once send the same request ids, which money-service and banking-service apply once. A remittance the sweep finishes is logged at `INFO`. When the last sweep still gets no confirmation, remittance-service logs an error with the remittance id and the status it stays in, and the remittance keeps that status with `sweep_attempts` at the limit. The status names the call that was not confirmed: `REQUESTED` the debit, `DEBITED` the credit, `TRANSFERRING` the transfer and `REFUNDING` the refund, each under `remittance-<remittanceId>-<move>`. The same request sent again still finishes it.
 
-- `GET /remittance/{membershipId}` returns the remittances the member sent or received, newest first.
+- `GET /remittance/{membershipId}` returns the newest 50 remittances of the member, newest first by the time of the request: every one the member sent, and the ones the member received that are `COMPLETED`, because the others never reached the receiver's wallet. It answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site names another member or no member, and a request without the mark of the site passes.
 
-Every answer with a remittance carries `remittanceId`, `requestId`, `fromMembershipId`, `remittanceType`, `toMembershipId`, `toBankName`, `toBankAccountNumber`, `amount` and `remittanceStatus`. `make smoke` sends money between two members, repeats the remittance, reuses its id for another amount, sends more than the balance, a bad amount and a remittance to the sender, sends money to a bank account and repeats it, and checks that the two wallets always hold the same total.
+Every answer with a remittance carries `remittanceId`, `requestId`, `fromMembershipId`, `remittanceType`, `toMembershipId`, `toBankName`, `toBankAccountNumber`, `amount`, `remittanceStatus` and `requestedAt`. `make smoke` sends money between two members, repeats the remittance, reuses its id for another amount, sends more than the balance, a bad amount and a remittance to the sender, sends money to a bank account and repeats it, and checks that the two wallets always hold the same total.
 
 ### Endpoints
 
 - `POST /remittance/request` sends money to a member or to a bank account. It reads a JSON body and answers 415 to a form.
-- `GET /remittance/{membershipId}` returns the remittances of a member.
+- `GET /remittance/{membershipId}` returns the newest remittances a member sent or received.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
 
 ### Known limitations
 
-- The sender comes from the request body, not from a token, so a caller can send money from any member's wallet ([#91](https://github.com/chrysaor/JayPay/issues/91)). `GET /remittance/{membershipId}` answers for any member.
+- The sender comes from the request body, not from a token, so a caller can send money from any member's wallet ([#91](https://github.com/chrysaor/JayPay/issues/91)).
 - A remittance that money-service or banking-service did not confirm within its sweeps waits for an operator or a repeated request. The admin console does not show it. An operator finds it in the error log, or in the `remittance` table by a status other than `COMPLETED`, `FAILED` or `REFUNDED` and `sweep_attempts` at `remittance.sweep.attempts`. A remittance that a version before the sweep left unfinished has waited longer than every sweep, so its sweeps come one per `remittance.sweep.every`, all five within about two minutes of the start.
 - A refund that money-service refuses with `NOT_REFUNDABLE` is swept like an unanswered one and ends at the error log.
 - remittance-service trusts any caller and calls money-service and banking-service without service-to-service authentication ([#100](https://github.com/chrysaor/JayPay/issues/100)).
@@ -274,14 +281,16 @@ payment-service calls `GET /memberships/{membershipId}` on membership-service to
 The statuses move only this way: `REQUESTED` to `PAID` or `FAILED`, and `PAID` to `SETTLED`.
 
 - `GET /payment/normal-status` returns the `PAID` payments, the ones that wait for settlement.
+- `GET /payment/history/{membershipId}` returns the newest 50 payments the member made, newest first by the time of the request. It answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site names another member or no member, and a request without the mark of the site passes.
 - `POST /payment/finish-settlement` takes `{"paymentId":"<id>"}` and runs one `UPDATE ... SET payment_status = 'SETTLED' WHERE payment_id = ? AND payment_status = 'PAID'`. The call that changes the row answers `{"paymentId":<id>,"paymentStatus":"SETTLED","alreadySettled":false}`. A payment that is already settled answers the same with `"alreadySettled":true` and changes nothing. A `REQUESTED` or `FAILED` payment answers 409 with `{"error":"PAYMENT_NOT_PAID"}`, and an unknown id answers 404 with `{"error":"PAYMENT_NOT_FOUND"}`. settlement-service calls it after the bank confirmed the payout. The admin console has no button for it, and auth-service refuses it to every staff role.
 
-Every answer with a payment carries `paymentId`, `requestId`, `requestMembershipId`, `franchiseId`, `requestPrice`, `feeRateBasisPoints`, `fee`, `payout`, `paymentStatus` and `approvedAt`. `make smoke` pays a merchant, repeats the payment, pays above the balance, checks that no staff role may settle a payment by hand, and checks that the settlement job settles the payment once the bank holds its payout.
+Every answer with a payment carries `paymentId`, `requestId`, `requestMembershipId`, `franchiseId`, `requestPrice`, `feeRateBasisPoints`, `fee`, `payout`, `paymentStatus` and `approvedAt`, and the history adds `requestedAt`. `make smoke` pays a merchant, repeats the payment, pays above the balance, checks that no staff role may settle a payment by hand, and checks that the settlement job settles the payment once the bank holds its payout.
 
 ### Endpoints
 
 - `POST /payment/request` takes a payment from the paying member's wallet. It reads a JSON body and answers 415 to a form.
 - `GET /payment/normal-status` returns the paid payments that wait for settlement.
+- `GET /payment/history/{membershipId}` returns the newest payments a member made.
 - `POST /payment/finish-settlement` marks one paid payment as settled. Only settlement-service calls it.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
@@ -513,15 +522,17 @@ The site has these pages:
 - `/sign-up` signs a member up with a password and then offers to sign in.
 - `/sign-in` has the button that sends the visitor to the sign-in page of Keycloak, realm `customer`, with the Authorization Code flow and PKCE. `/callback` trades the code for tokens, and `/signed-out` is where Keycloak returns after a sign-out.
 - `/` shows the wallet balance and tops it up through `POST /money/increase`. It keeps the request id of a failed top-up and sends it again when the member retries the same amount, so a retry never charges twice.
+- `/history` lists the top-ups, the remittances sent and received and the payments of the member, newest first, the newest 50 of them, each with its amount, time and outcome. It reads `GET /money/top-ups/{id}`, `GET /remittance/{id}` and `GET /payment/history/{id}`, and names the other members through `GET /memberships/{id}/name`. A list that does not answer shows an error, and the others are still listed.
 - `/account` shows or registers the bank account.
-- `/send` sends money to a member or to a bank account.
-- `/pay` pays a merchant.
+- `/send` sends money to a member or to a bank account. It offers the last five members the member sent to as buttons, and shows the name of a typed member id before the money goes. The send button waits until the name is confirmed, and an unknown id or the member's own id says so.
+- `/pay` pays a merchant picked from `GET /memberships/merchants`, which lists the corporate members other than the member itself. When there is none, the page says so and shows no form.
 
 The sign-in code is `frontend/packages/api/src/oidc.ts`, which the admin console uses too. The tokens live in memory only. The site reads the member id from the claim `membership_id` of the access token, sends the token with every `/api` request, and refreshes the tokens 30 seconds before the access token expires. After a reload a member who was signed in goes through Keycloak again without a click, and Keycloak's session cookie signs the tab in without the form while the session lasts. A failed refresh or a 401 ends the session in the tab and shows the sign-in button.
 
 ### Known limitations
 
 - A customer cannot reset a forgotten password or change the email address of the account, and the email address is not verified.
+- `/history` does not show what a merchant received or what settlement paid out, and does not tell a direct top-up from a saga top-up. A member who is no longer valid is named `member <id>`.
 
 ## frontend-admin
 
@@ -589,12 +600,17 @@ On the listener `web`, port 8090:
 | --- | --- |
 | `POST /api/membership/memberships`, without a token | sign-in |
 | `GET /api/membership/memberships/{id}` | |
+| `GET /api/membership/memberships/{id}/name` | |
+| `GET /api/membership/memberships/merchants` | |
 | `GET /api/banking/banking/account/{id}` | |
 | `POST /api/banking/banking/account/register` | |
 | `POST /api/money/money/member-money` | |
 | `POST /api/money/money/increase` | |
+| `GET /api/money/money/top-ups/{id}` | |
 | `POST /api/remittance/remittance/request` | |
+| `GET /api/remittance/remittance/{id}` | |
 | `POST /api/payment/payment/request` | |
+| `GET /api/payment/payment/history/{id}` | |
 
 On the listener `admin`, port 8091:
 

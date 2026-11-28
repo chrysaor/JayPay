@@ -619,6 +619,14 @@ spec:
           path:
             type: RegularExpression
             value: /api/membership/memberships/[0-9]+
+        - method: GET
+          path:
+            type: RegularExpression
+            value: /api/membership/memberships/[0-9]+/name
+        - method: GET
+          path:
+            type: RegularExpression
+            value: /api/membership/memberships/merchants
       filters:
         - type: ExtensionRef
           extensionRef:
@@ -653,6 +661,10 @@ spec:
           path:
             type: RegularExpression
             value: /api/money/money/increase
+        - method: GET
+          path:
+            type: RegularExpression
+            value: /api/money/money/top-ups/[0-9]+
       filters:
         - type: ExtensionRef
           extensionRef:
@@ -683,6 +695,10 @@ spec:
           path:
             type: RegularExpression
             value: /api/payment/payment/request
+        - method: GET
+          path:
+            type: RegularExpression
+            value: /api/payment/payment/history/[0-9]+
       filters:
         - type: ExtensionRef
           extensionRef:
@@ -713,6 +729,10 @@ spec:
           path:
             type: RegularExpression
             value: /api/remittance/remittance/request
+        - method: GET
+          path:
+            type: RegularExpression
+            value: /api/remittance/remittance/[0-9]+
       filters:
         - type: ExtensionRef
           extensionRef:

@@ -20,7 +20,7 @@ public interface RemittancePort {
 
     Remittance find(UUID remittanceId);
 
-    List<Remittance> findSentOrReceivedBy(String membershipId);
+    List<Remittance> findSentOrReceivedBy(String membershipId, int limit);
 
     List<SweptRemittance> sweep(Duration retryAfter, int attempts);
 

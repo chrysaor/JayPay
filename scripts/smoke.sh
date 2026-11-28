@@ -721,6 +721,46 @@ forged_member=""
 wallet_balance_is "$receiver" 4000 || fail "a refused request moved the wallet of another member: $(cat "$work/last")"
 wallet_balance_is "$membership_id" 9000 || fail "a refused request moved the wallet of the member: $(cat "$work/last")"
 
+log "a customer reads their own history and the names of other members, and no other member's history"
+lists() {
+  python3 - "$work/body" "$@" <<'PY' 2>/dev/null
+import json, sys
+entries = json.load(open(sys.argv[1]))
+wanted = dict(pair.split("=", 1) for pair in sys.argv[2:])
+sys.exit(0 if any(all(str(entry.get(key)) == value for key, value in wanted.items()) for entry in entries) else 1)
+PY
+}
+names_only() {
+  python3 - "$work/body" <<'PY' 2>/dev/null
+import json, sys
+entries = json.load(open(sys.argv[1]))
+sys.exit(0 if entries and all(set(entry) == {"membershipId", "name", "corp"} for entry in entries) else 1)
+PY
+}
+as_member "$membership_id" request "the top-ups of the member" GET "$web/api/money/money/top-ups/$membership_id" "$(hex 16)"
+lists "requestId=smoke-direct-$run" amount=2000 status=SUCCEEDED || fail "the top-ups of the member lack the direct top-up: $(response)"
+lists "requestId=smoke-saga-$run" amount=10000 status=SUCCEEDED || fail "the top-ups of the member lack the saga top-up: $(response)"
+! lists "requestId=smoke-overdraw-$run" || fail "the top-ups of the member list a decrease: $(response)"
+as_member "$membership_id" request "the remittances of the member" GET "$web/api/remittance/remittance/$membership_id" "$(hex 16)"
+lists "requestId=smoke-remit-$run" "toMembershipId=$receiver" remittanceStatus=COMPLETED || fail "the remittances of the member lack the one sent: $(response)"
+as_member "$receiver" request "the remittances of the receiver" GET "$web/api/remittance/remittance/$receiver" "$(hex 16)"
+lists "requestId=smoke-remit-$run" "fromMembershipId=$membership_id" remittanceStatus=COMPLETED || fail "the remittances of the receiver lack the one received: $(response)"
+lists "requestId=smoke-bank-remit-$run" toBankName="Jay Bank" || fail "the remittances of the receiver lack the bank remittance: $(response)"
+as_member "$membership_id" request "the payments of the member" GET "$web/api/payment/payment/history/$membership_id" "$(hex 16)"
+lists "requestId=smoke-pay-$run" "franchiseId=$merchant" paymentStatus=PAID || fail "the payments of the member lack the payment: $(response)"
+not_yours "the top-ups of another member" GET "$web/api/money/money/top-ups/$receiver" "$(hex 16)"
+not_yours "the remittances of another member" GET "$web/api/remittance/remittance/$receiver" "$(hex 16)"
+not_yours "the payments of another member" GET "$web/api/payment/payment/history/$receiver" "$(hex 16)"
+as_member "$membership_id" request "the merchants" GET "$web/api/membership/memberships/merchants" "$(hex 16)"
+lists "membershipId=$merchant" "name=Smoke Merchant" corp=True || fail "the merchants lack the smoke merchant: $(response)"
+! lists "membershipId=$receiver" || fail "the merchants list a member that is not corporate: $(response)"
+names_only || fail "the merchants answer more than an ID, a name and a corporate flag: $(response)"
+as_member "$membership_id" request "the name of another member" GET "$web/api/membership/memberships/$receiver/name" "$(hex 16)"
+[ "$(json_field name)/$(json_field corp)" = "Smoke Receiver/False" ] || fail "the name of another member answered $(response)"
+! json_has email && ! json_has address || fail "the name of another member answered more than the name: $(response)"
+as_member "$membership_id" expect "the name of a member that does not exist" 404 GET "$web/api/membership/memberships/9$(date +%s)/name" "$(hex 16)"
+[ "$(json_field error)" = MEMBERSHIP_NOT_FOUND ] || fail "the name of a member that does not exist answered $(response)"
+
 log "a sign-up is refused for an email that has an account, for a weak password and without one"
 refused_sign_up() {
   local what=$1 status=$2 error=$3 email=$4 password=$5

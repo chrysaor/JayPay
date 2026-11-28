@@ -14,6 +14,19 @@ const memberMoneySchema = z.object({
   balance: z.number(),
 })
 
+const topUpSchema = z.object({
+  requestId: z.string(),
+  amount: z.number(),
+  status: z.enum(['PENDING', 'SUCCEEDED', 'FAILED', 'ROLLBACK_UNCONFIRMED']),
+  requestedAt: z.union([z.string(), z.number()]),
+})
+
+export type TopUp = z.output<typeof topUpSchema>
+
+export function findTopUps(membershipId: string) {
+  return call('money', `/money/top-ups/${encodeURIComponent(membershipId)}`, z.array(topUpSchema))
+}
+
 export function increaseMoney(input: { requestId: string; targetMembershipId: string; amount: number }) {
   return call('money', '/money/increase', moneyChangingResultSchema, postJson(input))
 }
