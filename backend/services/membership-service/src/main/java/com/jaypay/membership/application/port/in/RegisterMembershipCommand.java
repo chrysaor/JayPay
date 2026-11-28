@@ -2,13 +2,22 @@ package com.jaypay.membership.application.port.in;
 
 import lombok.Builder;
 
-import java.util.Objects;
+import java.util.regex.Pattern;
 
 @Builder
 public record RegisterMembershipCommand(String name, String email, String password, String address, boolean isValid, boolean isCorp) {
+    private static final Pattern EMAIL = Pattern.compile("[^@\\s]+@[^@\\s.]+(\\.[^@\\s.]+)+");
+
     public RegisterMembershipCommand {
-        Objects.requireNonNull(name, "name");
-        Objects.requireNonNull(email, "email");
+        if (name == null || name.isBlank()) {
+            throw new MembershipRequestRejected("NAME_REQUIRED", "Send a name that is not blank.");
+        }
+        if (email == null || email.isBlank()) {
+            throw new MembershipRequestRejected("EMAIL_REQUIRED", "Send an email address that is not blank.");
+        }
+        if (!EMAIL.matcher(email).matches()) {
+            throw new MembershipRequestRejected("EMAIL_MALFORMED", "Send an email address of the form name@example.com.");
+        }
         if (password == null || password.isBlank()) {
             throw new MembershipRequestRejected("PASSWORD_REQUIRED", "Send a password.");
         }

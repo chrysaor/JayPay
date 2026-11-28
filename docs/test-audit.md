@@ -14,7 +14,7 @@ The cases:
 
 | Use case | Normal | Refused | Repeated | Lost answer | Outage |
 | --- | --- | --- | --- | --- | --- |
-| Register a member | RegisterMembershipControllerTest, KeycloakAccountAdapterTest | RegisterMembershipControllerTest (blank address, no password, email taken, password refused), KeycloakAccountAdapterTest | - | - | VaultAdapterTest (Vault at start), RegisterMembershipControllerTest and KeycloakAccountAdapterTest (Keycloak) |
+| Register a member | RegisterMembershipControllerTest, KeycloakAccountAdapterTest | RegisterMembershipControllerTest (no or blank name, email, password or address, malformed email, email taken, password refused), KeycloakAccountAdapterTest | - | - | VaultAdapterTest (Vault at start), RegisterMembershipControllerTest and KeycloakAccountAdapterTest (Keycloak) |
 | Modify a member | MembershipResponseTest | ModifyMembershipControllerTest | - | - | - |
 | Find a member by id or address | MembershipResponseTest, MembershipPersistenceTest | SignedInCustomerOfMembershipTest (another member), none (unknown id) | - | - | - |
 | Check a member for a recharge (Axon) | CheckMembershipTest | CheckMembershipTest | - | - | - |
