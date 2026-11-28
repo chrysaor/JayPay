@@ -2,6 +2,7 @@ package com.jaypay.money.adapter.in.web;
 
 
 import com.jaypay.common.customer.SignedInCustomer;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.RequestHeader;
 import com.jaypay.common.WebAdapter;
 import com.jaypay.money.application.port.in.*;
@@ -25,8 +26,8 @@ public class RequestMoneyChangingController {
 
     @PostMapping(path = "/money/increase")
     MoneyChangingResultDetail increaseMoneyChangingRequest(@RequestBody MoneyChangingRequestBody request,
-                                                           @RequestHeader(name = SignedInCustomer.HEADER, required = false) String signedInMembershipId) {
-        SignedInCustomer.mayActFor(signedInMembershipId, request.targetMembershipId());
+                                                           @RequestHeader HttpHeaders headers) {
+        SignedInCustomer.mayActFor(headers, request.targetMembershipId());
         return MoneyChangingResultDetail.of(changeMoneyUseCase.increaseMoney(moneyChangingCommands.parse(request)));
     }
 
@@ -52,8 +53,8 @@ public class RequestMoneyChangingController {
 
     @PostMapping(path = "/money/member-money")
     List<MemberMoney> findMemberMoneyListByMembershipIdsRequest(@RequestBody FindMemberMoneyListByMembershipIdsRequest request,
-                                                                @RequestHeader(name = SignedInCustomer.HEADER, required = false) String signedInMembershipId) {
-        SignedInCustomer.mayActFor(signedInMembershipId, request.getTargetMembershipIds());
+                                                                @RequestHeader HttpHeaders headers) {
+        SignedInCustomer.mayActFor(headers, request.getTargetMembershipIds());
         FindMemberMoneyListByMembershipIdsQuery query = new FindMemberMoneyListByMembershipIdsQuery(request.getTargetMembershipIds());
 
         return findMemberMoneyQueryUseCase.findMemberMoneyListByMembershipIds(query);

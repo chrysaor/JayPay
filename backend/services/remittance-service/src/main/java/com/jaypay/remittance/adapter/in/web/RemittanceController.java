@@ -1,6 +1,7 @@
 package com.jaypay.remittance.adapter.in.web;
 
 import com.jaypay.common.customer.SignedInCustomer;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.RequestHeader;
 import com.jaypay.common.WebAdapter;
 import com.jaypay.remittance.application.port.in.FindRemittanceUseCase;
@@ -26,8 +27,8 @@ public class RemittanceController {
 
     @PostMapping(path = "/remittance/request", consumes = MediaType.APPLICATION_JSON_VALUE)
     RemittanceDetail requestRemittance(@RequestBody RemittanceRequest request,
-                                       @RequestHeader(name = SignedInCustomer.HEADER, required = false) String signedInMembershipId) {
-        SignedInCustomer.mayActFor(signedInMembershipId, request.fromMembershipId());
+                                       @RequestHeader HttpHeaders headers) {
+        SignedInCustomer.mayActFor(headers, request.fromMembershipId());
         return RemittanceDetail.of(requestRemittanceUseCase.requestRemittance(remittanceCommands.parse(request)));
     }
 

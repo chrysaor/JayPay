@@ -45,7 +45,7 @@ The other services call `GET /memberships/{membershipId}` to check that a member
 - The service gets a token for the Admin API with the client `jaypay-membership-service` and its secret, whose service account may manage the users of the realm and nothing else. It neither stores nor logs the password.
 - The email is encrypted with AES-GCM before it is stored and decrypted on every read. The key comes from Vault. When Vault does not answer, refuses the token or holds no `key` field at startup, the service fails to start.
 - The service issues and checks no tokens. Customers sign in at Keycloak, and the gateway checks the token.
-- `GET /memberships/{membershipId}` answers 403 `NOT_YOUR_MEMBERSHIP` when the gateway names another member in `X-JayPay-Member-Id`. A request without the header, which is how the other services call, is answered as before.
+- `GET /memberships/{membershipId}` answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site, which the gateway marks with `X-JayPay-Customer-Site`, names another member in `X-JayPay-Member-Id` or no member. A request without the mark, which is how the other services and the admin console call, is answered as before.
 - An edit replaces the name, email, address, valid flag and corporate flag.
 - For the first step of a saga top-up, `CheckMembershipCommand` asks whether a member exists and is valid. The answer is `CheckedMembershipEvent` with `valid` false for a member that does not exist or is not valid.
 
@@ -577,10 +577,11 @@ The routes, the rate limits, the staff realm and the roles are values of the cha
 On the listener `web`, port 8090:
 
 - A method and path of the table below go to the service, without the `/api/<service>` prefix. A member id is digits only.
-- Every route of the table except the sign-up needs an access token of the realm `customer` for the client `jaypay-customer-site`, signed with a key of the realm. The gateway answers 401 `UNAUTHENTICATED` without one and refuses an ID token. It writes the claim `membership_id` of the token into the header `X-JayPay-Member-Id`, replacing whatever the client sent, and the service answers 403 `NOT_YOUR_MEMBERSHIP` when the request names another member. On the sign-up, which has no token, the gateway removes the header. Decision [0044](decisions/0044-customers-sign-in-through-keycloak.md).
-- `/realms/customer/` and `/resources/` go to Keycloak, which serves the sign-in page, the tokens and the theme. The master and the staff realm have no route on this listener.
+- Before it routes a request, the gateway removes a header `X-JayPay-Member-Id` that the client sent and sets `X-JayPay-Customer-Site`, on every request of this listener. The client can neither send the member id nor drop the mark.
+- Every route of the table except the sign-up needs an access token of the realm `customer` for the client `jaypay-customer-site`, signed with a key of the realm. The gateway answers 401 `UNAUTHENTICATED` without one and refuses an ID token. It writes the claim `membership_id` of the token into the header `X-JayPay-Member-Id`. A service answers 403 `NOT_YOUR_MEMBERSHIP` to a request with `X-JayPay-Customer-Site` that names another member or carries no member id, so a token without the claim opens nothing. Decisions [0044](decisions/0044-customers-sign-in-through-keycloak.md) and [0045](decisions/0045-customer-requests-marked-by-the-gateway.md).
+- `/realms/customer/` and `/resources/` go to Keycloak, which serves the sign-in page, the tokens and the theme. The master and the staff realm have no route on this listener. The client `admin-cli` of the realm gives no token for a password.
 - Everything else goes to frontend-web.
-- In the cluster, one client address may send 300 requests a minute to these routes together, and 30 a minute to the route marked sign-in, which is the sign-up. The gateway answers 429 above a limit. The counts live in Valkey, so the limit holds across proxies, and a request passes when Valkey does not answer. The Compose stack has no rate limit. Decision [0042](decisions/0042-rate-limits-of-the-customer-api.md).
+- In the cluster, one client address may send 300 requests a minute to these routes together, and 30 a minute to the route marked sign-in, which is the sign-up. The Keycloak route counts 300 a minute of its own. The gateway answers 429 above a limit. The counts live in Valkey, so the limit holds across proxies, and a request passes when Valkey does not answer. The Compose stack has no rate limit. Decision [0042](decisions/0042-rate-limits-of-the-customer-api.md).
 
 | Method and path | Limit |
 | --- | --- |

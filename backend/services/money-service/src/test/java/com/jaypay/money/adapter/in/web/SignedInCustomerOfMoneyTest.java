@@ -32,7 +32,8 @@ class SignedInCustomerOfMoneyTest {
                         .content("""
                                 {"requestId": "r-1", "targetMembershipId": "8", "amount": 1000}
                                 """)
-                        .header(SignedInCustomer.HEADER, "7"))
+                        .header(SignedInCustomer.SITE_HEADER, "true")
+                        .header(SignedInCustomer.MEMBER_HEADER, "7"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("NOT_YOUR_MEMBERSHIP"));
 
@@ -46,7 +47,8 @@ class SignedInCustomerOfMoneyTest {
                         .content("""
                                 {"targetMembershipIds": ["7", "8"]}
                                 """)
-                        .header(SignedInCustomer.HEADER, "7"))
+                        .header(SignedInCustomer.SITE_HEADER, "true")
+                        .header(SignedInCustomer.MEMBER_HEADER, "7"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("NOT_YOUR_MEMBERSHIP"));
 

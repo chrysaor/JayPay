@@ -46,6 +46,7 @@ customerSite:
   audience: jaypay-customer-site
   memberClaim: membership_id
   memberHeader: X-JayPay-Member-Id
+  siteHeader: X-JayPay-Customer-Site
   identity:
     backend: keycloak
     paths: [/realms/customer/, /resources/]

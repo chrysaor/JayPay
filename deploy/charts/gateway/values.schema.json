@@ -208,6 +208,7 @@
         "audience",
         "memberClaim",
         "memberHeader",
+        "siteHeader",
         "identity",
         "services",
         "routes",
@@ -232,6 +233,10 @@
           "minLength": 1
         },
         "memberHeader": {
+          "type": "string",
+          "pattern": "^X-[A-Za-z0-9-]+$"
+        },
+        "siteHeader": {
           "type": "string",
           "pattern": "^X-[A-Za-z0-9-]+$"
         },

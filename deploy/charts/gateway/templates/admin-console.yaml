@@ -122,6 +122,21 @@ spec:
           type: Inline
           inline: '{"error":"FORBIDDEN","message":"Your role does not allow this."}'
 ---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: admin-identity
+  labels:
+    {{- include "gateway.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: admin-identity
+  timeout:
+    tcp:
+      connectTimeout: {{ .Values.connectTimeout }}
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
