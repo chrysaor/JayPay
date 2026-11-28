@@ -48,6 +48,13 @@ class SignedInCustomerTest {
         assertThatCode(() -> SignedInCustomer.mayActFor(betweenServices, List.of("7", "8"))).doesNotThrowAnyException();
     }
 
+    @Test
+    void aRequestForStaffAndServicesOnlyRefusesTheCustomerSite() {
+        assertThatThrownBy(() -> SignedInCustomer.refuseTheCustomerSite(signedIn("7"))).isInstanceOf(NotYourMembershipException.class);
+        assertThatThrownBy(() -> SignedInCustomer.refuseTheCustomerSite(signedIn())).isInstanceOf(NotYourMembershipException.class);
+        assertThatCode(() -> SignedInCustomer.refuseTheCustomerSite(new HttpHeaders())).doesNotThrowAnyException();
+    }
+
     private static HttpHeaders signedIn(String... membershipIds) {
         HttpHeaders headers = new HttpHeaders();
         headers.set(SignedInCustomer.SITE_HEADER, "true");
