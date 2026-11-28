@@ -212,7 +212,7 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      test: ["CMD-SHELL", "for realm in staff customer partner; do exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /realms/%s/.well-known/openid-configuration HTTP/1.0\\r\\n\\r\\n' $$realm >&3 && head -1 <&3 | grep -q ' 200 ' || exit 1; done"]
       interval: 10s
       timeout: 5s
       start_period: 90s

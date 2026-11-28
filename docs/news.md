@@ -52,6 +52,7 @@ One gateway and one sign-in. Envoy Gateway on the Kubernetes Gateway API stands 
 - [A sign-up without a name or an email answered 500](retrospectives/2026-11-29-sign-up-without-a-name-or-an-email-answered-500.md)
 - [The sign-up form trimmed the password and marked the email as verified](retrospectives/2026-11-29-sign-up-trimmed-the-password.md)
 - [The smoke test failed when the settlement job ran before its history check](retrospectives/2026-11-29-smoke-expected-a-payment-not-yet-settled.md)
+- [Compose reported Keycloak healthy before it had started](retrospectives/2026-11-29-keycloak-reported-healthy-before-it-started.md)
 
 ### Documents
 
