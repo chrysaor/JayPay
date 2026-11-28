@@ -515,7 +515,7 @@ expect "a payment to a member that is not corporate" 400 POST "$web/api/payment/
 staff_setting() { sed -n "s/^STAFF_$1=//p" "$env_file"; }
 
 sign_in_staff() {
-  python3 "$root/scripts/staff_sign_in.py" "$admin" "$1" <<<"$2" >"$work/staff-tokens" 2>"$work/staff-refusal"
+  python3 "$root/scripts/sign_in.py" "$admin" staff jaypay-admin-console "$1" <<<"$2" >"$work/staff-tokens" 2>"$work/staff-refusal"
 }
 
 staff_sign_in_refused() {

@@ -1,5 +1,5 @@
 {{- if eq .Release.Name "keycloak" }}
-{{ include "dependency.files" (dict "root" . "files" (dict "staff.json" "files/keycloak/import/staff.json" "customer.json" "files/keycloak/import/customer.json" "common-passwords.txt" "files/keycloak/password-blacklists/common-passwords.txt")) }}
+{{ include "dependency.files" (dict "root" . "files" (dict "staff.json" "files/keycloak/import/staff.json" "customer.json" "files/keycloak/import/customer.json" "common-passwords.txt" "files/keycloak/password-blacklists/common-passwords.txt" "theme.properties" "files/keycloak/themes/jaypay/login/theme.properties" "messages_en.properties" "files/keycloak/themes/jaypay/login/messages/messages_en.properties" "jaypay.css" "files/keycloak/themes/jaypay/login/resources/css/jaypay.css")) }}
 ---
 {{ include "dependency.service" . }}
     - name: http
@@ -35,6 +35,9 @@
             - name: password-blacklists
               mountPath: /opt/keycloak/data/password-blacklists
               readOnly: true
+            - name: login-theme
+              mountPath: /opt/keycloak/themes/jaypay/login
+              readOnly: true
       volumes:
         {{- include "dependency.scratchVolumes" . | nindent 8 }}
         - name: import
@@ -51,4 +54,14 @@
             items:
               - key: common-passwords.txt
                 path: common-passwords.txt
+        - name: login-theme
+          configMap:
+            name: keycloak-files
+            items:
+              - key: theme.properties
+                path: theme.properties
+              - key: messages_en.properties
+                path: messages/messages_en.properties
+              - key: jaypay.css
+                path: resources/css/jaypay.css
 {{- end }}

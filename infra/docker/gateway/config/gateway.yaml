@@ -1040,3 +1040,6 @@ spec:
               - name: azp
                 values:
                   - jaypay-customer-site
+              - name: typ
+                values:
+                  - Bearer

@@ -25,6 +25,8 @@ calls:
     management: [prometheus]
   kafka:
     kafka: [banking-service, event-flow-service, kafka, logging-consumer, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service, settlement-service]
+  keycloak:
+    http: [membership-service]
   logging-consumer:
     management: [prometheus]
   membership-service:

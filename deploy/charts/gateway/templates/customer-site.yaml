@@ -95,6 +95,9 @@ spec:
               - name: azp
                 values:
                   - {{ $site.audience }}
+              - name: typ
+                values:
+                  - Bearer
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy

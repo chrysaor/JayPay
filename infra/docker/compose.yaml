@@ -206,6 +206,7 @@ services:
     volumes:
       - ./keycloak/import:/opt/keycloak/data/import:ro
       - ./keycloak/password-blacklists:/opt/keycloak/data/password-blacklists:ro
+      - ./keycloak/themes/jaypay:/opt/keycloak/themes/jaypay:ro
     depends_on:
       postgres:
         condition: service_healthy
