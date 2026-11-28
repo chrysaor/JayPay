@@ -41,7 +41,7 @@ class PublicMembershipTest {
         String person = member("Kim", false, true);
         String signedIn = member("Lee", false, true);
 
-        mockMvc.perform(get("/memberships/merchants").header(SignedInCustomer.HEADER, signedIn))
+        mockMvc.perform(get("/memberships/merchants").header(SignedInCustomer.SITE_HEADER, "true").header(SignedInCustomer.MEMBER_HEADER, signedIn))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.membershipId == '%s')].name".formatted(merchant)).value("Jay Coffee"))
                 .andExpect(jsonPath("$[?(@.membershipId == '%s')].corp".formatted(merchant)).value(true))
@@ -57,7 +57,7 @@ class PublicMembershipTest {
         String receiver = member("Park", false, true);
         String signedIn = member("Lee", false, true);
 
-        mockMvc.perform(get("/memberships/" + receiver + "/name").header(SignedInCustomer.HEADER, signedIn))
+        mockMvc.perform(get("/memberships/" + receiver + "/name").header(SignedInCustomer.SITE_HEADER, "true").header(SignedInCustomer.MEMBER_HEADER, signedIn))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.membershipId").value(receiver))
                 .andExpect(jsonPath("$.name").value("Park"))
@@ -73,7 +73,7 @@ class PublicMembershipTest {
         String closed = member("Choi", false, false);
 
         for (String membershipId : new String[]{closed, "999999999999", "not-a-member"}) {
-            mockMvc.perform(get("/memberships/" + membershipId + "/name").header(SignedInCustomer.HEADER, signedIn))
+            mockMvc.perform(get("/memberships/" + membershipId + "/name").header(SignedInCustomer.SITE_HEADER, "true").header(SignedInCustomer.MEMBER_HEADER, signedIn))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error").value("MEMBERSHIP_NOT_FOUND"));
         }

@@ -5,6 +5,7 @@ import com.jaypay.common.customer.SignedInCustomer;
 import com.jaypay.money.application.port.in.FindTopUpsUseCase;
 import com.jaypay.money.domain.TopUp;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -22,8 +23,8 @@ public class TopUpHistoryController {
 
     @GetMapping(path = "/money/top-ups/{membershipId}")
     List<TopUp> findTopUps(@PathVariable String membershipId,
-                           @RequestHeader(name = SignedInCustomer.HEADER, required = false) String signedInMembershipId) {
-        SignedInCustomer.mayActFor(signedInMembershipId, membershipId);
+                           @RequestHeader HttpHeaders headers) {
+        SignedInCustomer.mayActFor(headers, membershipId);
         return findTopUpsUseCase.findTopUps(moneyChangingCommands.membershipId(membershipId));
     }
 }

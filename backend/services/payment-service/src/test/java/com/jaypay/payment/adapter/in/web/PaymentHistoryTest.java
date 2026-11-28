@@ -55,7 +55,7 @@ class PaymentHistoryTest {
         long settled = payment(member, merchant, "SETTLED", 1);
         payment(merchant, member, "PAID", 0);
 
-        mockMvc.perform(get("/payment/history/" + member).header(SignedInCustomer.HEADER, String.valueOf(member)))
+        mockMvc.perform(get("/payment/history/" + member).header(SignedInCustomer.SITE_HEADER, "true").header(SignedInCustomer.MEMBER_HEADER, String.valueOf(member)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].paymentId").value(contains((int) settled, (int) failed, (int) paid)))
                 .andExpect(jsonPath("$[2].requestMembershipId").value(String.valueOf(member)))
@@ -75,7 +75,7 @@ class PaymentHistoryTest {
         }
         long newest = payment(member, merchant, "PAID", 1);
 
-        mockMvc.perform(get("/payment/history/" + member).header(SignedInCustomer.HEADER, String.valueOf(member)))
+        mockMvc.perform(get("/payment/history/" + member).header(SignedInCustomer.SITE_HEADER, "true").header(SignedInCustomer.MEMBER_HEADER, String.valueOf(member)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(50)))
                 .andExpect(jsonPath("$[0].paymentId").value((int) newest))
@@ -87,7 +87,7 @@ class PaymentHistoryTest {
         long member = newMember();
         payment(member, newMember(), "PAID", 1);
 
-        mockMvc.perform(get("/payment/history/" + member).header(SignedInCustomer.HEADER, String.valueOf(newMember())))
+        mockMvc.perform(get("/payment/history/" + member).header(SignedInCustomer.SITE_HEADER, "true").header(SignedInCustomer.MEMBER_HEADER, String.valueOf(newMember())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("NOT_YOUR_MEMBERSHIP"));
     }

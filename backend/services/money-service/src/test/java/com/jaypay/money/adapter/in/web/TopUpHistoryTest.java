@@ -56,7 +56,7 @@ class TopUpHistoryTest {
         String failed = change(member, "top-up-" + UUID.randomUUID(), "INCREASE", "FAILED", null, 2);
         change(newMember(), "top-up-" + UUID.randomUUID(), "INCREASE", "SUCCEEDED", null, 1);
 
-        mockMvc.perform(get("/money/top-ups/" + member).header(SignedInCustomer.HEADER, String.valueOf(member)))
+        mockMvc.perform(get("/money/top-ups/" + member).header(SignedInCustomer.SITE_HEADER, "true").header(SignedInCustomer.MEMBER_HEADER, String.valueOf(member)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].requestId").value(contains(failed, added)))
                 .andExpect(jsonPath("$[0].status").value("FAILED"))
@@ -74,7 +74,7 @@ class TopUpHistoryTest {
         }
         String newest = change(member, "top-up-" + UUID.randomUUID(), "INCREASE", "SUCCEEDED", null, 1);
 
-        mockMvc.perform(get("/money/top-ups/" + member).header(SignedInCustomer.HEADER, String.valueOf(member)))
+        mockMvc.perform(get("/money/top-ups/" + member).header(SignedInCustomer.SITE_HEADER, "true").header(SignedInCustomer.MEMBER_HEADER, String.valueOf(member)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(50)))
                 .andExpect(jsonPath("$[0].requestId").value(newest))
@@ -86,7 +86,7 @@ class TopUpHistoryTest {
         long member = newMember();
         change(member, "top-up-" + UUID.randomUUID(), "INCREASE", "SUCCEEDED", null, 1);
 
-        mockMvc.perform(get("/money/top-ups/" + member).header(SignedInCustomer.HEADER, String.valueOf(newMember())))
+        mockMvc.perform(get("/money/top-ups/" + member).header(SignedInCustomer.SITE_HEADER, "true").header(SignedInCustomer.MEMBER_HEADER, String.valueOf(newMember())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("NOT_YOUR_MEMBERSHIP"));
     }

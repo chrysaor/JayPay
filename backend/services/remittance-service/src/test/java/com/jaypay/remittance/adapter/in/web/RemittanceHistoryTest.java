@@ -57,7 +57,7 @@ class RemittanceHistoryTest {
         toMember(other, member, "REFUNDED", 2);
         toMember(other, member, "FAILED", 1);
 
-        mockMvc.perform(get("/remittance/" + member).header(SignedInCustomer.HEADER, String.valueOf(member)))
+        mockMvc.perform(get("/remittance/" + member).header(SignedInCustomer.SITE_HEADER, "true").header(SignedInCustomer.MEMBER_HEADER, String.valueOf(member)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].remittanceId").value(contains(sentToBank, received, sentToMember)))
                 .andExpect(jsonPath("$[1].fromMembershipId").value(String.valueOf(other)))
@@ -78,7 +78,7 @@ class RemittanceHistoryTest {
         }
         String newest = toMember(member, other, "COMPLETED", 1);
 
-        mockMvc.perform(get("/remittance/" + member).header(SignedInCustomer.HEADER, String.valueOf(member)))
+        mockMvc.perform(get("/remittance/" + member).header(SignedInCustomer.SITE_HEADER, "true").header(SignedInCustomer.MEMBER_HEADER, String.valueOf(member)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(50)))
                 .andExpect(jsonPath("$[0].remittanceId").value(newest))
@@ -90,7 +90,7 @@ class RemittanceHistoryTest {
         long member = newMember();
         toMember(member, newMember(), "COMPLETED", 1);
 
-        mockMvc.perform(get("/remittance/" + member).header(SignedInCustomer.HEADER, String.valueOf(newMember())))
+        mockMvc.perform(get("/remittance/" + member).header(SignedInCustomer.SITE_HEADER, "true").header(SignedInCustomer.MEMBER_HEADER, String.valueOf(newMember())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("NOT_YOUR_MEMBERSHIP"));
     }
