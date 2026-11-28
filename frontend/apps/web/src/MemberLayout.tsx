@@ -6,6 +6,7 @@ import { isReturning, useKeepFresh, useSession, useSignOut, type Session } from 
 
 const menu = [
   { to: '/', label: 'Wallet' },
+  { to: '/history', label: 'History' },
   { to: '/account', label: 'Bank account' },
   { to: '/send', label: 'Send' },
   { to: '/pay', label: 'Pay' },

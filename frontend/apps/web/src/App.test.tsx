@@ -148,6 +148,7 @@ describe('the signed-in site', () => {
     const menu = await screen.findByRole('navigation', { name: 'Main menu' })
     expect([...menu.querySelectorAll('a')].map((link) => link.textContent)).toEqual([
       'Wallet',
+      'History',
       'Bank account',
       'Send',
       'Pay',
