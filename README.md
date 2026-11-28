@@ -115,7 +115,8 @@ Every service and site has a section in [docs/services.md](docs/services.md) wit
 | [logging-consumer](docs/services.md#logging-consumer) | Writes each record of the log topic to its own log | none | none | Kafka `jaypay.logging.out.stdout` in |
 | [frontend-web](docs/services.md#frontend-web) | Customer site: nginx serves the React app | none | The session in the browser | none |
 | [frontend-admin](docs/services.md#frontend-admin) | Admin console: nginx serves the React app | none | The staff tokens in the tab's memory | none |
-| [gateway](docs/services.md#gateway) | Envoy Gateway: the entry of both sites. Routes, the staff token check and the role of each admin route, and the rate limits of the customer API in the cluster | 8090, 8091 | none | none |
+| [frontend-partner](docs/services.md#frontend-partner) | Partner test site: nginx serves the React app that signs in with a JayPay account over OIDC or SAML | none | The tokens in the tab's memory | none |
+| [gateway](docs/services.md#gateway) | Envoy Gateway: the entry of both sites. Routes, the staff token check and the role of each admin route, and the rate limits of the customer API in the cluster | 8090, 8091, 8094 | none | none |
 
 Inside Compose every service listens on port 8080 and is reached by its service name, for example `http://membership-service:8080`. Actuator listens on the management port 9080, which no host port publishes.
 

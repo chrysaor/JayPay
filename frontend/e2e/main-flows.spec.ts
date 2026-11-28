@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 const web = process.env.E2E_WEB_URL ?? 'http://localhost:8090'
 const admin = process.env.E2E_ADMIN_URL ?? 'http://localhost:8091'
+const partner = process.env.E2E_PARTNER_URL ?? 'http://localhost:8094'
 const run = Date.now().toString(36)
 const members = { merchant: '', payer: '' }
 const payment = { id: '' }
@@ -38,6 +39,10 @@ async function signInAtKeycloak(page: Page, name: string) {
   await page.locator('#username').fill(emailOf(name))
   await fillPassword(page, password)
   await page.locator('#kc-login').click()
+}
+
+function claimRow(page: Page, claim: string) {
+  return page.getByRole('row').filter({ has: page.getByText(claim, { exact: true }) })
 }
 
 test.describe.configure({ mode: 'serial' })
@@ -100,6 +105,24 @@ test('a member who comes back signs in at Keycloak, sees the balance that is lef
   await page.goto(web)
   await expect(page.getByRole('heading', { name: 'Sign in to JayPay' })).toBeVisible()
 })
+
+for (const method of ['OIDC', 'SAML']) {
+  test(`the partner site signs the member in with the JayPay account over ${method} and signs out`, async ({ page }) => {
+    await page.goto(partner)
+    await expect(page.getByRole('heading', { name: 'Sign in with your JayPay account' })).toBeVisible()
+    await page.getByRole('button', { name: `Sign in over ${method}` }).click()
+    await signInAtKeycloak(page, 'E2E Payer')
+
+    await expect(page).toHaveURL(new RegExp(`^${partner}/`))
+    await expect(page.getByRole('heading', { name: `Signed in over ${method}` })).toBeVisible()
+    await expect(claimRow(page, 'membership_id')).toContainText(members.payer)
+    await expect(claimRow(page, 'email')).toContainText(emailOf('E2E Payer'))
+    await expect(claimRow(page, 'name')).toContainText('E2E Payer')
+
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page.getByText('You signed out.')).toBeVisible()
+  })
+}
 
 test('a wrong password is refused on the sign-in page', async ({ page }) => {
   await page.goto(`${web}/sign-in`)

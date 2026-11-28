@@ -1,7 +1,8 @@
 {{- $console := .Values.adminConsole }}
 {{- $suffix := ternary "" (printf ".%s.svc.cluster.local" .Release.Namespace) .Values.standalone }}
 {{- $site := .Values.customerSite }}
-{{- range $index, $name := concat (values $console.services) (values $site.services) (list $console.site $console.identity.backend $site.site) | uniq | sortAlpha }}
+{{- $partner := .Values.partnerSite }}
+{{- range $index, $name := concat (values $console.services) (values $site.services) (list $console.site $console.identity.backend $site.site $partner.site) | uniq | sortAlpha }}
 {{- if $index }}
 ---
 {{- end }}

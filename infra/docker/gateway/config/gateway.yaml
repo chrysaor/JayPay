@@ -44,6 +44,20 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: Backend
 metadata:
+  name: frontend-partner
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  endpoints:
+    - fqdn:
+        hostname: frontend-partner
+        port: 8080
+
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
   name: frontend-web
   labels:
     app.kubernetes.io/name: gateway
@@ -290,6 +304,26 @@ spec:
 
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: partner
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: partner-identity
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: partner-site
+  timeout:
+    tcp:
+      connectTimeout: 5s
+
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: ClientTrafficPolicy
 metadata:
   name: web
@@ -324,6 +358,12 @@ spec:
     - name: admin
       protocol: HTTP
       port: 8091
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: partner
+      protocol: HTTP
+      port: 8094
       allowedRoutes:
         namespaces:
           from: Same
@@ -925,6 +965,51 @@ spec:
         - group: gateway.envoyproxy.io
           kind: Backend
           name: frontend-web
+
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: partner-identity
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  parentRefs:
+    -
+      name: gateway
+      sectionName: partner
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /realms/partner/
+        - path:
+            type: PathPrefix
+            value: /resources/
+      backendRefs:
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: keycloak
+
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: partner-site
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  parentRefs:
+    -
+      name: gateway
+      sectionName: partner
+  rules:
+    - backendRefs:
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: frontend-partner
 
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1

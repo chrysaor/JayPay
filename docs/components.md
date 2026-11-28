@@ -33,7 +33,7 @@ They run in the compose stack and, as StatefulSets, in the local cluster. The cl
 | Component | Role | Version pinned in |
 | --- | --- | --- |
 | PostgreSQL | One database per service with data, and one for Keycloak | `infra/docker/compose.yaml` |
-| Keycloak | Staff accounts and sign-in of the admin console in the realm `staff`, and customer accounts and sign-in of the customer site in the realm `customer`: the Authorization Code flow with PKCE, brute force protection, the password policy, optional authenticator apps for staff, and the login theme `jaypay`. Keeps its data in the `keycloak` database of PostgreSQL | `infra/docker/compose.yaml` |
+| Keycloak | Staff accounts and sign-in of the admin console in the realm `staff`, and customer accounts and sign-in of the customer site in the realm `customer`, which also signs members in on the partner test site over OIDC and, through the realm `partner`, over SAML: the Authorization Code flow with PKCE, brute force protection, the password policy, optional authenticator apps for staff, and the login theme `jaypay`. Keeps its data in the `keycloak` database of PostgreSQL | `infra/docker/compose.yaml` |
 | Apache Kafka | Logging events and the flow events of saga top-ups between services | `infra/docker/compose.yaml` |
 | Axon Server | Event store and command and event routing | `infra/docker/compose.yaml` |
 | HashiCorp Vault | Holds the encryption key of membership-service, which reads it with a token that may read nothing else, dev mode | `infra/docker/compose.yaml` |

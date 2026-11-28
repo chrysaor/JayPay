@@ -80,6 +80,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0044](0044-customers-sign-in-through-keycloak.md) | Customers sign in through Keycloak, and the gateway names the member of a request | 0.7.0 (unreleased) | accepted | [#91](https://github.com/chrysaor/JayPay/issues/91) |
 | [0045](0045-customer-requests-marked-by-the-gateway.md) | The gateway marks every request of the customer site, and a service refuses a marked request without a member | 0.7.0 (unreleased) | accepted | [#255](https://github.com/chrysaor/JayPay/issues/255) |
 | [0046](0046-another-member-is-shown-only-the-name.md) | Another member is shown only the name | 0.7.0 (unreleased) | accepted | [#258](https://github.com/chrysaor/JayPay/issues/258) |
+| [0047](0047-partner-saml-through-a-keycloak-realm.md) | The partner site signs in over SAML through a Keycloak realm of its own | 0.7.0 (unreleased) | accepted | [#252](https://github.com/chrysaor/JayPay/issues/252) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 

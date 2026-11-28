@@ -2,7 +2,15 @@ import { z } from 'zod'
 
 export type Tokens = { accessToken: string; refreshToken: string; idToken: string; expiresAt: number }
 
-type Client = { realm: string; clientId: string; pendingKey: string; leave: (url: string) => void }
+type Client = {
+  realm: string
+  clientId: string
+  pendingKey: string
+  leave: (url: string) => void
+  callbackPath?: string
+  authParams?: Record<string, string>
+  origin?: string
+}
 
 const pendingSchema = z.object({ state: z.string(), verifier: z.string(), returnTo: z.string() })
 
@@ -28,10 +36,6 @@ async function challengeOf(verifier: string) {
   return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
 }
 
-function callbackUrl() {
-  return `${window.location.origin}/callback`
-}
-
 export function claimsOf<S extends z.ZodType>(token: string, schema: S): z.output<S> {
   const payload = token.split('.')[1] ?? ''
   const bytes = Uint8Array.from(atob(payload.replaceAll('-', '+').replaceAll('_', '/')), (character) =>
@@ -40,8 +44,12 @@ export function claimsOf<S extends z.ZodType>(token: string, schema: S): z.outpu
   return schema.parse(JSON.parse(new TextDecoder().decode(bytes)))
 }
 
-export function oidcClient({ realm, clientId, pendingKey, leave }: Client) {
-  const endpoints = `/realms/${realm}/protocol/openid-connect`
+export function oidcClient({ realm, clientId, pendingKey, leave, callbackPath = '/callback', authParams = {}, origin = '' }: Client) {
+  const endpoints = `${origin}/realms/${realm}/protocol/openid-connect`
+
+  function callbackUrl() {
+    return `${window.location.origin}${callbackPath}`
+  }
 
   function takePending() {
     const stored = sessionStorage.getItem(pendingKey)
@@ -82,6 +90,7 @@ export function oidcClient({ realm, clientId, pendingKey, leave }: Client) {
     const challenge = await challengeOf(verifier)
     sessionStorage.setItem(pendingKey, JSON.stringify({ state, verifier, returnTo }))
     const query = new URLSearchParams({
+      ...authParams,
       client_id: clientId,
       response_type: 'code',
       scope: 'openid',

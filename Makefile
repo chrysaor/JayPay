@@ -1,5 +1,5 @@
 SERVICES := $(notdir $(wildcard backend/services/*))
-FRONTEND_APPS := web admin
+FRONTEND_APPS := web admin partner
 IMAGES ?= $(SERVICES) $(addprefix frontend-,$(FRONTEND_APPS))
 REGISTRY ?= ghcr.io/chrysaor
 TAG ?=

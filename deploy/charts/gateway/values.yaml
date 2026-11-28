@@ -10,6 +10,7 @@ resources:
 listeners:
   web: 8090
   admin: 8091
+  partner: 8094
 backendPort: 8080
 connectTimeout: 5s
 staff:
@@ -81,3 +82,8 @@ customerSite:
   limits:
     all: { requests: 300, unit: Minute }
     signIn: { requests: 30, unit: Minute }
+partnerSite:
+  site: frontend-partner
+  identity:
+    backend: keycloak
+    paths: [/realms/partner/, /resources/]

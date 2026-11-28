@@ -12,7 +12,8 @@
     "connectTimeout",
     "staff",
     "adminConsole",
-    "customerSite"
+    "customerSite",
+    "partnerSite"
   ],
   "definitions": {
     "name": {
@@ -67,13 +68,17 @@
       "additionalProperties": false,
       "required": [
         "web",
-        "admin"
+        "admin",
+        "partner"
       ],
       "properties": {
         "web": {
           "$ref": "#/definitions/port"
         },
         "admin": {
+          "$ref": "#/definitions/port"
+        },
+        "partner": {
           "$ref": "#/definitions/port"
         }
       }
@@ -331,6 +336,40 @@
                   "Minute",
                   "Hour"
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "partnerSite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "site",
+        "identity"
+      ],
+      "properties": {
+        "site": {
+          "$ref": "#/definitions/name"
+        },
+        "identity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "backend",
+            "paths"
+          ],
+          "properties": {
+            "backend": {
+              "$ref": "#/definitions/name"
+            },
+            "paths": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "pattern": "^/.+/$"
               }
             }
           }
