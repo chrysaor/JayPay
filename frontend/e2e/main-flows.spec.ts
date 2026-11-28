@@ -65,7 +65,7 @@ test('a member signs up, links a bank account, adds money and pays the merchant'
   await expect(page.locator('.amount')).toContainText('10,000')
 
   await page.getByRole('link', { name: 'Pay', exact: true }).click()
-  await page.getByLabel('Merchant ID').fill(members.merchant)
+  await page.locator('select[name="franchiseId"]').selectOption(members.merchant)
   await page.getByLabel('Amount').fill('3000')
   await page.getByRole('button', { name: 'Pay', exact: true }).click()
   const receipt = page.getByRole('status')
@@ -73,6 +73,10 @@ test('a member signs up, links a bank account, adds money and pays the merchant'
   await expect(receipt).toContainText('3,000')
   payment.id = /Payment #(\d+) approved/.exec(await receipt.innerText())?.[1] ?? ''
   expect(payment.id).not.toBe('')
+
+  await page.getByRole('link', { name: 'History', exact: true }).click()
+  await expect(page.getByText('Paid E2E Merchant')).toBeVisible()
+  await expect(page.getByText('Added money')).toBeVisible()
 
   await page.getByRole('link', { name: 'JayPay', exact: true }).click()
   await expect(page.locator('.amount')).toContainText('7,000')
