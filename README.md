@@ -35,6 +35,7 @@ You need Docker, a JDK 21 or newer to run Gradle, and Python 3. Gradle downloads
 ```sh
 make images
 make up
+make seed
 make smoke
 make down
 ```
@@ -43,6 +44,7 @@ make down
 | --- | --- |
 | `make images` | Builds the image of every service, both sites and the gateway |
 | `make up` | Writes `infra/docker/.env` with random secrets the first time, starts the Compose project `jaypay` and waits until every container is healthy |
+| `make seed` | Fills the running stack with the customers, the merchant, the bank accounts, the top-ups, the remittances and the payments of `scripts/seed.json`, through the customer site. A second run leaves the same state. It prints every address it seeds with its balance |
 | `make smoke` | Drives the stack end to end through both sites: sign-up, bank account, top-ups through the saga, a payment, the staff roles, and the logs, traces and metrics. It prints the cause and exits non-zero on the first failure |
 | `make down` | Stops the stack and keeps its volumes |
 
@@ -55,7 +57,7 @@ Then open these. Every host port binds to `127.0.0.1`.
 | Grafana, view without a login | http://localhost:3030 |
 | Keycloak admin console, user `admin` | http://localhost:8092 |
 
-The admin console asks for a staff account. The first `make up` creates an admin, an operator and a viewer in the Keycloak realm `staff` from `STAFF_<ROLE>_USERNAME` and `STAFF_<ROLE>_PASSWORD` in `infra/docker/.env`. [infra/docker/README.md](infra/docker/README.md) lists every other address, every key of that file and what the smoke test checks step by step.
+The admin console asks for a staff account. The first `make up` creates an admin, an operator and a viewer in the Keycloak realm `staff` from `STAFF_<ROLE>_USERNAME` and `STAFF_<ROLE>_PASSWORD` in `infra/docker/.env`. The customer site asks for a customer account. Sign in with an address that `make seed` prints and `SEED_CUSTOMER_PASSWORD` from `infra/docker/.env`, or sign up. [infra/docker/README.md](infra/docker/README.md) lists every other address, every key of that file, what the seed holds and what the smoke test checks step by step.
 
 `make k8s-up`, `make k8s-smoke` and `make k8s-down` run the same stack on a local minikube cluster that Argo CD syncs from `deploy/envs/local`. They also need minikube and kubectl, see [deploy/README.md](deploy/README.md#local-cluster).
 

@@ -142,7 +142,6 @@ org.jacoco:org.jacoco.report:0.8.16=jacocoAnt
 org.jboss.logging:jboss-logging:3.6.3.Final=aggregateCodeCoverageReportResults
 org.jetbrains.kotlin:kotlin-stdlib:2.4.21=aggregateCodeCoverageReportResults
 org.jetbrains:annotations:13.0=aggregateCodeCoverageReportResults
-org.json:json:20260814=aggregateCodeCoverageReportResults
 org.jspecify:jspecify:1.0.1=aggregateCodeCoverageReportResults
 org.ow2.asm:asm-commons:9.11.1=jacocoAnt
 org.ow2.asm:asm-tree:9.11.1=jacocoAnt

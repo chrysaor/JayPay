@@ -27,5 +27,4 @@ include(
     ":services:payment-service",
     ":services:remittance-service",
     ":services:settlement-service",
-    ":tools:utility",
 )
