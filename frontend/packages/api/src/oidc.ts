@@ -9,6 +9,7 @@ type Client = {
   leave: (url: string) => void
   callbackPath?: string
   authParams?: Record<string, string>
+  origin?: string
 }
 
 const pendingSchema = z.object({ state: z.string(), verifier: z.string(), returnTo: z.string() })
@@ -43,8 +44,8 @@ export function claimsOf<S extends z.ZodType>(token: string, schema: S): z.outpu
   return schema.parse(JSON.parse(new TextDecoder().decode(bytes)))
 }
 
-export function oidcClient({ realm, clientId, pendingKey, leave, callbackPath = '/callback', authParams = {} }: Client) {
-  const endpoints = `/realms/${realm}/protocol/openid-connect`
+export function oidcClient({ realm, clientId, pendingKey, leave, callbackPath = '/callback', authParams = {}, origin = '' }: Client) {
+  const endpoints = `${origin}/realms/${realm}/protocol/openid-connect`
 
   function callbackUrl() {
     return `${window.location.origin}${callbackPath}`

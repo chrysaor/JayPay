@@ -12,9 +12,9 @@ const methods = [
   {
     method: 'oidc',
     label: 'OIDC',
-    endpoints: '/realms/customer/protocol/openid-connect',
+    endpoints: 'http://localhost:8090/realms/customer/protocol/openid-connect',
     clientId: 'jaypay-partner-site',
-    issuer: 'http://localhost:8094/realms/customer',
+    issuer: 'http://localhost:8090/realms/customer',
     hint: null,
   },
   {

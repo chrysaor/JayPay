@@ -6,6 +6,7 @@ compose_file="$root/infra/docker/compose.yaml"
 env_file="$root/infra/docker/.env"
 web=${SMOKE_WEB_URL:-http://localhost:8090}
 admin=${SMOKE_ADMIN_URL:-http://localhost:8091}
+partner=${SMOKE_PARTNER_URL:-http://localhost:8094}
 keycloak=${SMOKE_KEYCLOAK_URL:-http://localhost:8092}
 banking=${SMOKE_BANKING_URL:-http://localhost:8082}
 money=${SMOKE_MONEY_URL:-http://localhost:8083}
@@ -692,6 +693,13 @@ rm -f "$work/other-client-password"
 [ "$other_client_status" = 400 ] && [ "$(json_field error)" = unauthorized_client ] ||
   fail "a password grant for the client admin-cli of the customer realm returned HTTP $other_client_status instead of 400 unauthorized_client: $(response)"
 log "the customer realm gives no token to another client for a password"
+request "the partner test site" GET "$partner/" "$(hex 16)"
+request "the discovery document of the partner realm" GET "$partner/realms/partner/.well-known/openid-configuration" "$(hex 16)"
+[ "$(json_field issuer)" = "$partner/realms/partner" ] || fail "the partner realm names the issuer $(json_field issuer) instead of $partner/realms/partner"
+expect "a member lookup through the partner site" 404 GET "$partner/api/membership/memberships/$membership_id" "$(hex 16)"
+expect "the customer realm through the partner site" 404 GET "$partner/realms/customer/.well-known/openid-configuration" "$(hex 16)"
+request "the SAML descriptor of the customer realm" GET "$web/realms/customer/protocol/saml/descriptor" "$(hex 16)"
+log "the partner test site serves its own realm and reaches no JayPay service"
 as_member "$membership_id" request "member lookup of the member itself" GET "$own_url" "$(hex 16)"
 [ "$(json_field membershipId)" = "$membership_id" ] || fail "member lookup of the member itself answered $(response)"
 

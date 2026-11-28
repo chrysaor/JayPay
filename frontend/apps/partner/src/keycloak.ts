@@ -1,6 +1,8 @@
 import { oidcClient } from '@jaypay/api/oidc'
 import { leaveFor } from './leave'
 
+const jayPayUrl = 'http://localhost:8090'
+
 type Setting = {
   method: string
   label: string
@@ -8,14 +10,16 @@ type Setting = {
   realm: string
   clientId: string
   authParams?: Record<string, string>
+  origin?: string
 }
 
-function signInFor({ method, label, route, realm, clientId, authParams }: Setting) {
+function signInFor({ method, label, route, realm, clientId, authParams, origin }: Setting) {
   const callbackPath = `/callback/${method}`
   const client = oidcClient({
     realm,
     clientId,
     authParams,
+    origin,
     callbackPath,
     pendingKey: `jaypay.partner.sign-in.${method}`,
     leave: (url) => {
@@ -32,6 +36,7 @@ export const signIns = [
     route: 'The JayPay realm signs you in directly over OpenID Connect.',
     realm: 'customer',
     clientId: 'jaypay-partner-site',
+    origin: jayPayUrl,
   }),
   signInFor({
     method: 'saml',

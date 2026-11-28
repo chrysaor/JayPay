@@ -572,16 +572,40 @@ The console has these pages:
 
 Staff accounts are managed in the Keycloak admin console, which replaced the staff accounts page. [infra/docker/README.md](../infra/docker/README.md#staff-accounts) describes how to open it.
 
+## frontend-partner
+
+A test site of a partner company, a React app that nginx serves as static files. It shows that a JayPay account signs a member in on another site, over OpenID Connect and over SAML. The browser reaches it and the partner realm of Keycloak through the [gateway](#gateway).
+
+| | |
+| --- | --- |
+| Host port | none |
+| Memory limit | `64m` |
+| Database | none |
+| Calls | none |
+| Called by | `gateway` |
+| Kafka | none |
+| Axon | none |
+| Other stores | The tokens in memory only. The state, PKCE verifier and return path of a sign-in in progress in the tab's `sessionStorage` under `jaypay.partner.sign-in.oidc` and `jaypay.partner.sign-in.saml` |
+| Configuration | none |
+
+### What it does
+
+The site calls no JayPay service. It signs the visitor in and shows the claims of the ID token it received: the member id, the name and the email address.
+
+- OIDC: the site sends the browser to the realm `customer` on the customer site, `http://localhost:8090`, as the public client `jaypay-partner-site` with PKCE, and trades the code at `/callback/oidc`.
+- SAML: the site sends the browser to the realm `partner` on its own origin as the public client `partner-site`. That realm holds no passwords. Its identity provider `jaypay` sends a SAML request to the realm `customer`, checks the signature of the answer against the keys the realm `customer` publishes, creates or updates the partner account from the name, the email address and the member id of the assertion, and the site trades the code at `/callback/saml`.
+- `/signed-out` is where Keycloak returns after sign-out.
+
 ## gateway
 
 Envoy Gateway, the one entry of both sites. It holds the route tables, checks the staff token and the role each route of the admin console needs, limits the request rate of the customer API in the cluster, and forwards. Decision [0040](decisions/0040-gateway-api-with-envoy-gateway.md).
 
 | | |
 | --- | --- |
-| Host port | `8090`, `8091` |
+| Host port | `8090`, `8091`, `8094` |
 | Memory limit | `384m` |
 | Database | none |
-| Calls | `frontend-web`, `frontend-admin`, `membership-service`, `banking-service`, `money-service`, `remittance-service`, `payment-service`, `money-aggregation-service`, `money-query-service`, `event-flow-service`, and Keycloak |
+| Calls | `frontend-web`, `frontend-admin`, `frontend-partner`, `membership-service`, `banking-service`, `money-service`, `remittance-service`, `payment-service`, `money-aggregation-service`, `money-query-service`, `event-flow-service`, and Keycloak |
 | Called by | the browser |
 | Kafka | none |
 | Axon | none |
@@ -644,3 +668,9 @@ On the listener `admin`, port 8091:
 The realm roles `viewer`, `operator` and `admin` in `realm_access.roles` are the roles. A route for viewer admits all three, a route for operator admits operator and admin. A disabled account or a removed role stops new sign-ins and refreshes at once, and an access token issued before keeps working until it expires, at most 3 minutes later.
 
 The image `jaypay/gateway` is the Envoy Gateway image with the Envoy binary of the matching release copied in, because the standalone mode would otherwise download Envoy when it starts.
+
+On the listener `partner`, port 8094:
+
+- `/realms/partner/` and `/resources/` go to Keycloak, so the SAML sign-in runs on the origin of the partner site.
+- Everything else goes to frontend-partner.
+- No JayPay service is reachable, and the gateway checks no token here.

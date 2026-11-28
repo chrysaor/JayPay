@@ -202,6 +202,7 @@ services:
       STAFF_VIEWER_USERNAME: ${STAFF_VIEWER_USERNAME:?run scripts/init-env.py}
       STAFF_VIEWER_PASSWORD: ${STAFF_VIEWER_PASSWORD:?run scripts/init-env.py}
       CUSTOMER_SITE_URL: http://localhost:8090
+      PARTNER_SITE_URL: http://localhost:8094
       CUSTOMER_ACCOUNTS_CLIENT_SECRET: ${CUSTOMER_ACCOUNTS_CLIENT_SECRET:?run scripts/init-env.py}
     volumes:
       - ./keycloak/import:/opt/keycloak/data/import:ro
@@ -548,6 +549,22 @@ services:
     mem_limit: 64m
     logging: *logging
 
+  frontend-partner:
+    image: jaypay/frontend-partner
+    <<: *hardened
+    user: "101:101"
+    tmpfs:
+      - /tmp
+      - /etc/nginx/conf.d:uid=101,gid=101
+    build:
+      context: ../../frontend
+      args:
+        APP: partner
+    pull_policy: never
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: *logging
+
   gateway-certificates:
     image: jaypay/gateway
     <<: *hardened
@@ -575,6 +592,7 @@ services:
     ports:
       - "127.0.0.1:8090:8090"
       - "127.0.0.1:8091:8091"
+      - "127.0.0.1:8094:8094"
     volumes:
       - gateway-state:/home/nonroot
     depends_on:
