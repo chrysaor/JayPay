@@ -89,7 +89,7 @@ From the JaCoCo report of all modules at the time of the audit, 293 classes with
 | `AuthMembershipService` | 9 of 12 branches | Closed at the time by AuthMembershipControllerTest. The class is gone since customers sign in through Keycloak, decision [0044](decisions/0044-customers-sign-in-through-keycloak.md), and NoSignInOfItsOwnTest checks that its endpoints are |
 | `RegisterBankAccountService`, `BankAccountAdapter` | 3 of 6 and 4 of 4 branches | The refusals of a registration are closed by [#225](https://github.com/chrysaor/JayPay/issues/225). The branches of `BankAccountAdapter` are the fake bank's refusal of a transfer, which `BankTransferTest` replaces with its own bank |
 | `FlowRetentionScheduler`, `SettlementBatchScheduler` | every line, 5 each | Each only calls its use case on a schedule. The use cases are tested, the schedule is not |
-| `DummyDataGenerator`, `DummyMoneyDataSimulator` in `tools/utility` | every line, 130 | Developer tools that fill a running stack. Not part of a service |
+| `DummyDataGenerator`, `DummyMoneyDataSimulator` in `tools/utility` | every line, 130 | Developer tools that filled a running stack. They are gone since `make seed` fills it through the gateway, [#251](https://github.com/chrysaor/JayPay/issues/251), and `scripts/test_seed.py` tests it |
 | `FlowEventListener` | 7 of 22 branches | The checks that a step names its flow, service, outcome and time. The tests send two kinds of malformed step |
 | `ChangeMoneyService`, `MoneyRechargeSaga` | 7 of 40 and 5 of 25 branches | Not read branch by branch in this audit |
 | `BankingServiceAdapter` in settlement-service and remittance-service | 6 of 16 and 5 of 16 branches | Not read branch by branch in this audit |

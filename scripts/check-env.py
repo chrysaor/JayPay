@@ -97,8 +97,10 @@ def main():
         example[line.split("=", 1)[0]] = line.split("=", 1)[1]
 
     used = set(INTERPOLATION.findall(read(os.path.join(docker_dir, "compose.yaml"))))
+    seed = read(os.path.join(root, "scripts", "seed.py"))
     problems += [f"compose.yaml uses ${{{name}}} but .env.example has no {name}" for name in sorted(used - set(example))]
-    problems += [f".env.example has {name} but compose.yaml never uses it" for name in sorted(set(example) - used)]
+    problems += [f".env.example has {name} but neither compose.yaml nor scripts/seed.py uses it"
+                 for name in sorted(set(example) - used) if not re.search(rf"\b{name}\b", seed)]
 
     for name, service in sorted(compose_config(docker_dir)["services"].items()):
         if os.path.isdir(os.path.join(root, "backend", "services", name)):

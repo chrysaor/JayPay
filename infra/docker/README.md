@@ -95,6 +95,14 @@ The realm's `frontendUrl` is http://localhost:8090, so its sign-in page and the 
 
 Both realms use the login theme in `keycloak/themes/jaypay`. Keycloak imports a realm only when it does not exist, so a `keycloak` database from before the theme keeps the default sign-in page of the staff realm until the realm's login theme is set to `jaypay` in the admin console. After a change to the theme's CSS, recreate the container with `docker compose up -d --force-recreate keycloak`, because Keycloak keeps a compressed copy of the old file.
 
+## Seed data
+
+`make seed` stops the stack, deletes the volumes of PostgreSQL, Axon Server, Kafka, DynamoDB and ClickHouse, starts the stack again and fills it with the data of `scripts/seed.json`: three customers, the corporate merchant `cafe@example.com`, a bank account linked to each, top-ups, remittances between members and to a bank account, and payments to the merchant. `scripts/seed.py` sends every request through the customer site at `SEED_WEB_URL`, http://localhost:8090 unless set, the way the screens of the site do, so the data comes from the real flows and shows up in the event flows of the admin console. It writes to no database.
+
+Every seeded account has the password `SEED_CUSTOMER_PASSWORD` from `infra/docker/.env`, which `scripts/init-env.py` generates on the machine, so no seeded credential is committed. The seed never prints it. The data file holds made-up values only: addresses at `example.com` and bank account numbers shaped like `SEED-0000-0001`, and the seed refuses a file that breaks either rule or spends more than a wallet holds at that point. Decision [0043](../../docs/decisions/0043-seed-data-in-plain-files-with-generated-credentials.md) explains why.
+
+Every member, account and transaction that the stack held before is gone, the Keycloak accounts of customers with them, and the staff accounts are created again from `infra/docker/.env`. The metrics and the dashboards stay. `python3 scripts/seed.py` alone fills a running stack without deleting anything, and a second run of it leaves the same state. A sign-up whose address is taken signs in instead, a member with a bank account gets no second one, and each top-up, remittance and payment carries the request id `seed-<member id>-<id in the file>`, which the services answer with the first result. An account that exists with another password stops the seed before any money moves. Delete it in the Keycloak realm `customer` or give it `SEED_CUSTOMER_PASSWORD`, then run the seed again. `python3 -m unittest discover -s scripts -p 'test_*.py'` runs the tests of the seed against a fake stack.
+
 ## Observability
 
 | Signal | Path | Store |
@@ -125,5 +133,6 @@ Grafana provisions both data sources and three dashboards in the JayPay folder: 
 | `STAFF_ADMIN_USERNAME`, `STAFF_ADMIN_PASSWORD` | The admin account the realm import creates in Keycloak | yes | `admin-` and 6 hex characters, 24 random characters |
 | `STAFF_OPERATOR_USERNAME`, `STAFF_OPERATOR_PASSWORD` | The operator account the realm import creates in Keycloak | yes | `operator-` and 6 hex characters, 24 random characters |
 | `STAFF_VIEWER_USERNAME`, `STAFF_VIEWER_PASSWORD` | The viewer account the realm import creates in Keycloak | yes | `viewer-` and 6 hex characters, 24 random characters |
+| `SEED_CUSTOMER_PASSWORD` | Password of every customer account that `make seed` signs up in the realm `customer`. Only `scripts/seed.py` reads it | for `make seed` | 24 random characters |
 
-`python3 scripts/check-env.py .` checks that `compose.yaml` and `.env.example` name the same keys, and that every variable a service receives is one the service reads without repeating its default. `make verify` runs it as the `env` step.
+`python3 scripts/check-env.py .` checks that `compose.yaml` and `.env.example` name the same keys, apart from the keys that only `scripts/seed.py` reads, and that every variable a service receives is one the service reads without repeating its default. `make verify` runs it as the `env` step.
