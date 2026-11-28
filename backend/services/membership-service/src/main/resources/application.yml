@@ -16,8 +16,6 @@ spring:
       scheme: ${SPRING_CLOUD_VAULT_SCHEME:http}
       host: ${SPRING_CLOUD_VAULT_HOST:localhost}
       port: ${SPRING_CLOUD_VAULT_PORT:8200}
-jwt:
-  secret: ${JWT_SECRET}
 customer-accounts:
   url: ${CUSTOMER_ACCOUNTS_URL:http://localhost:8092}
   realm: ${CUSTOMER_ACCOUNTS_REALM:customer}

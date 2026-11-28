@@ -78,29 +78,6 @@ class MembershipResponseTest {
                 .andExpect(onlyPublicFields("$"));
     }
 
-    @Test
-    void authReturnsOnlyThePublicFields() throws Exception {
-        String membershipId = register(uniqueAddress());
-        String login = mockMvc.perform(post("/memberships/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"membershipId": "%s"}
-                                """.formatted(membershipId)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
-                .andReturn().getResponse().getContentAsString();
-        String refreshToken = JsonPath.read(login, "$.refreshToken");
-
-        mockMvc.perform(post("/memberships/auth")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"jwtToken": "%s"}
-                                """.formatted(refreshToken)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.membershipId").value(membershipId))
-                .andExpect(onlyPublicFields("$"));
-    }
-
     private String register(String address) throws Exception {
         String body = mockMvc.perform(post("/memberships")
                         .contentType(MediaType.APPLICATION_JSON)
