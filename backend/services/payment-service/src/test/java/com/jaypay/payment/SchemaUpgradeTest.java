@@ -45,6 +45,6 @@ class SchemaUpgradeTest extends SchemaUpgradeContract {
     @Override
     protected List<String> checksThatStay() {
         return List.of("payment_price_positive", "payment_fee_rate_in_range", "payment_fee_and_payout_make_the_price",
-                "merchant_fee_rate_in_range", "payout_amount_not_negative");
+                "merchant_fee_rate_in_range", "payout_amount_not_negative", "payout_stop_lifted_by_someone_with_a_reason");
     }
 }
