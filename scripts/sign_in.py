@@ -57,9 +57,9 @@ def refused(page, otherwise):
     return None, message
 
 
-def sign_in(site, realm, client_id, username, password):
+def sign_in(site, realm, client_id, username, password, callback=None):
     endpoints = f"/realms/{realm}/protocol/openid-connect"
-    callback = f"{site}/callback"
+    callback = callback or f"{site}/callback"
     verifier = base64url(secrets.token_bytes(32))
     state = base64url(secrets.token_bytes(16))
     challenge = base64url(hashlib.sha256(verifier.encode()).digest())
@@ -105,8 +105,8 @@ def sign_in(site, realm, client_id, username, password):
 
 
 def main():
-    site, realm, client_id, username = sys.argv[1:5]
-    tokens, refusal = sign_in(site.rstrip("/"), realm, client_id, username, sys.stdin.read().rstrip("\n"))
+    site, realm, client_id, username, *callback = sys.argv[1:6]
+    tokens, refusal = sign_in(site.rstrip("/"), realm, client_id, username, sys.stdin.read().rstrip("\n"), *callback)
     if tokens is None:
         print(refusal, file=sys.stderr)
         sys.exit(REFUSED)

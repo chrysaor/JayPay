@@ -22,6 +22,10 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 - After a container of the Compose stack is recreated, the gateway sends to the new container within seconds. It looked up the address of a backend again only after the 600 seconds that the DNS of Docker gives an answer, and until then a site port could serve another site whose container had taken the old address ([#284](https://github.com/chrysaor/JayPay/issues/284))
 - `make k8s-up` gets through a certificate Job of Envoy Gateway that fails right after the cluster starts: it creates the Job again and shows its log. Before, the run failed, and so did the next one ([#292](https://github.com/chrysaor/JayPay/issues/292))
 
+### Security
+
+- The limit of 30 sign-ups a minute in the cluster also counts a sign-up with a query string. The three sites send a `Content-Security-Policy` that forbids framing, `X-Content-Type-Options` and `Referrer-Policy`, and after a release a browser asks for the page again and gets a 404, not the page, for an asset that is gone. In the local cluster only the rate limit service reaches Valkey, which runs as user 10001, and the images of Envoy Gateway are pinned by digest. The gateway image has a `HEALTHCHECK` ([#273](https://github.com/chrysaor/JayPay/issues/273))
+
 ## [0.7.0] - 2026-11-29
 
 ### Added

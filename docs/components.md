@@ -66,7 +66,7 @@ The local cluster mounts the same configuration files as compose, and `make veri
 | Valkey | Holds the request counts of the gateway's rate limit service, in memory only | local cluster | `deploy/envoy-gateway/local/valkey.yaml` |
 | kubectl | Applies the bootstrap manifests and builds the Argo CD and Envoy Gateway overlays | developer machine, gate | installed by the developer, `scripts/verify.sh` |
 | kubeconform | Validates rendered manifests against the Kubernetes, Argo CD, Gateway API and Envoy Gateway schemas | gate | `scripts/verify.sh` |
-| BusyBox | Probe pods of `make k8s-policy-check`, and the `wget` of the health checks in the service and Collector images | local cluster, compose | `infra/docker/otel-collector/Dockerfile`, `backend/Dockerfile` |
+| BusyBox | Probe pods of `make k8s-policy-check`, and the `wget` of the health checks in the service, Collector and gateway images | local cluster, compose | `infra/docker/otel-collector/Dockerfile`, `backend/Dockerfile`, `infra/docker/gateway/Dockerfile` |
 
 Approved for the cloud phases and not in the repository yet: External Secrets with AWS Secrets Manager, CloudNativePG, Strimzi, Amazon EKS.
 

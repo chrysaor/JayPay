@@ -226,6 +226,44 @@ sites_serve_their_own_pages() {
   done
 }
 
+site_response() {
+  : >"$work/body"
+  : >"$work/headers"
+  http_status=$(curl -sS -D "$work/headers" -o "$work/body" -w '%{http_code}' --max-time 10 "$1" 2>"$work/curl-error") || true
+}
+
+header_value() { grep -i "^$1:" "$work/headers" | tail -1 | sed 's/^[^:]*: *//' | tr -d '\r'; }
+
+site_headers_hold() {
+  local app=$1 url=$2 policy asset
+  site_response "$url/"
+  [ "$http_status" = 200 ] || fail "$url/ returned HTTP $http_status: $(response)"
+  [ "$(header_value Cache-Control)" = no-cache ] || fail "$url/ answered Cache-Control '$(header_value Cache-Control)' instead of no-cache"
+  [ "$(header_value X-Content-Type-Options)" = nosniff ] || fail "$url/ answered X-Content-Type-Options '$(header_value X-Content-Type-Options)'"
+  [ "$(header_value Referrer-Policy)" = no-referrer ] || fail "$url/ answered Referrer-Policy '$(header_value Referrer-Policy)'"
+  policy=$(header_value Content-Security-Policy)
+  case "$policy" in
+    *"default-src 'self';"*"frame-ancestors 'none'"*) ;;
+    *) fail "$url/ answered the Content-Security-Policy '$policy'" ;;
+  esac
+  if [ "$app" = partner ]; then
+    case "$policy" in
+      *"connect-src 'self' $web;"*) ;;
+      *) fail "the Content-Security-Policy of $url/ does not let the partner site fetch its tokens from $web: '$policy'" ;;
+    esac
+  fi
+  asset=$(grep -o '/assets/[^"]*\.js' "$work/body" | head -1)
+  [ -n "$asset" ] || fail "$url/ names no script under /assets/"
+  site_response "$url$asset"
+  [ "$http_status" = 200 ] || fail "$url$asset returned HTTP $http_status"
+  case "$(header_value Cache-Control)" in
+    *immutable*) ;;
+    *) fail "$url$asset answered Cache-Control '$(header_value Cache-Control)', so a browser asks for it again" ;;
+  esac
+  site_response "$url/assets/gone-$(hex 8).js"
+  [ "$http_status" = 404 ] || fail "an asset that $url does not have returned HTTP $http_status instead of 404: $(response)"
+}
+
 postgres_memory_percent() {
   local cgroup='cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.max && sed -n "s/^inactive_file //p" /sys/fs/cgroup/memory.stat'
   if [ "$stack" = kubernetes ]; then
@@ -720,6 +758,17 @@ case "$http_status" in
   401 | 403) ;;
   *) fail "member lookup with an ID token returned HTTP $http_status: $(response)" ;;
 esac
+python3 "$root/scripts/sign_in.py" "$web" customer jaypay-partner-site "$(cat "$work/member-$membership_id.email")" "$partner/callback/oidc" \
+  <<<"$customer_password" >"$work/partner-tokens" 2>"$work/partner-refusal" ||
+  fail "sign in of member $membership_id with the client jaypay-partner-site was refused: $(cat "$work/partner-refusal")"
+partner_access=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["access_token"])' "$work/partner-tokens")
+[ "$(token_claim "$partner_access" azp)" = jaypay-partner-site ] ||
+  fail "the sign in with the client jaypay-partner-site gave a token of $(token_claim "$partner_access" azp)"
+as "$partner_access" call GET "$own_url" "$(hex 16)"
+case "$http_status" in
+  401 | 403) ;;
+  *) fail "member lookup with an access token of the client jaypay-partner-site returned HTTP $http_status: $(response)" ;;
+esac
 printf '%s' "$customer_password" >"$work/other-client-password"
 other_client_status=$(curl -sS -o "$work/body" -w '%{http_code}' --max-time 20 "$web/realms/customer/protocol/openid-connect/token" \
   --data-urlencode grant_type=password --data-urlencode client_id=admin-cli \
@@ -737,6 +786,11 @@ expect "a member lookup through the partner site" 404 GET "$partner/api/membersh
 expect "the customer realm through the partner site" 404 GET "$partner/realms/customer/.well-known/openid-configuration" "$(hex 16)"
 request "the SAML descriptor of the customer realm" GET "$web/realms/customer/protocol/saml/descriptor" "$(hex 16)"
 log "the partner test site serves its own realm and reaches no JayPay service"
+for site in "${sites[@]}"; do
+  read -r app url <<<"$site"
+  site_headers_hold "$app" "$url"
+done
+log "each site forbids framing and other origins, keeps its page fresh, caches its assets and answers 404 for an asset it does not have"
 as_member "$membership_id" request "member lookup of the member itself" GET "$own_url" "$(hex 16)"
 [ "$(json_field membershipId)" = "$membership_id" ] || fail "member lookup of the member itself answered $(response)"
 
@@ -1100,6 +1154,8 @@ case "$stack" in
     log "the gateway answers 429 once one address signs up more than $sign_in_limit times a minute, and still serves the other requests"
     [ -n "$limited_after" ] || fail "$((sign_in_limit + 5)) sign-ups in a row were all let through"
     [ "$limited_after" -le "$sign_in_limit" ] || fail "the gateway let $limited_after sign-ups through, more than $sign_in_limit"
+    call POST "$web/api/membership/memberships?$(hex 4)" "$(hex 16)" '{"name":"Smoke Limit","email":"smoke-limit-'$run'@example.com","address":"'$region'","corp":false}'
+    [ "$http_status" = 429 ] || fail "a sign-up with a query string returned HTTP $http_status while sign-up is limited: $(response)"
     as_member "$membership_id" request "member lookup while sign-up is limited" GET "$web/api/membership/memberships/$membership_id" "$(hex 16)"
     log "the gateway let $limited_after sign-ups through and refused the next"
     ;;

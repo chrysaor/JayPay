@@ -240,6 +240,53 @@ def gateway_config(root, rendered_dir, write):
     return []
 
 
+def sample_path(pattern):
+    return re.sub(r"\[[^\]]*\]\+", lambda part: next(text for text in ("1", "x") if re.fullmatch(part.group(0), text)), pattern)
+
+
+def limits_that_miss_query_strings(local):
+    manifests = network_policy.load(local)
+    routes = {manifest["metadata"]["name"]: manifest for manifest in manifests if manifest.get("kind") == "HTTPRoute"}
+    problems = []
+    for policy in manifests:
+        if policy.get("kind") != "BackendTrafficPolicy":
+            continue
+        matches = [match for target in policy["spec"].get("targetRefs", []) if target["kind"] == "HTTPRoute"
+                   for rule in routes.get(target["name"], {}).get("spec", {}).get("rules", []) for match in rule.get("matches", [])
+                   if match.get("path", {}).get("type") == "RegularExpression"]
+        for number, rule in enumerate(policy["spec"].get("rateLimit", {}).get("global", {}).get("rules", []), 1):
+            for selector in rule.get("clientSelectors", []):
+                if selector.get("path", {}).get("type") != "RegularExpression":
+                    continue
+                methods = {method["value"] for method in selector.get("methods", [])}
+                for match in matches:
+                    path = sample_path(match["path"]["value"])
+                    if (not methods or match.get("method") in methods) and re.fullmatch(selector["path"]["value"], path) \
+                            and not re.fullmatch(selector["path"]["value"], f"{path}?planted=1"):
+                        problems.append(f"{policy['metadata']['name']}: rate limit rule {number} counts {match.get('method')} {path}, but not the same request with a query string")
+    return problems
+
+
+def image_values(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "image" and isinstance(item, str):
+                yield item
+            else:
+                yield from image_values(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from image_values(item)
+
+
+def gateway_images_by_tag(rendered_dir):
+    images = set()
+    for path in (os.path.join(rendered_dir, "envoy-gateway.json"), os.path.join(rendered_dir, "config", "envoy-gateway.json")):
+        for line in read(path).splitlines():
+            images.update(image_values(json.loads(line)))
+    return [f"envoy-gateway: deploy/envoy-gateway/local runs {image} by tag, pin it by digest" for image in sorted(images) if "@sha256:" not in image]
+
+
 def site_urls(root, services, local):
     containers = rendered_containers(local, "StatefulSet")
     deployed_env = {entry["name"]: entry.get("value") for entry in containers.get("keycloak", {}).get("env") or []}
@@ -326,6 +373,8 @@ def main():
     problems += network_policies(root, rendered_dir, write=False)
     problems += gateway_config(root, rendered_dir, write=False)
     problems += site_ports(root, services, local)
+    problems += limits_that_miss_query_strings(local)
+    problems += gateway_images_by_tag(rendered_dir)
     report(problems, f"check-deploy: deploy/envs/local and compose.yaml agree on {len(expected)} workloads, {len(dependencies)} dependencies and {len(job_pods)} job{'' if len(job_pods) == 1 else 's'}, every NetworkPolicy matches the calls, and the site addresses match the gateway listeners")
 
 
