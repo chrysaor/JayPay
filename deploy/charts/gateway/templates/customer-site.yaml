@@ -132,7 +132,7 @@ spec:
               {{- if $paths }}
               path:
                 type: RegularExpression
-                value: {{ join "|" $paths }}
+                value: {{ printf "(?:%s)(?:\\?.*)?" (join "|" $paths) | squote }}
               methods:
                 {{- range $methods | uniq | sortAlpha }}
                 - value: {{ . }}
@@ -234,5 +234,7 @@ spec:
   parentRefs:
     - {{- toYaml $parent | nindent 6 }}
   rules:
-    - backendRefs:
+    - filters:
+        {{- include "gateway.siteHeaders" "" | nindent 8 }}
+      backendRefs:
         {{- include "gateway.backendRef" $site.site | nindent 8 }}

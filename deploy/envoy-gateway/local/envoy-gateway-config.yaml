@@ -19,7 +19,7 @@ data:
       kubernetes:
         rateLimitDeployment:
           container:
-            image: docker.io/envoyproxy/ratelimit:5ae0682e
+            image: docker.io/envoyproxy/ratelimit:5ae0682e@sha256:b95206e32b1a5f824fb06062fbb85bbdfb7f5de54135e92afe8462f22c979681
             resources:
               requests:
                 cpu: 20m
@@ -27,7 +27,7 @@ data:
               limits:
                 memory: 64Mi
         shutdownManager:
-          image: envoyproxy/gateway:v1.10.0
+          image: envoyproxy/gateway:v1.10.0@sha256:c2243d43518bed91d3ed8c2db849a4b7a14ac9b96eb019f2ab104bb1ca8572b1
     rateLimit:
       backend:
         type: Redis

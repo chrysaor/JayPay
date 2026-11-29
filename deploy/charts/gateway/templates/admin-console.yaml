@@ -168,5 +168,7 @@ spec:
   parentRefs:
     - {{- toYaml $parent | nindent 6 }}
   rules:
-    - backendRefs:
+    - filters:
+        {{- include "gateway.siteHeaders" "" | nindent 8 }}
+      backendRefs:
         {{- include "gateway.backendRef" $console.site | nindent 8 }}

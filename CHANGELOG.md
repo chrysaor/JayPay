@@ -21,6 +21,10 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 - The member list of the admin console says that it is loading, and a page past the last, such as an old link after members left a search, says where the list ends and leads to the last page. Before, the list showed nothing while it loaded and a page past the last said that no member had signed up ([#274](https://github.com/chrysaor/JayPay/issues/274))
 - After a container of the Compose stack is recreated, the gateway sends to the new container within seconds. It looked up the address of a backend again only after the 600 seconds that the DNS of Docker gives an answer, and until then a site port could serve another site whose container had taken the old address ([#284](https://github.com/chrysaor/JayPay/issues/284))
 
+### Security
+
+- The limit of 30 sign-ups a minute in the cluster also counts a sign-up with a query string. The three sites send a `Content-Security-Policy` that forbids framing, `X-Content-Type-Options` and `Referrer-Policy`, and after a release a browser asks for the page again and gets a 404, not the page, for an asset that is gone. In the local cluster only the rate limit service reaches Valkey, which runs as user 10001, and the images of Envoy Gateway are pinned by digest. The gateway image has a `HEALTHCHECK` ([#273](https://github.com/chrysaor/JayPay/issues/273))
+
 ## [0.7.0] - 2026-11-29
 
 ### Added

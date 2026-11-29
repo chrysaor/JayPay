@@ -12,6 +12,7 @@ OUTSIDE_NAMESPACE = "jaypay-policy-probe"
 OUTSIDE_LABEL = "frontend-admin"
 STRANGER = f"a pod labelled {OUTSIDE_LABEL} in the namespace {OUTSIDE_NAMESPACE}"
 CONTROL = "127.0.0.1:8079"
+RATE_LIMIT_STORE = "valkey.envoy-gateway-system.svc.cluster.local:6379"
 REACH = r'''
 if command -v nc >/dev/null 2>&1; then tool=nc
 elif command -v bash >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then tool=bash
@@ -146,6 +147,7 @@ def main():
         for port, target in spec["ports"].items():
             if isinstance(port, int):
                 targets[f"{service}.{namespace}.svc.cluster.local:{port}"] = (service, target)
+    targets[RATE_LIMIT_STORE] = ("valkey", "valkey")
 
     outside = outside_callers(manifests)
     kubectl(context, "apply", "--filename", "-", stdin=json.dumps({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": OUTSIDE_NAMESPACE}}))
