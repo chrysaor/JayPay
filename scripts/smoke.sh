@@ -632,6 +632,11 @@ create_staff() {
   created_staff=$id
 }
 
+log "the running realms hold the settings of their realm files and no placeholder"
+keycloak_admin_sign_in
+python3 "$root/scripts/realm_check.py" "$keycloak" "$work/keycloak-admin" "$root/infra/docker/keycloak/import" >"$work/realm-check" 2>&1 ||
+  fail "the running realms differ from infra/docker/keycloak/import: $(tr '\n' ' ' <"$work/realm-check")"
+
 log "the customer site forwards only the requests its screens make"
 for refused in \
   "POST $web/api/payment/payment/finish-settlement" \
