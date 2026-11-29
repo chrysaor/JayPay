@@ -46,9 +46,24 @@ export function Members() {
           Search
         </button>
       </form>
+      {members.isPending ? <p className="muted">Loading...</p> : null}
       <ErrorNotice error={members.error} />
-      {members.data?.members.length === 0 ? (
+      {members.data?.total === 0 ? (
         <p className="empty">{q ? 'No member matches this search.' : 'No member has signed up yet.'}</p>
+      ) : null}
+      {members.data && members.data.total > 0 && members.data.members.length === 0 ? (
+        <p className="empty">
+          There is no page {page}. The list ends at page {pages}.{' '}
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              open(pages)
+            }}
+          >
+            Go to page {pages}
+          </button>
+        </p>
       ) : null}
       {members.data?.members.length ? (
         <>
