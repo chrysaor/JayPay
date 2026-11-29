@@ -38,7 +38,7 @@ One gateway and one sign-in. Envoy Gateway on the Kubernetes Gateway API stands 
 
 - [0040](decisions/0040-gateway-api-with-envoy-gateway.md) The gateway is the Kubernetes Gateway API with Envoy Gateway
 - [0041](decisions/0041-schema-changes-only-go-forward.md) A schema change only goes forward, and the previous release runs on the new schema
-- [0042](decisions/0042-rate-limits-of-the-customer-api.md) The customer API is limited to 300 requests a minute per address, and sign-in to 30
+- [0042](decisions/0042-rate-limits-of-the-customer-api.md) The customer API is limited to 300 requests a minute per address, and the sign-up to 30
 - [0043](decisions/0043-seed-data-in-plain-files-with-generated-credentials.md) Seed data is kept in plain files, and the credentials of its accounts are generated at install
 - [0044](decisions/0044-customers-sign-in-through-keycloak.md) Customers sign in through Keycloak, and the gateway names the member of a request
 - [0045](decisions/0045-customer-requests-marked-by-the-gateway.md) The gateway marks every request of the customer site, and a service refuses a marked request without a member
