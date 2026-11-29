@@ -90,6 +90,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0054](0054-payables-of-earlier-payments-opened-at-their-payout.md) | The payables of a payment from before the ledger are opened from the bank with its payout | 0.8.0 (unreleased) | accepted | [#314](https://github.com/chrysaor/JayPay/issues/314) |
 | [0055](0055-settlement-in-payment-service.md) | payment-service settles the paid payments and keeps one payout row for each transfer, with the payments it covers | 0.8.0 (unreleased) | accepted | [#163](https://github.com/chrysaor/JayPay/issues/163) |
 | [0056](0056-payout-stop-on-an-unreconciled-ledger.md) | Settlement pays nothing out while the ledger does not reconcile, until an admin lifts the stop | 0.8.0 (unreleased) | accepted | [#309](https://github.com/chrysaor/JayPay/issues/309) |
+| [0057](0057-ledger-clearing-accounts.md) | The ledger keeps money the bank has not confirmed in two clearing accounts | 0.8.0 (unreleased) | accepted | [#310](https://github.com/chrysaor/JayPay/issues/310) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 

@@ -127,6 +127,7 @@ class SettlementServiceTest {
                 new Transfer(SECOND_MERCHANT_ACCOUNT, 4825),
                 new Transfer(FIRST_MERCHANT_ACCOUNT, 194));
         assertThat(ledger.recorded).containsExactly(1L, 2L, 3L);
+        assertThat(ledger.confirmed).containsExactly(1L, 2L, 3L);
         assertThat(payments.settled).containsExactly(1L, 2L, 3L);
     }
 
@@ -181,6 +182,8 @@ class SettlementServiceTest {
         settlement.settlePaidPayments();
         assertThat(payments.paid()).extracting(Payment::paymentId).containsExactly(1L);
         assertThat(payments.settled).containsExactly(2L);
+        assertThat(ledger.recorded).containsExactly(1L, 2L);
+        assertThat(ledger.confirmed).containsExactly(2L);
 
         banking.answerAgain();
         settlement.settlePaidPayments();
@@ -188,23 +191,48 @@ class SettlementServiceTest {
         assertThat(banking.transfers).containsExactlyInAnyOrder(new Transfer(FIRST_MERCHANT_ACCOUNT, 9700), new Transfer(SECOND_MERCHANT_ACCOUNT, 4825));
         assertThat(banking.askedIds).containsExactly("settlement-1", "settlement-2", "settlement-1");
         assertThat(payments.settled).containsExactly(2L, 1L);
+        assertThat(ledger.confirmed).containsExactly(2L, 1L);
     }
 
     @Test
-    void aPayoutTheLedgerDidNotRecordStaysPaidAndTheNextRunRecordsItWithoutPayingAgain() {
+    void aPayoutTheLedgerDidNotConfirmStaysPaidAndTheNextRunConfirmsItWithoutPayingAgain() {
         PaidPayments payments = new PaidPayments(paid(1, "11", 9700));
-        ledger.loseTheNextRecord();
+        ledger.loseTheNextConfirmation();
         SettlementService settlement = settlement(payments);
 
         settlement.settlePaidPayments();
         assertThat(payments.paid()).extracting(Payment::paymentId).containsExactly(1L);
+        assertThat(ledger.confirmed).isEmpty();
 
         settlement.settlePaidPayments();
 
         assertThat(banking.transfers).containsExactly(new Transfer(FIRST_MERCHANT_ACCOUNT, 9700));
         assertThat(ledger.recorded).containsExactly(1L);
+        assertThat(ledger.confirmed).containsExactly(1L);
         assertThat(payments.settled).containsExactly(1L);
         assertThat(flow.reports).containsExactly("started 1", "paid out 1 PAID", "started 1", "paid out 1 PAID", "settled 1");
+    }
+
+    @Test
+    void aPayoutTheLedgerDidNotRecordIsNotSentAndTheNextRunSendsItOnce() {
+        PaidPayments payments = new PaidPayments(paid(1, "11", 9700));
+        ledger.loseTheNextRecord();
+        SettlementService settlement = settlement(payments);
+
+        try (LogRecorder logs = LogRecorder.of(SettlementService.class)) {
+            settlement.settlePaidPayments();
+
+            assertThat(logs.lines()).containsExactly(
+                    "WARN The ledger did not record the payout of payment 1 as sent, so nothing is sent and the next run asks again");
+        }
+        assertThat(banking.askedIds).isEmpty();
+        assertThat(flow.reports).isEmpty();
+
+        settlement.settlePaidPayments();
+
+        assertThat(banking.transfers).containsExactly(new Transfer(FIRST_MERCHANT_ACCOUNT, 9700));
+        assertThat(ledger.confirmed).containsExactly(1L);
+        assertThat(payments.settled).containsExactly(1L);
     }
 
     @Test
@@ -219,7 +247,8 @@ class SettlementServiceTest {
         assertThat(banking.transfers).containsExactly(new Transfer(SECOND_MERCHANT_ACCOUNT, 4825));
         assertThat(payments.paid()).extracting(Payment::paymentId).containsExactly(1L);
         assertThat(payments.settled).containsExactly(2L);
-        assertThat(ledger.recorded).containsExactly(2L);
+        assertThat(ledger.recorded).containsExactly(1L, 2L);
+        assertThat(ledger.confirmed).containsExactly(2L);
     }
 
     @Test
@@ -260,7 +289,7 @@ class SettlementServiceTest {
     @Test
     void aPayoutThatLandedIsNotSentToTheAccountTheMerchantRegistersNext() {
         PaidPayments payments = new PaidPayments(paid(1, "11", 9700));
-        ledger.loseTheNextRecord();
+        ledger.loseTheNextConfirmation();
         SettlementService settlement = settlement(payments);
 
         settlement.settlePaidPayments();
@@ -545,8 +574,10 @@ class SettlementServiceTest {
 
     private static final class Ledger implements MoneyPort {
         private final Set<Long> recorded = new LinkedHashSet<>();
+        private final Set<Long> confirmed = new LinkedHashSet<>();
         private Optional<Reconciliation> reconciliation = BALANCED;
         private boolean loseTheNextRecord;
+        private boolean loseTheNextConfirmation;
         private int reads;
 
         @Override
@@ -557,6 +588,10 @@ class SettlementServiceTest {
 
         void loseTheNextRecord() {
             loseTheNextRecord = true;
+        }
+
+        void loseTheNextConfirmation() {
+            loseTheNextConfirmation = true;
         }
 
         @Override
@@ -571,6 +606,16 @@ class SettlementServiceTest {
                 return false;
             }
             recorded.add(payment.paymentId());
+            return true;
+        }
+
+        @Override
+        public boolean confirmPayout(Payment payment) {
+            if (loseTheNextConfirmation || !recorded.contains(payment.paymentId())) {
+                loseTheNextConfirmation = false;
+                return false;
+            }
+            confirmed.add(payment.paymentId());
             return true;
         }
     }

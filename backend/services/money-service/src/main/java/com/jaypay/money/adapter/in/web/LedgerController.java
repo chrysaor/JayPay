@@ -25,11 +25,29 @@ public class LedgerController {
         return new PayoutDetail(command.paymentId(), command.merchantId(), command.amount().value());
     }
 
+    @PostMapping(path = "/ledger/payouts/confirm")
+    PayoutConfirmation confirmPayout(@RequestBody PayoutConfirmation request) {
+        ledgerUseCase.confirmPayout(MoneyChangingCommands.paymentId(request.paymentId()));
+        return request;
+    }
+
+    @PostMapping(path = "/ledger/transfers/confirm")
+    TransferConfirmation confirmTransfer(@RequestBody TransferConfirmation request) {
+        ledgerUseCase.confirmTransfer(MoneyChangingCommands.requestId(request.requestId()));
+        return request;
+    }
+
     @GetMapping(path = "/ledger/reconciliation")
     LedgerReconciliation reconcile() {
         return ledgerUseCase.reconcile();
     }
 
     record PayoutDetail(String paymentId, String merchantId, long amount) {
+    }
+
+    record PayoutConfirmation(String paymentId) {
+    }
+
+    record TransferConfirmation(String requestId) {
     }
 }

@@ -127,7 +127,8 @@ public class RemittanceService implements RequestRemittanceUseCase, FindRemittan
 
     private Optional<Remittance> debit(Remittance remittance) {
         NewRemittance request = remittance.request();
-        return switch (walletPort.decrease(remittance.debitRequestId(), request.fromMembershipId(), request.amount())) {
+        boolean toBankAccount = request.receiver() instanceof Receiver.BankAccount;
+        return switch (walletPort.decrease(remittance.debitRequestId(), request.fromMembershipId(), request.amount(), toBankAccount)) {
             case SUCCEEDED -> move(remittance, RemittanceStatus.DEBITED);
             case FAILED -> move(remittance, RemittanceStatus.FAILED);
             case UNCONFIRMED -> Optional.empty();
@@ -152,7 +153,7 @@ public class RemittanceService implements RequestRemittanceUseCase, FindRemittan
     private Optional<Remittance> transfer(Remittance remittance) {
         Receiver.BankAccount account = (Receiver.BankAccount) remittance.request().receiver();
         return switch (bankingPort.transfer(remittance.transferRequestId(), account, remittance.request().amount())) {
-            case SUCCEEDED -> move(remittance, RemittanceStatus.COMPLETED);
+            case SUCCEEDED -> walletPort.confirmTransfer(remittance.debitRequestId()) ? move(remittance, RemittanceStatus.COMPLETED) : Optional.empty();
             case FAILED -> move(remittance, RemittanceStatus.REFUNDING);
             case UNCONFIRMED -> Optional.empty();
         };

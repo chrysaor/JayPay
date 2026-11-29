@@ -6,6 +6,7 @@ import com.jaypay.money.domain.LedgerAccount;
 import com.jaypay.money.domain.LedgerEntry;
 import com.jaypay.money.domain.LedgerLine;
 import com.jaypay.money.domain.LedgerReconciliation;
+import com.jaypay.money.domain.LedgerReconciliation.OpenItems;
 import com.jaypay.money.domain.LedgerReconciliation.WalletMismatch;
 import lombok.RequiredArgsConstructor;
 
@@ -45,8 +46,12 @@ public class LedgerPersistenceAdapter implements LedgerPort {
         for (Object[] row : ledgerRepository.debitsByAccountType()) {
             debits.put(LedgerAccount.Type.valueOf((String) row[0]), ((Number) row[1]).longValue());
         }
+        Map<LedgerAccount.Type, OpenItems> openItems = new EnumMap<>(LedgerAccount.Type.class);
+        for (Object[] row : ledgerRepository.openClearingItemsByAccountType()) {
+            openItems.put(LedgerAccount.Type.valueOf((String) row[0]), new OpenItems(((Number) row[1]).longValue(), ((Number) row[2]).longValue()));
+        }
         List<Object[]> mismatches = ledgerRepository.mismatchedWallets(mismatchesShown);
-        return LedgerReconciliation.of(debits, ledgerRepository.walletBalances(), ledgerRepository.unbalancedEntries(),
+        return LedgerReconciliation.of(debits, openItems, ledgerRepository.walletBalances(), ledgerRepository.unbalancedEntries(),
                 mismatches.isEmpty() ? 0 : ((Number) mismatches.getFirst()[3]).longValue(),
                 mismatches.stream()
                         .map(row -> new WalletMismatch((String) row[0], ((Number) row[1]).longValue(), ((Number) row[2]).longValue()))

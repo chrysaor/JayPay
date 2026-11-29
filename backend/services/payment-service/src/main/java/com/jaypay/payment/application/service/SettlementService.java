@@ -81,6 +81,11 @@ public class SettlementService implements SettlementUseCase, FinishSettlementUse
     }
 
     private void settle(Payment payment, BankAccount account) {
+        if (!moneyPort.recordPayout(payment)) {
+            log.warn("The ledger did not record the payout of payment {} as sent, so nothing is sent and the next run asks again",
+                    payment.paymentId());
+            return;
+        }
         settlementFlowPort.started(payment);
         PayoutAttempt attempt = payoutAttemptPort.current(payment, account);
         PayoutStatus payout = pay(attempt, payment);
@@ -91,7 +96,7 @@ public class SettlementService implements SettlementUseCase, FinishSettlementUse
         settlementFlowPort.paidOut(payment, payout);
         switch (payout) {
             case PAID -> {
-                if (moneyPort.recordPayout(payment) && paymentPort.settle(payment.paymentId())) {
+                if (moneyPort.confirmPayout(payment) && paymentPort.settle(payment.paymentId())) {
                     settlementFlowPort.settled(payment);
                 }
             }
@@ -118,7 +123,7 @@ public class SettlementService implements SettlementUseCase, FinishSettlementUse
     @Override
     public SettlementOutcome finishSettlement(long paymentId) {
         Payment paid = paymentPort.find(paymentId).orElseThrow(() -> new PaymentRejectedException(Reason.PAYMENT_NOT_FOUND));
-        if (paid.paymentStatus() == PaymentStatus.PAID && !moneyPort.recordPayout(paid)) {
+        if (paid.paymentStatus() == PaymentStatus.PAID && !(moneyPort.recordPayout(paid) && moneyPort.confirmPayout(paid))) {
             throw new PaymentRejectedException(Reason.PAYOUT_NOT_RECORDED);
         }
         boolean settledNow = paymentPort.settle(paymentId);

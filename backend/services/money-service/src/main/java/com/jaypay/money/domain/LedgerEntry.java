@@ -3,6 +3,7 @@ package com.jaypay.money.domain;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 public record LedgerEntry(String key, List<LedgerLine> lines) {
 
@@ -17,8 +18,18 @@ public record LedgerEntry(String key, List<LedgerLine> lines) {
         return of(requestId.value(), debit(LedgerAccount.BANK, amount.value()), credit(LedgerAccount.wallet(membershipId), amount.value()));
     }
 
+    public static LedgerEntry directTopUp(RequestId requestId, String membershipId, MoneyAmount amount) {
+        return of(requestId.value(), debit(LedgerAccount.directTopUpClearing(requestId.value()), amount.value()),
+                credit(LedgerAccount.wallet(membershipId), amount.value()));
+    }
+
     public static LedgerEntry walletToBank(RequestId requestId, String membershipId, MoneyAmount amount) {
         return of(requestId.value(), debit(LedgerAccount.wallet(membershipId), amount.value()), credit(LedgerAccount.BANK, amount.value()));
+    }
+
+    public static LedgerEntry walletToBankTransfer(RequestId requestId, String membershipId, MoneyAmount amount) {
+        return of(requestId.value(), debit(LedgerAccount.wallet(membershipId), amount.value()),
+                credit(LedgerAccount.bankTransferClearing(requestId.value()), amount.value()));
     }
 
     public static LedgerEntry payment(RequestId requestId, String payerId, MoneyAmount price, Payee payee) {
@@ -32,7 +43,12 @@ public record LedgerEntry(String key, List<LedgerLine> lines) {
     }
 
     public static LedgerEntry payout(String paymentId, String merchantId, MoneyAmount amount) {
-        return of("payout:" + paymentId, debit(LedgerAccount.merchantPayables(merchantId), amount.value()), credit(LedgerAccount.BANK, amount.value()));
+        String key = payoutKey(paymentId);
+        return of(key, debit(LedgerAccount.merchantPayables(merchantId), amount.value()), credit(LedgerAccount.bankTransferClearing(key), amount.value()));
+    }
+
+    public static String payoutKey(String paymentId) {
+        return "payout:" + paymentId;
     }
 
     public static LedgerEntry payablesOpening(String paymentId, String merchantId, MoneyAmount amount) {
@@ -41,6 +57,16 @@ public record LedgerEntry(String key, List<LedgerLine> lines) {
 
     public boolean credits(LedgerAccount account) {
         return lines.stream().anyMatch(line -> line.account().equals(account) && line.amount() < 0);
+    }
+
+    public boolean creditsTheBank(MoneyAmount amount) {
+        return lines.contains(new LedgerLine(LedgerAccount.BANK, Math.negateExact(amount.value())));
+    }
+
+    public Optional<LedgerEntry> confirmedByTheBank() {
+        LedgerAccount item = LedgerAccount.bankTransferClearing(key);
+        long sent = -lines.stream().filter(line -> line.account().equals(item)).mapToLong(LedgerLine::amount).sum();
+        return sent > 0 ? Optional.of(of("confirmed:" + key, debit(item, sent), credit(LedgerAccount.BANK, sent))) : Optional.empty();
     }
 
     public LedgerEntry reversedAs(RequestId requestId) {

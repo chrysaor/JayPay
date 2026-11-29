@@ -69,6 +69,24 @@ public class MoneyServiceAdapter implements MoneyPort {
     }
 
     @Override
+    public boolean confirmPayout(Payment payment) {
+        String paymentId = String.valueOf(payment.paymentId());
+        try {
+            PayoutConfirmation confirmed = commonHttpClient.post(
+                    String.join("/", moneyServiceUrl, "ledger", "payouts", "confirm"),
+                    new PayoutConfirmation(paymentId),
+                    PayoutConfirmation.class).body();
+            if (confirmed != null && paymentId.equals(confirmed.paymentId())) {
+                return true;
+            }
+            log.warn("money-service did not confirm the payout of payment {} in the ledger: {}", paymentId, confirmed);
+        } catch (RuntimeException e) {
+            log.warn("money-service did not answer the confirmation of the payout of payment {}", paymentId, e);
+        }
+        return false;
+    }
+
+    @Override
     public Optional<Reconciliation> reconcile() {
         String url = String.join("/", moneyServiceUrl, "ledger", "reconciliation");
         try {
@@ -95,5 +113,8 @@ public class MoneyServiceAdapter implements MoneyPort {
     }
 
     record PayoutRecord(String paymentId, String debitRequestId, String merchantId, long amount) {
+    }
+
+    record PayoutConfirmation(String paymentId) {
     }
 }

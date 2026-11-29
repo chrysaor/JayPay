@@ -50,12 +50,23 @@ public class ChangeMoneyService implements ChangeMoneyUseCase, CreateMemberMoney
 
     @Override
     public MoneyChangingRequest increaseMoney(ChangeMoneyCommand command) {
-        return change(command, MoneyChangingType.INCREASE, LedgerEntry.bankToWallet(command.requestId(), command.targetMembershipId(), command.amount()));
+        boolean creditOfARemittance = command.requestId().debitOfTheRemittance()
+                .flatMap(debit -> ledgerPort.find(debit.value()))
+                .filter(debit -> debit.creditsTheBank(command.amount()))
+                .isPresent();
+        return change(command, MoneyChangingType.INCREASE, creditOfARemittance
+                ? LedgerEntry.bankToWallet(command.requestId(), command.targetMembershipId(), command.amount())
+                : LedgerEntry.directTopUp(command.requestId(), command.targetMembershipId(), command.amount()));
     }
 
     @Override
     public MoneyChangingRequest decreaseMoney(ChangeMoneyCommand command) {
         return change(command, MoneyChangingType.DECREASE, LedgerEntry.walletToBank(command.requestId(), command.targetMembershipId(), command.amount()));
+    }
+
+    @Override
+    public MoneyChangingRequest transferToBankAccount(ChangeMoneyCommand command) {
+        return change(command, MoneyChangingType.DECREASE, LedgerEntry.walletToBankTransfer(command.requestId(), command.targetMembershipId(), command.amount()));
     }
 
     @Override

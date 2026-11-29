@@ -7,7 +7,7 @@ public record LedgerAccount(Type type, String owner) {
 
     public LedgerAccount {
         if (type == null || owner == null || owner.isBlank() == type.owned) {
-            throw new IllegalArgumentException("A wallet and the payables of a merchant name their member, the bank and the fee revenue name nobody");
+            throw new IllegalArgumentException("A wallet, the payables of a merchant and a clearing item name their owner, the bank and the fee revenue name nobody");
         }
     }
 
@@ -19,11 +19,21 @@ public record LedgerAccount(Type type, String owner) {
         return new LedgerAccount(Type.MERCHANT_PAYABLES, merchantId);
     }
 
+    public static LedgerAccount directTopUpClearing(String entryKey) {
+        return new LedgerAccount(Type.DIRECT_TOP_UP_CLEARING, entryKey);
+    }
+
+    public static LedgerAccount bankTransferClearing(String entryKey) {
+        return new LedgerAccount(Type.BANK_TRANSFER_CLEARING, entryKey);
+    }
+
     public enum Type {
         WALLET(true),
         MERCHANT_PAYABLES(true),
         FEE_REVENUE(false),
-        BANK(false);
+        BANK(false),
+        DIRECT_TOP_UP_CLEARING(true),
+        BANK_TRANSFER_CLEARING(true);
 
         private final boolean owned;
 

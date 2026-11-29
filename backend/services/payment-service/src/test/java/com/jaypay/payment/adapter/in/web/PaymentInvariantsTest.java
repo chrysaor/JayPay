@@ -69,6 +69,8 @@ class PaymentInvariantsTest {
     private static final Map<String, JsonNode> DEBIT_BODIES = new ConcurrentHashMap<>();
     private static final List<JsonNode> PAYOUTS = new CopyOnWriteArrayList<>();
     private static final Set<String> LEDGER_SILENT = ConcurrentHashMap.newKeySet();
+    private static final Set<String> CONFIRMATION_LOST = ConcurrentHashMap.newKeySet();
+    private static final List<String> CONFIRMED_PAYOUTS = new CopyOnWriteArrayList<>();
     private static final HttpServer JAYPAY = startFakeJayPay();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -136,6 +138,23 @@ class PaymentInvariantsTest {
             assertThat(payout.get("debitRequestId").asText()).isEqualTo("payment-" + paymentId + "-decrease");
             assertThat(payout.get("amount").asLong()).isEqualTo(2925);
         });
+        assertThat(CONFIRMED_PAYOUTS).containsOnlyOnce(String.valueOf(paymentId));
+    }
+
+    @Test
+    void aPayoutTheLedgerDidNotConfirmLeavesThePaymentPaidUntilTheSettlementComesAgain() throws Exception {
+        String merchant = corporateMember();
+        long paymentId = pay(UUID.randomUUID().toString(), memberWithBalance(10000), merchant, "3000").get("paymentId").asLong();
+        CONFIRMATION_LOST.add(String.valueOf(paymentId));
+
+        HttpResponse<String> unconfirmed = post("/payment/finish-settlement", "{\"paymentId\":\"" + paymentId + "\"}");
+
+        assertThat(unconfirmed.statusCode()).isEqualTo(503);
+        assertThat(JSON.readTree(unconfirmed.body()).get("error").asText()).isEqualTo("PAYOUT_NOT_RECORDED");
+        assertThat(paidPaymentIds()).contains(paymentId);
+        assertThat(finishSettlement(paymentId).get("alreadySettled").asBoolean()).isFalse();
+        assertThat(paidPaymentIds()).doesNotContain(paymentId);
+        assertThat(CONFIRMED_PAYOUTS).containsOnlyOnce(String.valueOf(paymentId));
     }
 
     @Test
@@ -801,8 +820,23 @@ class PaymentInvariantsTest {
                     respond(exchange, 503, "{}");
                     return;
                 }
-                PAYOUTS.add(payout);
+                if (payoutsOf(payout.get("paymentId").asLong()).isEmpty()) {
+                    PAYOUTS.add(payout);
+                }
                 respond(exchange, 200, JSON.writeValueAsString(payout));
+            });
+            server.createContext("/ledger/payouts/confirm", exchange -> {
+                String paymentId = JSON.readTree(exchange.getRequestBody().readAllBytes()).get("paymentId").asText();
+                if (CONFIRMATION_LOST.remove(paymentId) || payoutsOf(Long.parseLong(paymentId)).isEmpty()) {
+                    respond(exchange, 503, "{}");
+                    return;
+                }
+                synchronized (CONFIRMED_PAYOUTS) {
+                    if (!CONFIRMED_PAYOUTS.contains(paymentId)) {
+                        CONFIRMED_PAYOUTS.add(paymentId);
+                    }
+                }
+                respond(exchange, 200, "{\"paymentId\":\"" + paymentId + "\"}");
             });
             server.start();
             return server;
