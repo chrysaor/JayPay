@@ -89,6 +89,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0053](0053-rate-limit-fails-open-in-sight.md) | The rate limit lets a request through when its service fails, and Prometheus raises an alert when it does | 0.8.0 (unreleased) | accepted | [#290](https://github.com/chrysaor/JayPay/issues/290), [retrospective](../retrospectives/2026-11-29-smoke-failed-on-one-uncounted-sign-up.md) |
 | [0054](0054-payables-of-earlier-payments-opened-at-their-payout.md) | The payables of a payment from before the ledger are opened from the bank with its payout | 0.8.0 (unreleased) | accepted | [#314](https://github.com/chrysaor/JayPay/issues/314) |
 | [0055](0055-settlement-in-payment-service.md) | payment-service settles the paid payments and keeps one payout row for each transfer, with the payments it covers | 0.8.0 (unreleased) | accepted | [#163](https://github.com/chrysaor/JayPay/issues/163) |
+| [0056](0056-payout-stop-on-an-unreconciled-ledger.md) | Settlement pays nothing out while the ledger does not reconcile, until an admin lifts the stop | 0.8.0 (unreleased) | accepted | [#309](https://github.com/chrysaor/JayPay/issues/309) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 

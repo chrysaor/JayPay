@@ -6,14 +6,23 @@ import com.jaypay.common.kafka.KafkaTestBroker;
 import com.jaypay.payment.application.port.in.SettlementUseCase;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -29,10 +38,20 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
+import static com.jaypay.payment.domain.Reconciliation.UNREAD;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 class SettlementTest {
 
@@ -49,6 +68,10 @@ class SettlementTest {
     private static final List<String> SENT_TO_THE_BANK = new CopyOnWriteArrayList<>();
     private static final Set<String> LEDGER_LOSES_THE_NEXT = ConcurrentHashMap.newKeySet();
     private static final List<String> RECORDED_IN_THE_LEDGER = new CopyOnWriteArrayList<>();
+    private static final String BALANCED_LEDGER = ledgerOff("\"difference\":0", "\"unbalancedEntries\":0", "\"mismatchedWalletCount\":0");
+    private static final LedgerAnswer BALANCED = new LedgerAnswer(200, BALANCED_LEDGER, 0);
+    private static final AtomicReference<LedgerAnswer> RECONCILIATION = new AtomicReference<>(BALANCED);
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(2);
     private static final HttpServer JAYPAY = startFakeJayPay();
 
     @Autowired
@@ -57,17 +80,155 @@ class SettlementTest {
     @Autowired
     private JdbcTemplate database;
 
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
+
     @DynamicPropertySource
     static void otherServices(DynamicPropertyRegistry registry) {
         String url = "http://127.0.0.1:" + JAYPAY.getAddress().getPort();
         registry.add("service.banking.url", () -> url);
         registry.add("service.money.url", () -> url);
+        registry.add("jaypay.http.request-timeout", REQUEST_TIMEOUT::toString);
         registry.add("spring.kafka.bootstrap-servers", KafkaTestBroker::bootstrapServers);
     }
 
     @AfterAll
     static void stopFakeJayPay() {
         JAYPAY.stop(0);
+    }
+
+    @AfterEach
+    void reconcileAndLiftTheStop() {
+        RECONCILIATION.set(BALANCED);
+        database.update("UPDATE payout_stop SET lifted_by = 'SettlementTest', lift_reason = 'the test ended', lifted_at = now() WHERE lifted_at IS NULL");
+    }
+
+    static Stream<Arguments> answersThatStopThePayouts() {
+        return Stream.of(
+                arguments(new LedgerAnswer(200, ledgerOff("\"difference\":-1", "\"unbalancedEntries\":0", "\"mismatchedWalletCount\":0"), 0),
+                        "the ledger does not reconcile: difference -1, unbalancedEntries 0, mismatchedWalletCount 0"),
+                arguments(new LedgerAnswer(200, ledgerOff("\"difference\":0", "\"unbalancedEntries\":2", "\"mismatchedWalletCount\":0"), 0),
+                        "the ledger does not reconcile: difference 0, unbalancedEntries 2, mismatchedWalletCount 0"),
+                arguments(new LedgerAnswer(200, ledgerOff("\"difference\":0", "\"unbalancedEntries\":0", "\"mismatchedWalletCount\":1"), 0),
+                        "the ledger does not reconcile: difference 0, unbalancedEntries 0, mismatchedWalletCount 1"),
+                arguments(new LedgerAnswer(500, "{\"status\":500}", 0), UNREAD),
+                arguments(new LedgerAnswer(200, "", 0), UNREAD),
+                arguments(new LedgerAnswer(200, "{}", 0), UNREAD),
+                arguments(new LedgerAnswer(200, ledgerOff("\"difference\":null", "\"unbalancedEntries\":0", "\"mismatchedWalletCount\":0"), 0), UNREAD),
+                arguments(new LedgerAnswer(200, "not json", 0), UNREAD),
+                arguments(new LedgerAnswer(200, BALANCED_LEDGER, REQUEST_TIMEOUT.toMillis() + 1000), UNREAD));
+    }
+
+    @ParameterizedTest
+    @MethodSource("answersThatStopThePayouts")
+    void aRunWhoseReconciliationIsOffOrUnreadSendsNoPayoutAndStops(LedgerAnswer answer, String reason) throws Exception {
+        String merchant = merchant();
+        long payment = paid(merchant, 9700);
+        RECONCILIATION.set(answer);
+
+        settlement.settlePaidPayments();
+
+        assertThat(sentFor(merchant)).isEmpty();
+        assertThat(payoutsOf(payment)).isEmpty();
+        assertThat(statusOf(payment)).containsOnly("PAID");
+        mockMvc.perform(get("/settlement/payout-stop"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stopped").value(true))
+                .andExpect(jsonPath("$.reason").value(reason))
+                .andExpect(jsonPath("$.stoppedAt").isNotEmpty())
+                .andExpect(jsonPath("$.liftedBy").value(nullValue()));
+    }
+
+    @Test
+    void concurrentRunsOnALedgerThatIsOffKeepOneStop() throws Exception {
+        String merchant = merchant();
+        paid(merchant, 9700);
+        RECONCILIATION.set(new LedgerAnswer(200, ledgerOff("\"difference\":0", "\"unbalancedEntries\":0", "\"mismatchedWalletCount\":1"), 0));
+
+        runConcurrently();
+        settlement.settlePaidPayments();
+
+        assertThat(sentFor(merchant)).isEmpty();
+        assertThat(database.queryForObject("SELECT count(*) FROM payout_stop WHERE lifted_at IS NULL", Integer.class)).isOne();
+    }
+
+    @Test
+    void aStopHoldsThePayoutsAfterTheLedgerReconcilesUntilAnAdminLiftsItWithAReasonAndTheLiftIsKept() throws Exception {
+        String merchant = merchant();
+        long payment = paid(merchant, 9700);
+        assertThat(payoutsStopped()).isZero();
+        RECONCILIATION.set(new LedgerAnswer(200, ledgerOff("\"difference\":0", "\"unbalancedEntries\":0", "\"mismatchedWalletCount\":1"), 0));
+        settlement.settlePaidPayments();
+        RECONCILIATION.set(BALANCED);
+
+        settlement.settlePaidPayments();
+
+        assertThat(sentFor(merchant)).isEmpty();
+        assertThat(payoutsStopped()).isOne();
+
+        mockMvc.perform(lift("ops-admin", "{\"reason\":\" \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("LIFT_REASON_REQUIRED"));
+        mockMvc.perform(lift("ops-admin", "{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("LIFT_REASON_REQUIRED"));
+        mockMvc.perform(lift("ops-admin", "{\"reason\":\"" + "x".repeat(1001) + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("LIFT_REASON_REQUIRED"));
+        mockMvc.perform(post("/settlement/payout-stop/lift").contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"wallet corrected\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("STAFF_NOT_NAMED"));
+        settlement.settlePaidPayments();
+        assertThat(sentFor(merchant)).isEmpty();
+        assertThat(payoutsStopped()).isOne();
+
+        mockMvc.perform(lift("ops-admin", "{\"reason\":\"wallet 7 was corrected to the ledger\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stopped").value(false))
+                .andExpect(jsonPath("$.reason").value("the ledger does not reconcile: difference 0, unbalancedEntries 0, mismatchedWalletCount 1"))
+                .andExpect(jsonPath("$.liftedBy").value("ops-admin"))
+                .andExpect(jsonPath("$.liftReason").value("wallet 7 was corrected to the ledger"))
+                .andExpect(jsonPath("$.liftedAt").isNotEmpty());
+        assertThat(payoutsStopped()).isZero();
+        settlement.settlePaidPayments();
+
+        assertThat(statusOf(payment)).containsOnly("SETTLED");
+        assertThat(sentFor(merchant)).containsExactly(account(merchant) + ":9700 SUCCEEDED");
+        mockMvc.perform(lift("ops-admin", "{\"reason\":\"again\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("PAYOUTS_NOT_STOPPED"));
+
+        long next = paid(merchant, 1200);
+        RECONCILIATION.set(new LedgerAnswer(500, "{}", 0));
+        settlement.settlePaidPayments();
+
+        assertThat(statusOf(next)).containsOnly("PAID");
+        assertThat(sentFor(merchant)).containsExactly(account(merchant) + ":9700 SUCCEEDED");
+        assertThat(database.queryForList("SELECT lifted_by, lift_reason FROM payout_stop WHERE lift_reason = 'wallet 7 was corrected to the ledger'"))
+                .containsExactly(Map.of("lifted_by", "ops-admin", "lift_reason", "wallet 7 was corrected to the ledger"));
+        mockMvc.perform(get("/settlement/payout-stop"))
+                .andExpect(jsonPath("$.stopped").value(true))
+                .andExpect(jsonPath("$.reason").value(UNREAD))
+                .andExpect(jsonPath("$.liftedBy").value(nullValue()));
+    }
+
+    private MockHttpServletRequestBuilder lift(String staff, String body) {
+        return post("/settlement/payout-stop/lift").header("X-JayPay-Staff", staff).contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    private double payoutsStopped() {
+        return meterRegistry.get("jaypay.settlement.payouts.stopped").gauge().value();
+    }
+
+    private static String ledgerOff(String... fields) {
+        return "{\"bank\":1000,\"wallets\":700,\"merchantPayables\":200,\"feeRevenue\":100,\"walletBalances\":700," + String.join(",", fields)
+                + ",\"mismatchedWallets\":[]}";
+    }
+
+    private record LedgerAnswer(int status, String body, long delayMillis) {
     }
 
     @Test
@@ -304,6 +465,15 @@ class SettlementTest {
                         + ACCOUNTS.getOrDefault(member, "100-" + member) + "\",\"linkedStatusIsValid\":true}");
             });
             server.createContext("/banking/firmbanking/request", SettlementTest::firmBanking);
+            server.createContext("/ledger/reconciliation", exchange -> {
+                LedgerAnswer answer = RECONCILIATION.get();
+                try {
+                    Thread.sleep(answer.delayMillis());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                respond(exchange, answer.status(), answer.body());
+            });
             server.createContext("/ledger/payouts", exchange -> {
                 JsonNode payout = JSON.readTree(exchange.getRequestBody().readAllBytes());
                 String paymentId = payout.get("paymentId").asText();

@@ -111,6 +111,8 @@
         "issuer",
         "jwksUri",
         "audience",
+        "nameClaim",
+        "nameHeader",
         "roles"
       ],
       "properties": {
@@ -125,6 +127,14 @@
         "audience": {
           "type": "string",
           "minLength": 1
+        },
+        "nameClaim": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nameHeader": {
+          "type": "string",
+          "pattern": "^X-[A-Za-z0-9-]+$"
         },
         "roles": {
           "type": "object",

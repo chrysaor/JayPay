@@ -2,12 +2,14 @@ package com.jaypay.payment.application.service;
 
 import com.jaypay.common.UseCase;
 import com.jaypay.payment.application.port.in.FinishSettlementUseCase;
+import com.jaypay.payment.application.port.in.PayoutStopUseCase;
 import com.jaypay.payment.application.port.in.SettlementOutcome;
 import com.jaypay.payment.application.port.in.SettlementUseCase;
 import com.jaypay.payment.application.port.out.BankingPort;
 import com.jaypay.payment.application.port.out.MoneyPort;
 import com.jaypay.payment.application.port.out.PaymentPort;
 import com.jaypay.payment.application.port.out.PayoutAttemptPort;
+import com.jaypay.payment.application.port.out.PayoutStopPort;
 import com.jaypay.payment.application.port.out.SettlementFlowPort;
 import com.jaypay.payment.domain.BankAccount;
 import com.jaypay.payment.domain.Payment;
@@ -16,6 +18,8 @@ import com.jaypay.payment.domain.PaymentRejectedException.Reason;
 import com.jaypay.payment.domain.PaymentStatus;
 import com.jaypay.payment.domain.PayoutAttempt;
 import com.jaypay.payment.domain.PayoutStatus;
+import com.jaypay.payment.domain.PayoutStop;
+import com.jaypay.payment.domain.Reconciliation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -27,18 +31,45 @@ import java.util.Optional;
 @UseCase
 @RequiredArgsConstructor
 @Slf4j
-public class SettlementService implements SettlementUseCase, FinishSettlementUseCase {
+public class SettlementService implements SettlementUseCase, FinishSettlementUseCase, PayoutStopUseCase {
 
     private final PaymentPort paymentPort;
     private final MoneyPort moneyPort;
     private final BankingPort bankingPort;
     private final PayoutAttemptPort payoutAttemptPort;
     private final SettlementFlowPort settlementFlowPort;
+    private final PayoutStopPort payoutStopPort;
+
+    @Override
+    public Optional<PayoutStop> latestPayoutStop() {
+        return payoutStopPort.latest();
+    }
+
+    @Override
+    public PayoutStop liftPayoutStop(String liftedBy, String reason) {
+        PayoutStop lifted = payoutStopPort.lift(liftedBy, reason).orElseThrow(() -> new PaymentRejectedException(Reason.PAYOUTS_NOT_STOPPED));
+        log.info("{} lifted the payout stop of {}, so the next settlement run pays out", liftedBy, lifted.stoppedAt());
+        return lifted;
+    }
 
     @Override
     public void settlePaidPayments() {
+        if (payoutStopPort.latest().filter(PayoutStop::active).isPresent()) {
+            return;
+        }
+        List<Payment> payable = paymentPort.findPayable();
+        if (payable.isEmpty()) {
+            return;
+        }
+        Optional<Reconciliation> reconciliation = moneyPort.reconcile();
+        if (reconciliation.filter(Reconciliation::balanced).isEmpty()) {
+            String reason = reconciliation.map(Reconciliation::problem).orElse(Reconciliation.UNREAD);
+            log.error("Settlement pays nothing out until an admin lifts the payout stop, because {}", reason);
+            payoutStopPort.stop(reason);
+            return;
+        }
         Map<String, Optional<BankAccount>> accounts = new HashMap<>();
-        for (Payment payment : paymentPort.findPayable()) {
+        for (Payment payment : payable) {
             Optional<BankAccount> account = accounts.computeIfAbsent(payment.franchiseId(), bankingPort::getRegisteredBankAccount);
             if (account.isEmpty()) {
                 log.error("Merchant {} has no bank account, so payment {} stays paid", payment.franchiseId(), payment.paymentId());

@@ -1,11 +1,15 @@
 package com.jaypay.payment.adapter.out.service;
 
 import com.jaypay.common.CommonHttpClient;
+import com.jaypay.common.HttpReply;
 import com.jaypay.payment.application.port.out.MoneyPort;
 import com.jaypay.payment.domain.Payment;
+import com.jaypay.payment.domain.Reconciliation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+
+import java.util.Optional;
 
 @Component
 @Slf4j
@@ -62,6 +66,26 @@ public class MoneyServiceAdapter implements MoneyPort {
             log.warn("money-service did not answer the payout of payment {}", paymentId, e);
         }
         return false;
+    }
+
+    @Override
+    public Optional<Reconciliation> reconcile() {
+        String url = String.join("/", moneyServiceUrl, "ledger", "reconciliation");
+        try {
+            HttpReply<LedgerReconciliation> reply = commonHttpClient.get(url, LedgerReconciliation.class);
+            LedgerReconciliation read = reply.body();
+            if (reply.isSuccessful() && read != null && read.difference() != null && read.unbalancedEntries() != null
+                    && read.mismatchedWalletCount() != null) {
+                return Optional.of(new Reconciliation(read.difference(), read.unbalancedEntries(), read.mismatchedWalletCount()));
+            }
+            log.warn("money-service did not answer the reconciliation of the ledger at {}: status {}", url, reply.status());
+        } catch (RuntimeException e) {
+            log.warn("money-service did not answer the reconciliation of the ledger at {}", url, e);
+        }
+        return Optional.empty();
+    }
+
+    record LedgerReconciliation(Long difference, Long unbalancedEntries, Long mismatchedWalletCount) {
     }
 
     record MoneyChangingRequest(String requestId, String targetMembershipId, long amount, String merchantId, long fee) {

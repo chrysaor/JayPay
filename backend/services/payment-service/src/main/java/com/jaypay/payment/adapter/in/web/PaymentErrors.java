@@ -41,7 +41,14 @@ class PaymentErrors {
                     "The wallet did not confirm the payment. Send the same request again.");
             case PAYOUT_NOT_RECORDED -> error(HttpStatus.SERVICE_UNAVAILABLE, refused,
                     "The ledger did not record the payout, so the payment stays paid. Send the same request again.");
+            case PAYOUTS_NOT_STOPPED -> error(HttpStatus.CONFLICT, refused, "Settlement pays out, so there is no stop to lift.");
         };
+    }
+
+    @ExceptionHandler
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    Error staffNotNamed(StaffNotNamedException notNamed) {
+        return new Error("STAFF_NOT_NAMED", "Lift the stop through the admin console, which names the staff member who lifts it.");
     }
 
     @ExceptionHandler

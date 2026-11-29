@@ -1101,6 +1101,13 @@ assert ledger["wallets"] == ledger["walletBalances"] and ledger["difference"] ==
 assert ledger["unbalancedEntries"] == 0 and ledger["mismatchedWalletCount"] == 0, ledger
 PY
 
+log "settlement pays out because no payout stop is in force, and only an admin may lift one"
+as_staff VIEWER request "the payout stop for a viewer" GET "$admin/api/payment/settlement/payout-stop" "$(hex 16)"
+[ "$(json_field stopped)" = False ] || fail "settlement stopped its payouts on a ledger that reconciles: $(response)"
+as_staff OPERATOR expect "lifting the payout stop as an operator" 403 POST "$admin/api/payment/settlement/payout-stop/lift" "$(hex 16)" '{"reason":"smoke"}'
+as_staff ADMIN expect "lifting the payout stop while none is in force" 409 POST "$admin/api/payment/settlement/payout-stop/lift" "$(hex 16)" '{"reason":"smoke"}'
+[ "$(json_field error)" = PAYOUTS_NOT_STOPPED ] || fail "lifting no payout stop as an admin answered $(response)"
+
 log "signing out ends the Keycloak session and its refresh token"
 call GET "$admin/realms/staff/protocol/openid-connect/logout?client_id=jaypay-admin-console&id_token_hint=$viewer_id_token&post_logout_redirect_uri=$admin%2Fsigned-out" "$(hex 16)"
 [ "$http_status" = 302 ] || fail "sign out returned HTTP $http_status: $(response)"
@@ -1210,9 +1217,10 @@ for write in \
   esac
 done
 
-log "Grafana lists the alert for requests that the gateway lets through uncounted"
+log "Grafana lists the alerts for requests that the gateway lets through uncounted and for stopped payouts"
 request "the alert rules of Prometheus in Grafana" GET "$grafana/api/prometheus/prometheus/api/v1/rules" "$(hex 16)"
 grafana_lists_rule GatewayRateLimitFailedOpen || fail "Grafana does not list the alert GatewayRateLimitFailedOpen of Prometheus: $(response)"
+grafana_lists_rule SettlementPayoutsStopped || fail "Grafana does not list the alert SettlementPayoutsStopped of Prometheus: $(response)"
 
 log "the ClickHouse user behind Grafana reads the telemetry but cannot change it"
 [ "$(as_grafana_reader "SELECT count() > 0 FROM otel_logs")" = 200 ] && [ "$(cat "$work/body")" = 1 ] ||
