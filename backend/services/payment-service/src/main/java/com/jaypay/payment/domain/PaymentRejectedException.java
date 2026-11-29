@@ -21,6 +21,7 @@ public class PaymentRejectedException extends RuntimeException {
         REQUEST_ID_REUSED,
         PAYMENT_NOT_FOUND,
         PAYMENT_NOT_PAID,
-        PAYMENT_NOT_CONFIRMED
+        PAYMENT_NOT_CONFIRMED,
+        PAYOUT_NOT_RECORDED
     }
 }
