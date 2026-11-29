@@ -6,7 +6,7 @@
 
 ## Status
 
-accepted
+superseded by [0048](0048-flyway-changes-the-schema-when-a-service-starts.md) in 0.8.0 (unreleased)
 
 ## Context
 

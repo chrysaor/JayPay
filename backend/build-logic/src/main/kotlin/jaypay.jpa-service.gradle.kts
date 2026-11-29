@@ -5,7 +5,11 @@ plugins {
 val libs = the<VersionCatalogsExtension>().named("libs")
 fun lib(alias: String) = libs.findLibrary(alias).get()
 
-dockerLayer("jpa", implementation = listOf(lib("spring-boot-starter-data-jpa")), runtimeOnly = listOf(lib("postgresql")))
+dockerLayer(
+    "jpa",
+    implementation = listOf(lib("spring-boot-starter-data-jpa"), lib("spring-boot-starter-flyway")),
+    runtimeOnly = listOf(lib("postgresql"), lib("flyway-database-postgresql")),
+)
 
 sourceSets {
     test {

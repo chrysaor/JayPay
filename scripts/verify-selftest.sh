@@ -160,6 +160,47 @@ plant_unreleased_entry "$repo/CHANGELOG.md"
 changelog release "$repo/CHANGELOG.md" 9.0.0 2099-01-01 && in_repo commit --quiet -am "chore: release 9.0.0"
 expect_run "changelog entry of a back-merge" pass "" entry
 
+repo="$work/migrations"
+migrations="$repo/backend/services/planted-service/src/main/resources/db/migration"
+in_migrations() { git -C "$repo" -c user.name=selftest -c user.email=selftest@example.invalid "$@"; }
+check_migrations() { python3 "$root/scripts/check-migrations.py" "$repo"; }
+undo_migrations() { in_migrations checkout --quiet -- . && in_migrations clean --quiet -fd; }
+git init --quiet --initial-branch develop "$repo"
+mkdir -p "$migrations"
+echo 'create table planted (id bigint primary key);' >"$migrations/V1__schema.sql"
+echo 'alter table planted add column name text;' >"$migrations/V3__name.sql"
+in_migrations add . && in_migrations commit --quiet -m "feat: planted migrations"
+expect_run "migrations without a release tag" fail "no release tag" check_migrations
+in_migrations tag v9.0.0
+echo 'alter table planted add column city text;' >"$migrations/V4__city.sql"
+expect_run "migrations with a new one above the released" pass "" check_migrations
+undo_migrations
+echo '-- edited' >>"$migrations/V1__schema.sql"
+expect_run "migrations with a released one changed" fail "V1__schema.sql was released in v9.0.0 and changed" check_migrations
+undo_migrations
+rm "$migrations/V3__name.sql"
+expect_run "migrations with a released one removed" fail "V3__name.sql was released in v9.0.0 and is gone" check_migrations
+undo_migrations
+echo 'alter table planted add column city text;' >"$migrations/V2__city.sql"
+expect_run "migrations with a new one below a released" fail "V2__city.sql is numbered below or at V3" check_migrations
+undo_migrations
+echo 'alter table planted add column city text;' >"$migrations/V3__city.sql"
+expect_run "migrations with a new one at a released number" fail "V3__city.sql is numbered below or at V3" check_migrations
+undo_migrations
+echo 'alter table planted add column city text;' >"$migrations/V4_city.sql"
+expect_run "migrations with a misnamed new one" fail "V4_city.sql is not named" check_migrations
+undo_migrations
+
+dir=$(copy_repo schema)
+banking="$dir/backend/services/banking-service"
+banking_test() { (cd "$dir/backend" && ./gradlew :services:banking-service:test --tests "$1"); }
+account_entity="$banking/src/main/java/com/jaypay/banking/adapter/out/persistence/RegisteredBankAccountJpaEntity.java"
+perl -pi -e 's/^(    private String aggregateIdentifier;)$/$1\n    private String plantedColumn;/' "$account_entity"
+expect_run "an entity field without its migration" fail "missing column \[planted_column\]" banking_test com.jaypay.banking.BankingApplicationTest
+perl -ni -e 'print unless /plantedColumn/' "$account_entity"
+echo 'alter table bank_transfer add column planted_amount bigint not null;' >"$banking/src/main/resources/db/migration/V2__planted_amount.sql"
+expect_run "a migration that fails on the rows of the last release" fail 'column "planted_amount" of relation "bank_transfer" contains null values' banking_test com.jaypay.banking.SchemaUpgradeTest
+
 dir=$(copy_repo env-example)
 echo 'DOCKER_HOST_IP=127.0.0.1' >>"$dir/infra/docker/.env.example"
 expect env fail "$dir" DOCKER_HOST_IP
