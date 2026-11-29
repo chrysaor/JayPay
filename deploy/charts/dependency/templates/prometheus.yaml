@@ -1,5 +1,5 @@
 {{- if eq .Release.Name "prometheus" }}
-{{ include "dependency.files" (dict "root" . "files" (dict "prometheus.yml" "files/prometheus/prometheus.yml")) }}
+{{ include "dependency.files" (dict "root" . "files" (dict "prometheus.yml" "files/prometheus/prometheus.yml" "alerts.yml" "files/prometheus/alerts.yml")) }}
 ---
 {{ include "dependency.service" . }}
     - name: http
@@ -26,6 +26,10 @@
             - name: files
               mountPath: /etc/prometheus/prometheus.yml
               subPath: prometheus.yml
+              readOnly: true
+            - name: files
+              mountPath: /etc/prometheus/alerts.yml
+              subPath: alerts.yml
               readOnly: true
       volumes:
         {{- include "dependency.scratchVolumes" . | nindent 8 }}

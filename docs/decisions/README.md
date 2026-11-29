@@ -86,6 +86,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0050](0050-member-stored-before-its-account.md) | A sign-up stores the member before its account, and an edit changes the account before the member | 0.8.0 (unreleased) | accepted | [#272](https://github.com/chrysaor/JayPay/issues/272), [retrospective](../retrospectives/2026-11-29-sign-up-and-edit-left-account-and-member-apart.md) |
 | [0051](0051-merchant-model-in-payment-service.md) | Option B for the service boundaries, starting with a merchant record in payment-service that holds a fee rate and a status | 0.8.0 (unreleased) | accepted | [#135](https://github.com/chrysaor/JayPay/issues/135), [#161](https://github.com/chrysaor/JayPay/issues/161) |
 | [0052](0052-double-entry-ledger-in-money-service.md) | A double-entry ledger in money-service, written with each wallet change, with the company account as its one bank account | 0.8.0 (unreleased) | accepted | [#162](https://github.com/chrysaor/JayPay/issues/162) |
+| [0053](0053-rate-limit-fails-open-in-sight.md) | The rate limit lets a request through when its service fails, and Prometheus raises an alert when it does | 0.8.0 (unreleased) | accepted | [#290](https://github.com/chrysaor/JayPay/issues/290), [retrospective](../retrospectives/2026-11-29-smoke-failed-on-one-uncounted-sign-up.md) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 
