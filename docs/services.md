@@ -121,13 +121,13 @@ banking-service calls membership-service for the member check before it register
 
 ## money-service
 
-Wallet balances and the two ways to top a wallet up.
+Wallet balances, the two ways to top a wallet up, and the ledger of every change of a balance and every payout.
 
 | | |
 | --- | --- |
 | Host port | `8083` |
 | Memory limit | `512m` |
-| Database | PostgreSQL `money`, tables `wallet` and `wallet_change` |
+| Database | PostgreSQL `money`, tables `wallet`, `wallet_change`, `ledger_entry` and `ledger_line` |
 | Calls | `membership-service`, `banking-service` |
 | Called by | `remittance-service`, `payment-service`, `money-aggregation-service`, `gateway` |
 | Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a saga top-up |
@@ -147,7 +147,7 @@ Every change of a balance takes a JSON body with `requestId`, `targetMembershipI
 - The answer carries `moneyChangingRequestId`, the request id, `moneyChangingType` `1` for an increase or `2` for a decrease, `moneyChangingResultStatus` `1` for success, `2` for failure, `0` while a saga top-up is still running, or `3` for a saga top-up whose rollback banking-service never confirmed, and `amount`.
 
 - `POST /money/increase` checks the member and adds the amount to the balance. A member without a wallet gets one. A member that does not exist or is not valid answers with the status `2`.
-- `POST /money/decrease` checks the member and takes the amount from the balance. A balance lower than the amount answers with the status `2` and stays as it was.
+- `POST /money/decrease` checks the member and takes the amount from the balance. A balance lower than the amount answers with the status `2` and stays as it was. A decrease that also names `merchantId`, a member number, and `fee`, a whole number from 0 to the amount, is a payment to that merchant in the ledger. Another fee answers 400 with `{"error":"INVALID_FEE"}` and writes nothing. payment-service sends both.
 - `POST /money/refund` gives back a decrease that succeeded, whatever the state of the member is now. `refundedRequestId` is the request id of that decrease, and money-service adds its amount to the wallet of its member without asking membership-service, as the increase `1`. A repeated `requestId` answers with the first result. A refund that names no decrease that succeeded, or a decrease that another `requestId` already refunded, answers 409 with `{"error":"NOT_REFUNDABLE"}` and writes nothing. The `wallet_change` row of a refund keeps the refunded id in the unique column `refunded_request_id`, so a decrease is refunded once. A refund that 0.4.0 refused as an increase for a member that was not valid, and stored under the same `requestId`, is applied when it comes back as a refund.
 - When membership-service does not answer, or answers with neither a member nor 404, `POST /money/increase` and `POST /money/decrease` answer 503 with `{"error":"MEMBERSHIP_NOT_CONFIRMED"}` and record nothing under the request id. Sending the same request again checks the member again and applies the change once.
 - `POST /money/increase-eda` records the request as running and sends `RechargingMoneyRequestCreateCommand` with the request id as `rechargingRequestId`, and answers at once with the wallet change. A repeated request id sends nothing and answers with the current status. A member without a registered bank account, which banking-service answers with 404, fails at once with the status `2`. When banking-service does not answer, or answers with neither an account nor 404, the request answers 503 with `{"error":"REGISTERED_ACCOUNT_NOT_CONFIRMED"}`, records nothing under the request id and starts no saga. Sending the same request again looks the account up again and tops up once.
@@ -155,6 +155,20 @@ Every change of a balance takes a JSON body with `requestId`, `targetMembershipI
 - At start and every `money.recharge.sweep.every`, 30 seconds, money-service publishes `RechargeSweptEvent` for each top-up saga that is still running. A saga whose deadline or rollback deadline is due by more than that period runs the deadline itself, so a top-up still settles after every money-service instance restarted. A saga that is not due ignores the event, and the saga event processor handles one event at a time, so instances that sweep at once settle a top-up once.
 - `POST /money/create-member-money` creates a `MemberMoneyAggregate` and a wallet with the balance 0, or links the aggregate to the wallet that a top-up already created. It waits for the command, so a failure answers as an error. A wallet keeps the first aggregate it was linked to. A saga top-up for a member without an aggregate creates one first.
 - `POST /money/member-money` returns the wallets of a list of member ids. money-aggregation-service uses it to read balances.
+
+The ledger is double-entry, with four kinds of account: the wallet of each member, the payables of each merchant, the fee revenue, and the bank, which is the one company account that banking-service owns ([0020](decisions/0020-company-account-owned-by-banking-service.md)). An entry is a row of `ledger_entry` under a unique key and its lines in `ledger_line`, each with an account and an amount that is positive for a debit and negative for a credit. The lines of an entry add up to 0, and an entry is written in the same transaction as the wallet change it records, so the two cannot part. Decision [0052](decisions/0052-double-entry-ledger-in-money-service.md).
+
+| Event | Entry | Key |
+| --- | --- | --- |
+| An increase, a saga top-up the bank confirmed, or the credit of a remittance | debit the bank, credit the wallet | the request id |
+| A decrease without a merchant, such as the debit of a remittance | debit the wallet, credit the bank | the request id |
+| A decrease with `merchantId` and `fee`, the debit of a payment | debit the wallet by the amount, credit the payables of the merchant by the amount less the fee, credit the fee revenue by the fee | the request id |
+| A refund | the lines of the entry of the refunded decrease, reversed, or debit the bank and credit the wallet for a decrease that has no entry | the request id of the refund |
+| A payout that the bank confirmed, sent by payment-service when settlement-service finishes a settlement | debit the payables of the merchant, credit the bank | `payout:<paymentId>` |
+| The migration `V2`, once for each wallet with a balance | debit the bank, credit the wallet by the balance | `opening:<membershipId>` |
+
+- `POST /ledger/payouts` takes `{"paymentId":"<payment number>","merchantId":"<member number>","amount":<payout>}` and records the payout once. The same payment sent again answers the same, and the same payment with another merchant or amount answers 409 with `{"error":"PAYOUT_RECORDED_OTHERWISE"}`. A bad payment id answers 400 `INVALID_PAYMENT_ID`.
+- `GET /ledger/reconciliation` answers `bank`, `wallets`, `merchantPayables` and `feeRevenue`, the balance of each kind of account in its own sign, `walletBalances`, the sum of the `wallet` table, and `difference`, which is `bank - walletBalances - merchantPayables - feeRevenue` and 0 when every wallet change went through the ledger. `unbalancedEntries` counts the entries whose lines do not add up to 0, `mismatchedWalletCount` counts the wallets whose balance differs from their account in the ledger, and `mismatchedWallets` lists the first 50 by member id with `membershipId`, `walletBalance` and `ledgerBalance`. `make smoke` checks that the bank holds the wallets, the payables and the fee revenue, and that no wallet differs.
 - `GET /money/top-ups/{membershipId}` returns the newest 50 top-ups of the member, newest first, each with `requestId`, `amount`, `status` (`PENDING`, `SUCCEEDED`, `FAILED` or `ROLLBACK_UNCONFIRMED`) and `requestedAt`. A top-up is an increase that is no refund and whose request id does not start with `remittance-`, the prefix of the credit of a remittance. It answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site names another member or no member, and a request without the mark of the site passes.
 
 ### Endpoints
@@ -166,6 +180,8 @@ Every change of a balance takes a JSON body with `requestId`, `targetMembershipI
 - `POST /money/create-member-money` creates a wallet.
 - `POST /money/member-money` returns the wallets of the given members.
 - `GET /money/top-ups/{membershipId}` returns the newest top-ups of a member.
+- `POST /ledger/payouts` records a payout in the ledger. Only payment-service calls it.
+- `GET /ledger/reconciliation` compares the accounts of the ledger with the wallets.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
 
@@ -176,6 +192,10 @@ Every change of a balance takes a JSON body with `requestId`, `targetMembershipI
 - Two concurrent first top-ups of a member without an aggregate can each create an aggregate. The wallet keeps one, and the other stays unused.
 - `GET /money/top-ups/{membershipId}` does not tell a direct top-up from a saga top-up, because a `wallet_change` row does not record which one it was. A top-up whose caller chose a request id that starts with `remittance-` is not listed.
 - Wallets from before the `wallet` table stay in the old `member_money` table, which money-service no longer reads.
+- The bank account of the ledger is what the ledger records, not a balance read from the bank. `POST /money/increase` records money coming into the bank that no bank transfer brought. A remittance between two members takes the amount out of the bank account with its debit and brings it back with its credit, so the bank account is low by a remittance that is not finished.
+- The ledger starts at the migration `V2`. The payments, fees and payouts before it are not in the ledger, so a payment taken before it and paid out after it makes the payables of its merchant negative by its payout.
+- A wallet changed by a money-service of 0.7.0 on the new schema, during a rollout or a rollback, has no entry. The reconciliation shows it as a `difference` and a mismatched wallet, and nothing corrects the ledger. A payout settled by a payment-service of 0.7.0 is not in the ledger either, and leaves the payables and the bank too high by the same amount, which the `difference` does not show.
+- `GET /ledger/reconciliation` is not routed through the admin gateway. It answers on the service port.
 
 ## remittance-service
 
@@ -266,7 +286,7 @@ Takes payments from member wallets to merchants and tracks which ones are settle
 | Other stores | none |
 | Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SERVICE_MEMBERSHIP_URL`, `SERVICE_MONEY_URL`, `PAYMENT_FEE_RATE_BASIS_POINTS`, `PAYMENT_AMOUNT_MAX`. The secret is `SPRING_DATASOURCE_PASSWORD`. |
 
-payment-service calls `GET /memberships/{membershipId}` on membership-service to check the paying member and the merchant. It calls `POST /money/decrease` on money-service to take the price from the paying member's wallet.
+payment-service calls `GET /memberships/{membershipId}` on membership-service to check the paying member and the merchant. It calls `POST /money/decrease` on money-service to take the price from the paying member's wallet, naming the merchant and the fee for the ledger, and `POST /ledger/payouts` to record the payout of a payment it settles.
 
 ### What it does
 
@@ -288,7 +308,7 @@ The statuses move only this way: `REQUESTED` to `PAID` or `FAILED`, and `PAID` t
 - `GET /merchants/{merchantId}` returns `merchantId`, `feeRateBasisPoints` and `merchantStatus` of a merchant, or 404 `MERCHANT_NOT_FOUND` when the member has no record yet.
 - `PUT /merchants/{merchantId}` takes `{"feeRateBasisPoints":<0 to 10000>,"merchantStatus":"ACTIVE"|"SUSPENDED"}`, stores both, creating the record when there is none, and answers with the record. Another fee rate answers 400 `INVALID_FEE_RATE`, another status 400 `INVALID_MERCHANT_STATUS`, and a member that is not a corporate member, valid or not, 404 `MERCHANT_NOT_FOUND`. It asks membership-service, and answers 503 `MEMBERSHIP_NOT_CONFIRMED` when that gets no answer. The admin console calls it for an operator or an admin.
 - `GET /payment/history/{membershipId}` returns the newest 50 payments the member made, newest first by the time of the request. It answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site names another member or no member, and a request without the mark of the site passes.
-- `POST /payment/finish-settlement` takes `{"paymentId":"<id>"}` and runs one `UPDATE ... SET payment_status = 'SETTLED' WHERE payment_id = ? AND payment_status = 'PAID'`. The call that changes the row answers `{"paymentId":<id>,"paymentStatus":"SETTLED","alreadySettled":false}`. A payment that is already settled answers the same with `"alreadySettled":true` and changes nothing. A `REQUESTED` or `FAILED` payment answers 409 with `{"error":"PAYMENT_NOT_PAID"}`, and an unknown id answers 404 with `{"error":"PAYMENT_NOT_FOUND"}`. settlement-service calls it after the bank confirmed the payout. The admin console has no button for it, and auth-service refuses it to every staff role.
+- `POST /payment/finish-settlement` takes `{"paymentId":"<id>"}`. For a `PAID` payment it first records the payout with `POST /ledger/payouts` on money-service, with the payment id, the merchant and the `payout`. When money-service does not confirm it, the call answers 503 with `{"error":"PAYOUT_NOT_RECORDED"}` and the payment stays `PAID`, so the next settlement run sends the payout under the same request id, which banking-service answers as a repeat, and records it again, which money-service records once. Then it runs one `UPDATE ... SET payment_status = 'SETTLED' WHERE payment_id = ? AND payment_status = 'PAID'`. The call that changes the row answers `{"paymentId":<id>,"paymentStatus":"SETTLED","alreadySettled":false}`. A payment that is already settled answers the same with `"alreadySettled":true` and changes nothing. A `REQUESTED` or `FAILED` payment answers 409 with `{"error":"PAYMENT_NOT_PAID"}`, and an unknown id answers 404 with `{"error":"PAYMENT_NOT_FOUND"}`. settlement-service calls it after the bank confirmed the payout. The admin console has no button for it, and auth-service refuses it to every staff role.
 
 Every answer with a payment carries `paymentId`, `requestId`, `requestMembershipId`, `franchiseId`, `requestPrice`, `feeRateBasisPoints`, `fee`, `payout`, `paymentStatus` and `approvedAt`, and the history adds `requestedAt`. `make smoke` pays a merchant, repeats the payment, pays above the balance, checks that no staff role may settle a payment by hand, checks that the settlement job settles the payment once the bank holds its payout, and checks that a merchant an operator switched off keeps its paid payment out of the settlement list and is refused a new payment, and is paid at the fee rate the operator set once it is switched on again.
 
@@ -403,7 +423,7 @@ settlement-service calls payment-service for the paid payments and to finish eac
 2. It reads each merchant's account from `GET /banking/account/{franchiseId}`, once per merchant. A payment whose merchant has no registered bank account stays `PAID` for a later run.
 3. It sends one firm banking request for that payment's `payout`, from banking-service's company account, for the payment's current payout attempt. The first run stores attempt 1 in `payout_attempt` with the merchant's account of that moment, and every later run sends the stored attempt with the stored account again, under the request id `settlement-<paymentId>` for attempt 1 and `settlement-<paymentId>-<attempt>` after it.
 4. When the bank refused the stored attempt and the merchant has registered another account since, it stores the next attempt with the new account and sends it in the same run. An unanswered or confirmed attempt is never replaced, even after the merchant changes the account.
-5. Only when the bank confirmed the transfer does it call `POST /payment/finish-settlement`. A refused transfer is logged as an error and an unanswered one as a warning, and both leave the payment `PAID`.
+5. Only when the bank confirmed the transfer does it call `POST /payment/finish-settlement`, which records the payout in the ledger of money-service before it settles the payment. A payout the ledger did not record leaves the payment `PAID` for the next run. A refused transfer is logged as an error and an unanswered one as a warning, and both leave the payment `PAID`.
 
 The amounts are whole won. payment-service computes the fee and the payout when it takes the payment, so settlement-service does no arithmetic and pays out exactly the stored `payout`. Every run sends the same request id and the same account for an attempt, and banking-service sends a transfer once per request id, so a second run, a run on another replica or a run after an unanswered transfer never pays the same payment twice. A new attempt starts only after banking-service answered that the one before it failed, so at most one attempt of a payment can still land. `SettlementJobTest` lets the bank stay silent for the first run, then runs the settlement four times at once and the job twice more, and checks that each payment lands at the bank once. `SettlementAfterAccountChangeTest` changes the merchants' accounts after a refused payout, a payout whose settlement answer was lost and an unanswered payout, and checks that only the refused one is sent again, to the new account, once.
 

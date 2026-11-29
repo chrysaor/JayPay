@@ -39,6 +39,8 @@ class PaymentErrors {
             case PAYMENT_NOT_PAID -> error(HttpStatus.CONFLICT, refused, "Only a paid payment can be settled.");
             case PAYMENT_NOT_CONFIRMED -> error(HttpStatus.SERVICE_UNAVAILABLE, refused,
                     "The wallet did not confirm the payment. Send the same request again.");
+            case PAYOUT_NOT_RECORDED -> error(HttpStatus.SERVICE_UNAVAILABLE, refused,
+                    "The ledger did not record the payout, so the payment stays paid. Send the same request again.");
         };
     }
 

@@ -7,10 +7,10 @@ import com.jaypay.payment.application.port.in.RequestPaymentCommand;
 import com.jaypay.payment.application.port.in.RequestPaymentUseCase;
 import com.jaypay.payment.application.port.in.ResumeUnconfirmedPaymentsUseCase;
 import com.jaypay.payment.application.port.in.SettlementOutcome;
-import com.jaypay.payment.application.port.out.DecreaseMoneyPort;
 import com.jaypay.payment.application.port.out.GetMembershipPort;
 import com.jaypay.payment.application.port.out.MembershipStatus;
 import com.jaypay.payment.application.port.out.MerchantPort;
+import com.jaypay.payment.application.port.out.MoneyPort;
 import com.jaypay.payment.application.port.out.PaymentFlowPort;
 import com.jaypay.payment.application.port.out.PaymentPort;
 import com.jaypay.payment.application.port.out.PaymentPort.SweptPayment;
@@ -37,7 +37,7 @@ public class PaymentService implements RequestPaymentUseCase, FinishSettlementUs
     private final PaymentPort paymentPort;
     private final GetMembershipPort getMembershipPort;
     private final MerchantPort merchantPort;
-    private final DecreaseMoneyPort decreaseMoneyPort;
+    private final MoneyPort moneyPort;
     private final PaymentFlowPort paymentFlowPort;
     private final FeeRate feeRate;
     private final Duration sweepRetryAfter;
@@ -46,7 +46,7 @@ public class PaymentService implements RequestPaymentUseCase, FinishSettlementUs
     public PaymentService(PaymentPort paymentPort,
                           GetMembershipPort getMembershipPort,
                           MerchantPort merchantPort,
-                          DecreaseMoneyPort decreaseMoneyPort,
+                          MoneyPort moneyPort,
                           PaymentFlowPort paymentFlowPort,
                           @Value("${payment.fee-rate-basis-points}") int feeRateBasisPoints,
                           @Value("${payment.sweep.retry-after}") Duration sweepRetryAfter,
@@ -54,7 +54,7 @@ public class PaymentService implements RequestPaymentUseCase, FinishSettlementUs
         this.paymentPort = paymentPort;
         this.getMembershipPort = getMembershipPort;
         this.merchantPort = merchantPort;
-        this.decreaseMoneyPort = decreaseMoneyPort;
+        this.moneyPort = moneyPort;
         this.paymentFlowPort = paymentFlowPort;
         this.feeRate = new FeeRate(feeRateBasisPoints);
         this.sweepRetryAfter = sweepRetryAfter;
@@ -94,7 +94,7 @@ public class PaymentService implements RequestPaymentUseCase, FinishSettlementUs
     }
 
     private Optional<Payment> resume(Payment payment) {
-        Optional<PaymentStatus> outcome = switch (decreaseMoneyPort.decreaseMoney(payment.debitRequestId(), payment.requestMembershipId(), payment.requestPrice())) {
+        Optional<PaymentStatus> outcome = switch (moneyPort.decreaseMoney(payment)) {
             case SUCCEEDED -> Optional.of(PaymentStatus.PAID);
             case FAILED -> Optional.of(PaymentStatus.FAILED);
             case UNCONFIRMED -> Optional.empty();
@@ -143,6 +143,10 @@ public class PaymentService implements RequestPaymentUseCase, FinishSettlementUs
 
     @Override
     public SettlementOutcome finishSettlement(long paymentId) {
+        Payment paid = paymentPort.find(paymentId).orElseThrow(() -> new PaymentRejectedException(Reason.PAYMENT_NOT_FOUND));
+        if (paid.paymentStatus() == PaymentStatus.PAID && !moneyPort.recordPayout(paid)) {
+            throw new PaymentRejectedException(Reason.PAYOUT_NOT_RECORDED);
+        }
         boolean settledNow = paymentPort.settle(paymentId);
         Payment payment = paymentPort.find(paymentId).orElseThrow(() -> new PaymentRejectedException(Reason.PAYMENT_NOT_FOUND));
         if (payment.paymentStatus() != PaymentStatus.SETTLED) {
