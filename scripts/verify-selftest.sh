@@ -261,6 +261,16 @@ dir=$(copy_repo charts-env)
 perl -ni -e 'print unless /SERVICE_PAYMENT_URL/' "$dir/deploy/envs/local/spring-service/settlement-service.yaml"
 expect charts fail "$dir" "passes SERVICE_PAYMENT_URL but deploy/envs/local does not"
 
+dir=$(copy_repo charts-job-env)
+perl -ni -e 'print unless /KEYCLOAK_PASSWORD: KEYCLOAK_ADMIN_PASSWORD/' "$dir/deploy/envs/local/dependency/keycloak.yaml"
+expect charts fail "$dir" "keycloak-config: compose.yaml passes KEYCLOAK_PASSWORD but deploy/envs/local does not"
+
+dir=$(copy_repo charts-job-policy)
+perl -pi -e 's/^(    http: \[)keycloak-config, (membership-service\])$/$1$2/' "$dir/deploy/envs/local/network-policy/calls.yaml"
+expect charts fail "$dir" "keycloak-config calls keycloak on port http, but no NetworkPolicy allows it"
+
+expect_run "the realm check against a fake Keycloak" pass "^OK$" python3 -m unittest discover -s "$root/scripts" -p test_realm_check.py
+
 dir=$(copy_repo charts-policy-extra)
 perl -0pi -e 's/(\n  banking-service:\n    http: \[)/$1event-flow-service, /' "$dir/deploy/envs/local/network-policy/calls.yaml"
 expect charts fail "$dir" "lets event-flow-service reach banking-service on port http, but nothing"

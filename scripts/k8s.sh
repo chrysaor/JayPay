@@ -91,7 +91,7 @@ pull_dependency_images() {
         log "the node could not pull $image, the kubelet will retry"
       fi
     ) &
-  done < <(rendered_containers StatefulSet)
+  done < <(rendered_containers StatefulSet; rendered_containers Job)
 }
 
 load_images() {

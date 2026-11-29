@@ -50,6 +50,16 @@ def rendered_pods(manifests_path, kind):
     return pods
 
 
+def rendered_jobs(manifests_path):
+    jobs = {}
+    for line in read(manifests_path).splitlines():
+        manifest = json.loads(line)
+        if manifest.get("kind") == "Job":
+            template = manifest["spec"]["template"]
+            jobs[template["metadata"]["labels"]["app.kubernetes.io/name"]] = template["spec"]
+    return jobs
+
+
 def pods_blind_to_their_files(manifests_path):
     problems = []
     for line in read(manifests_path).splitlines():
@@ -134,7 +144,7 @@ def unpulled_images(rendered_dir):
         env, extension = os.path.splitext(file_name)
         if extension != ".json" or env == "local":
             continue
-        for kind in ("Deployment", "StatefulSet"):
+        for kind in ("Deployment", "StatefulSet", "Job"):
             for name, container in sorted(rendered_containers(os.path.join(rendered_dir, file_name), kind).items()):
                 if container.get("imagePullPolicy") == "Never":
                     problems.append(f"{env}: {name} uses imagePullPolicy Never, which only deploy/envs/local may use")
@@ -282,6 +292,7 @@ def main():
     dependency_pods = rendered_pods(local, "StatefulSet")
     deployed = {name: pod["containers"][0] for name, pod in deployed_pods.items()}
     dependencies = {name: pod["containers"][0] for name, pod in dependency_pods.items()}
+    job_pods = rendered_jobs(local)
     services = compose_services(os.path.join(root, "infra", "docker"))
     secret_keys = {line.split("=", 1)[0] for line in read(os.path.join(root, "infra", "docker", ".env.example")).splitlines() if "=" in line}
 
@@ -300,6 +311,13 @@ def main():
         problems += compare_dependency(name, services.get(name), container)
         if name in services:
             problems += compare_security(name, services[name], dependency_pods[name])
+    for name, pod in sorted(job_pods.items()):
+        container = pod["containers"][0]
+        if name not in services:
+            problems.append(f"{name}: deploy/envs/local runs the Job {name} but compose.yaml does not")
+            continue
+        problems += sorted(set(compare(name, services[name], container, secret_keys) + compare_dependency(name, services[name], container)))
+        problems += compare_security(name, services[name], pod)
     problems += compose_hardening(services)
     problems += pods_blind_to_their_files(local)
     problems += unpulled_images(rendered_dir)
@@ -308,7 +326,7 @@ def main():
     problems += network_policies(root, rendered_dir, write=False)
     problems += gateway_config(root, rendered_dir, write=False)
     problems += site_ports(root, services, local)
-    report(problems, f"check-deploy: deploy/envs/local and compose.yaml agree on {len(expected)} workloads and {len(dependencies)} dependencies, every NetworkPolicy matches the calls, and the site addresses match the gateway listeners")
+    report(problems, f"check-deploy: deploy/envs/local and compose.yaml agree on {len(expected)} workloads, {len(dependencies)} dependencies and {len(job_pods)} job{'' if len(job_pods) == 1 else 's'}, every NetworkPolicy matches the calls, and the site addresses match the gateway listeners")
 
 
 if __name__ == "__main__":

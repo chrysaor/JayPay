@@ -66,4 +66,52 @@
                 path: messages/messages_en.properties
               - key: jaypay.css
                 path: resources/css/jaypay.css
+{{- $realmConfig := required "keycloak needs realmConfig, the run of keycloak-config-cli that applies the realm files" .Values.realmConfig }}
+{{- $job := dict "Chart" .Chart "Release" (dict "Name" "keycloak-config") "Values" (merge (dict "secretName" .Values.secretName "readOnlyRootFilesystem" true) $realmConfig) }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-config-{{ printf "%s\n%s" (include "dependency.filesChecksum" .) (toJson $realmConfig) | sha256sum | trunc 10 }}
+  labels:
+    {{- include "dependency.labels" $job | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        {{- include "dependency.labels" $job | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ $realmConfig.user }}
+        runAsGroup: {{ $realmConfig.group }}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - {{- include "dependency.container" $job | nindent 10 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: import
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: import
+          configMap:
+            name: keycloak-files
+            items:
+              - key: staff.json
+                path: staff.json
+              - key: customer.json
+                path: customer.json
+              - key: partner.json
+                path: partner.json
 {{- end }}
