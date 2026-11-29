@@ -92,6 +92,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0056](0056-payout-stop-on-an-unreconciled-ledger.md) | Settlement pays nothing out while the ledger does not reconcile, until an admin lifts the stop | 0.8.0 (unreleased) | accepted | [#309](https://github.com/chrysaor/JayPay/issues/309) |
 | [0057](0057-ledger-clearing-accounts.md) | The ledger keeps money the bank has not confirmed in two clearing accounts | 0.8.0 (unreleased) | accepted | [#310](https://github.com/chrysaor/JayPay/issues/310) |
 | [0058](0058-ledger-reconciled-on-a-schedule-for-its-alerts.md) | money-service reconciles the ledger every minute, and Prometheus raises an alert when it is off or stops | 0.8.0 (unreleased) | accepted | [#311](https://github.com/chrysaor/JayPay/issues/311) |
+| [0059](0059-endpoint-contract-records-fields.md) | The endpoint contract records the fields of every request and response, read from the Java sources | 0.9.0 (unreleased) | accepted | [#321](https://github.com/chrysaor/JayPay/issues/321) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 
