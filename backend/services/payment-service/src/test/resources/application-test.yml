@@ -6,3 +6,6 @@ spring:
 axon:
   axonserver:
     enabled: false
+payment:
+  settlement:
+    enabled: false
