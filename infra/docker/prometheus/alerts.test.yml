@@ -1,0 +1,68 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  - name: the first failed call of a proxy creates the counter at 1
+    interval: 10s
+    input_series:
+      - series: 'envoy_cluster_ratelimit_failure_mode_allowed{envoy_cluster_name="httproute/jaypay/web-open-membership/rule/0", instance="10.244.0.9:19001", job="gateway"}'
+        values: '_x60 1x200'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: GatewayRateLimitFailedOpen
+        exp_alerts: []
+      - eval_time: 10m30s
+        alertname: GatewayRateLimitFailedOpen
+        exp_alerts:
+          - exp_labels:
+              envoy_cluster_name: httproute/jaypay/web-open-membership/rule/0
+              instance: 10.244.0.9:19001
+              job: gateway
+            exp_annotations:
+              summary: The gateway let a request of httproute/jaypay/web-open-membership/rule/0 through uncounted because a call to the rate limit service failed
+      - eval_time: 19m
+        alertname: GatewayRateLimitFailedOpen
+        exp_alerts:
+          - exp_labels:
+              envoy_cluster_name: httproute/jaypay/web-open-membership/rule/0
+              instance: 10.244.0.9:19001
+              job: gateway
+            exp_annotations:
+              summary: The gateway let a request of httproute/jaypay/web-open-membership/rule/0 through uncounted because a call to the rate limit service failed
+      - eval_time: 21m
+        alertname: GatewayRateLimitFailedOpen
+        exp_alerts: []
+
+  - name: a later failed call raises the counter
+    interval: 10s
+    input_series:
+      - series: 'envoy_cluster_ratelimit_failure_mode_allowed{envoy_cluster_name="httproute/jaypay/web-api-money/rule/0", instance="10.244.0.9:19001", job="gateway"}'
+        values: '1x120 2x200'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GatewayRateLimitFailedOpen
+        exp_alerts: []
+      - eval_time: 20m30s
+        alertname: GatewayRateLimitFailedOpen
+        exp_alerts:
+          - exp_labels:
+              envoy_cluster_name: httproute/jaypay/web-api-money/rule/0
+              instance: 10.244.0.9:19001
+              job: gateway
+            exp_annotations:
+              summary: The gateway let a request of httproute/jaypay/web-api-money/rule/0 through uncounted because a call to the rate limit service failed
+      - eval_time: 31m
+        alertname: GatewayRateLimitFailedOpen
+        exp_alerts: []
+
+  - name: every call answered
+    interval: 10s
+    input_series:
+      - series: 'envoy_cluster_ratelimit_ok{envoy_cluster_name="httproute/jaypay/web-open-membership/rule/0", instance="10.244.0.9:19001", job="gateway"}'
+        values: '0+5x200'
+    alert_rule_test:
+      - eval_time: 10m30s
+        alertname: GatewayRateLimitFailedOpen
+        exp_alerts: []

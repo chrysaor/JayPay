@@ -249,6 +249,10 @@ dir=$(copy_repo charts-built-dependency)
 perl -pi -e 's/^FROM otel\/opentelemetry-collector-contrib:0\.165\.0/FROM otel\/opentelemetry-collector-contrib:0.164.0/' "$dir/infra/docker/otel-collector/Dockerfile"
 expect charts fail "$dir" "differs from otel/opentelemetry-collector-contrib:0.164.0"
 
+dir=$(copy_repo charts-alert-misses-first-failure)
+perl -ni -e 'print unless /^\s*or \(envoy_cluster_ratelimit_failure_mode_allowed unless/' "$dir/infra/docker/prometheus/alerts.yml"
+expect charts fail "$dir" "the first failed call of a proxy creates the counter at 1"
+
 dir=$(copy_repo charts-dependency-file)
 rm "$dir/infra/docker/vault/encryption-key.sh"
 expect charts fail "$dir" "files/vault/encryption-key.sh is empty or missing"

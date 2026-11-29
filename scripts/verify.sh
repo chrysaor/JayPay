@@ -107,7 +107,16 @@ step_charts() {
     docker run --rm -v "$root/$out:/rendered:ro" -v "$root/$schemas:/schemas:ro" "$KUBECONFORM_IMAGE" \
       -strict -summary -kubernetes-version "$KUBERNETES_VERSION" -ignore-filename-pattern '\.json$' -skip CustomResourceDefinition \
       -schema-location default -schema-location '/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' /rendered &&
-    python3 scripts/check-deploy.py . "$out"
+    python3 scripts/check-deploy.py . "$out" &&
+    prometheus_rules
+}
+
+prometheus_rules() {
+  local image
+  image=$(sed -n 's/^ *image: *\(prom\/prometheus:.*\)$/\1/p' infra/docker/compose.yaml)
+  [ -n "$image" ] || { echo "verify: infra/docker/compose.yaml runs no prom/prometheus image" >&2; return 1; }
+  docker run --rm --entrypoint promtool -v "$root/infra/docker/prometheus:/config:ro" -w /config "$image" check config --lint-fatal prometheus.yml &&
+    docker run --rm --entrypoint promtool -v "$root/infra/docker/prometheus:/config:ro" -w /config "$image" test rules alerts.test.yml
 }
 
 step_frontend() {

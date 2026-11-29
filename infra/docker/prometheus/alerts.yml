@@ -1,0 +1,9 @@
+groups:
+  - name: gateway
+    rules:
+      - alert: GatewayRateLimitFailedOpen
+        expr: >-
+          increase(envoy_cluster_ratelimit_failure_mode_allowed[10m]) > 0
+          or (envoy_cluster_ratelimit_failure_mode_allowed unless envoy_cluster_ratelimit_failure_mode_allowed offset 10m)
+        annotations:
+          summary: The gateway let a request of {{ $labels.envoy_cluster_name }} through uncounted because a call to the rate limit service failed
