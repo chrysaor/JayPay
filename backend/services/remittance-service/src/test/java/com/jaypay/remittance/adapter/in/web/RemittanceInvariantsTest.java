@@ -77,6 +77,10 @@ class RemittanceInvariantsTest {
     private static final Map<String, String> TRANSFER_RESULTS = new ConcurrentHashMap<>();
     private static final List<JsonNode> ASKED = new CopyOnWriteArrayList<>();
     private static final Map<String, JsonNode> LANDED = new ConcurrentHashMap<>();
+    private static final Set<String> BANK_TRANSFER_DEBITS = ConcurrentHashMap.newKeySet();
+    private static final Set<String> LEDGER_SILENT = ConcurrentHashMap.newKeySet();
+    private static final Map<String, String> DEBITED_MEMBERS = new ConcurrentHashMap<>();
+    private static final List<String> CONFIRMED_TRANSFERS = new CopyOnWriteArrayList<>();
     private static final HttpServer JAYPAY = startFakeJayPay();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -589,6 +593,53 @@ class RemittanceInvariantsTest {
             assertThat(transfer.get("toBankName").asText()).isEqualTo("Jay Bank");
             assertThat(transfer.get("moneyAmount").asLong()).isEqualTo(7000);
         });
+    }
+
+    @Test
+    void aBankRemittanceDebitsTheSenderAsATransferAndConfirmsItInTheLedgerOnceTheBankConfirmsIt() throws Exception {
+        String sender = memberWithBalance(20000);
+        String receiver = memberWithBalance(0);
+
+        String toBank = remit(toBank(UUID.randomUUID().toString(), sender, "Jay Bank", "1004-" + sender, "7000")).get("remittanceId").asText();
+        String toMember = remit(toMember(UUID.randomUUID().toString(), sender, receiver, "1000")).get("remittanceId").asText();
+
+        assertThat(BANK_TRANSFER_DEBITS).contains("remittance-" + toBank + "-decrease").doesNotContain("remittance-" + toMember + "-decrease");
+        assertThat(CONFIRMED_TRANSFERS).containsOnlyOnce("remittance-" + toBank + "-decrease").doesNotContain("remittance-" + toMember + "-decrease");
+    }
+
+    @Test
+    void aTransferTheLedgerDidNotConfirmStaysTransferringAndTheRepeatConfirmsItWithoutSendingItAgain() throws Exception {
+        String sender = memberWithBalance(20000);
+        String account = "1005-" + sender;
+        String requestId = UUID.randomUUID().toString();
+        String body = toBank(requestId, sender, "Jay Bank", account, "7000");
+        LEDGER_SILENT.add(sender);
+
+        HttpResponse<String> unconfirmed = post(body);
+
+        assertThat(unconfirmed.statusCode()).isEqualTo(503);
+        assertThat(error(unconfirmed)).isEqualTo("REMITTANCE_NOT_CONFIRMED");
+        assertThat(storedStatus(requestId)).isEqualTo("TRANSFERRING");
+        String debit = "remittance-" + storedRemittanceId(requestId) + "-decrease";
+        assertThat(CONFIRMED_TRANSFERS).doesNotContain(debit);
+
+        LEDGER_SILENT.remove(sender);
+        JsonNode retried = remit(body);
+
+        assertThat(retried.get("remittanceStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(transfersTo(account)).hasSize(1);
+        assertThat(CONFIRMED_TRANSFERS).containsOnlyOnce(debit);
+    }
+
+    @Test
+    void aTransferTheBankRefusesIsNeverConfirmedInTheLedger() throws Exception {
+        String sender = memberWithBalance(20000);
+        String account = "1006-" + sender;
+        REFUSED_ACCOUNTS.add(account);
+
+        String refused = remit(toBank(UUID.randomUUID().toString(), sender, "Jay Bank", account, "7000")).get("remittanceId").asText();
+
+        assertThat(CONFIRMED_TRANSFERS).doesNotContain("remittance-" + refused + "-decrease");
     }
 
     @Test
@@ -1151,6 +1202,19 @@ class RemittanceInvariantsTest {
             server.createContext("/money/decrease", exchange -> changeMoney(exchange, -1));
             server.createContext("/money/increase", exchange -> changeMoney(exchange, 1));
             server.createContext("/money/refund", RemittanceInvariantsTest::refundMoney);
+            server.createContext("/ledger/transfers/confirm", exchange -> {
+                String debit = JSON.readTree(exchange.getRequestBody().readAllBytes()).get("requestId").asText();
+                if (LEDGER_SILENT.contains(DEBITED_MEMBERS.getOrDefault(debit, ""))) {
+                    respond(exchange, 503, "{\"status\":503}");
+                    return;
+                }
+                synchronized (CONFIRMED_TRANSFERS) {
+                    if (!CONFIRMED_TRANSFERS.contains(debit)) {
+                        CONFIRMED_TRANSFERS.add(debit);
+                    }
+                }
+                respond(exchange, 200, "{\"requestId\":\"" + debit + "\"}");
+            });
             server.createContext("/banking/info", exchange -> {
                 JsonNode account = JSON.readTree(exchange.getRequestBody().readAllBytes());
                 String number = account.get("bankAccountNumber").asText();
@@ -1192,6 +1256,10 @@ class RemittanceInvariantsTest {
 
     private static void changeMoney(HttpExchange exchange, int sign) throws IOException {
         JsonNode change = JSON.readTree(exchange.getRequestBody().readAllBytes());
+        DEBITED_MEMBERS.put(change.get("requestId").asText(), change.get("targetMembershipId").asText());
+        if (change.path("bankTransfer").asBoolean()) {
+            BANK_TRANSFER_DEBITS.add(change.get("requestId").asText());
+        }
         if (MONEY_SILENT.contains(change.get("targetMembershipId").asText())) {
             MONEY_CALLS.add(change.get("requestId").asText());
             respond(exchange, 500, "{\"status\":500}");

@@ -38,17 +38,21 @@ class MoneyChangingCommands {
     }
 
     RecordPayoutCommand parse(PayoutRequestBody body) {
-        if (body.paymentId() == null || !body.paymentId().matches("[0-9]{1,18}")) {
-            throw new MoneyRequestRejected("INVALID_PAYMENT_ID", "Send the paymentId as a payment number.");
-        }
-        return new RecordPayoutCommand(body.paymentId(), requestId(body.debitRequestId()), memberNumber(body.merchantId(), "merchantId"), amount(body.amount()));
+        return new RecordPayoutCommand(paymentId(body.paymentId()), requestId(body.debitRequestId()), memberNumber(body.merchantId(), "merchantId"), amount(body.amount()));
     }
 
     RefundMoneyCommand parse(RefundRequestBody body) {
         return new RefundMoneyCommand(requestId(body.requestId()), requestId(body.refundedRequestId()));
     }
 
-    private static RequestId requestId(String value) {
+    static String paymentId(String value) {
+        if (value == null || !value.matches("[0-9]{1,18}")) {
+            throw new MoneyRequestRejected("INVALID_PAYMENT_ID", "Send the paymentId as a payment number.");
+        }
+        return value;
+    }
+
+    static RequestId requestId(String value) {
         try {
             return new RequestId(value);
         } catch (IllegalArgumentException e) {

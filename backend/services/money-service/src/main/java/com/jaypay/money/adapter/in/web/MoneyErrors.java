@@ -2,6 +2,7 @@ package com.jaypay.money.adapter.in.web;
 
 import com.jaypay.money.domain.MembershipNotConfirmedException;
 import com.jaypay.money.domain.NotRefundableException;
+import com.jaypay.money.domain.PayoutNotRecordedException;
 import com.jaypay.money.domain.PayoutRecordedOtherwiseException;
 import com.jaypay.money.domain.RegisteredAccountNotConfirmedException;
 import com.jaypay.money.domain.RequestIdReusedException;
@@ -45,6 +46,12 @@ class MoneyErrors {
     @ResponseStatus(HttpStatus.CONFLICT)
     Error payoutRecordedOtherwise(PayoutRecordedOtherwiseException recordedOtherwise) {
         return new Error("PAYOUT_RECORDED_OTHERWISE", "The payout of this paymentId was already recorded for another merchant or amount.");
+    }
+
+    @ExceptionHandler
+    @ResponseStatus(HttpStatus.CONFLICT)
+    Error payoutNotRecorded(PayoutNotRecordedException notRecorded) {
+        return new Error("PAYOUT_NOT_RECORDED", "The payout of this paymentId was not recorded, so nothing was confirmed. Record it first.");
     }
 
     @ExceptionHandler

@@ -68,6 +68,7 @@ class SettlementTest {
     private static final List<String> SENT_TO_THE_BANK = new CopyOnWriteArrayList<>();
     private static final Set<String> LEDGER_LOSES_THE_NEXT = ConcurrentHashMap.newKeySet();
     private static final List<String> RECORDED_IN_THE_LEDGER = new CopyOnWriteArrayList<>();
+    private static final List<String> CONFIRMED_IN_THE_LEDGER = new CopyOnWriteArrayList<>();
     private static final String BALANCED_LEDGER = ledgerOff("\"difference\":0", "\"unbalancedEntries\":0", "\"mismatchedWalletCount\":0");
     private static final LedgerAnswer BALANCED = new LedgerAnswer(200, BALANCED_LEDGER, 0);
     private static final AtomicReference<LedgerAnswer> RECONCILIATION = new AtomicReference<>(BALANCED);
@@ -251,6 +252,7 @@ class SettlementTest {
         assertThat(sentFor(first, second)).containsExactlyInAnyOrder(
                 account(first) + ":9700 SUCCEEDED", account(second) + ":4825 SUCCEEDED", account(first) + ":194 SUCCEEDED");
         assertThat(RECORDED_IN_THE_LEDGER).containsOnlyOnce(String.valueOf(one), String.valueOf(two), String.valueOf(three));
+        assertThat(CONFIRMED_IN_THE_LEDGER).containsOnlyOnce(String.valueOf(one), String.valueOf(two), String.valueOf(three));
         for (long payment : List.of(one, two, three)) {
             List<JsonNode> steps = flowSteps("settlement-" + payment);
             assertThat(steps.stream().map(step -> step.get("step").asText()).distinct())
@@ -335,7 +337,7 @@ class SettlementTest {
     }
 
     @Test
-    void aPayoutTheLedgerDidNotRecordStaysPaidAndTheNextRunRecordsItWithoutPayingAgain() {
+    void aPayoutTheLedgerDidNotConfirmStaysPaidAndTheNextRunConfirmsItWithoutPayingAgain() {
         String merchant = merchant();
         long payment = paid(merchant, 9700);
         LEDGER_LOSES_THE_NEXT.add(String.valueOf(payment));
@@ -351,6 +353,7 @@ class SettlementTest {
         assertThat(statusOf(payment)).containsOnly("SETTLED");
         assertThat(sentFor(merchant)).containsExactly(account(merchant) + ":9700 SUCCEEDED");
         assertThat(RECORDED_IN_THE_LEDGER).containsOnlyOnce(String.valueOf(payment));
+        assertThat(CONFIRMED_IN_THE_LEDGER).containsOnlyOnce(String.valueOf(payment));
     }
 
     @Test
@@ -474,13 +477,22 @@ class SettlementTest {
                 }
                 respond(exchange, answer.status(), answer.body());
             });
-            server.createContext("/ledger/payouts", exchange -> {
-                JsonNode payout = JSON.readTree(exchange.getRequestBody().readAllBytes());
-                String paymentId = payout.get("paymentId").asText();
-                if (LEDGER_LOSES_THE_NEXT.remove(paymentId)) {
+            server.createContext("/ledger/payouts/confirm", exchange -> {
+                String paymentId = JSON.readTree(exchange.getRequestBody().readAllBytes()).get("paymentId").asText();
+                if (LEDGER_LOSES_THE_NEXT.remove(paymentId) || !RECORDED_IN_THE_LEDGER.contains(paymentId)) {
                     respond(exchange, 503, "{}");
                     return;
                 }
+                synchronized (CONFIRMED_IN_THE_LEDGER) {
+                    if (!CONFIRMED_IN_THE_LEDGER.contains(paymentId)) {
+                        CONFIRMED_IN_THE_LEDGER.add(paymentId);
+                    }
+                }
+                respond(exchange, 200, "{\"paymentId\":\"" + paymentId + "\"}");
+            });
+            server.createContext("/ledger/payouts", exchange -> {
+                JsonNode payout = JSON.readTree(exchange.getRequestBody().readAllBytes());
+                String paymentId = payout.get("paymentId").asText();
                 synchronized (RECORDED_IN_THE_LEDGER) {
                     if (!RECORDED_IN_THE_LEDGER.contains(paymentId)) {
                         RECORDED_IN_THE_LEDGER.add(paymentId);

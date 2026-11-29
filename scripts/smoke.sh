@@ -1091,12 +1091,14 @@ as_member "$membership_id" request "a payment to a merchant at 1%" POST "$web/ap
   "$(shop_payment on)"
 [ "$(json_field fee)/$(json_field payout)" = 10/990 ] || fail "a payment to a merchant at 1% answered $(response)"
 
-log "the bank holds the wallets, the payables of the merchants and the fee revenue, by the ledger of money-service"
+log "the bank and the clearing accounts hold the wallets, the payables of the merchants and the fee revenue, by the ledger of money-service"
 request "the ledger reconciliation" GET "$money/ledger/reconciliation" "$(hex 16)"
 python3 - "$work/body" <<'PY' || fail "the ledger does not reconcile the wallets with the bank: $(response)"
 import json, sys
 ledger = json.load(open(sys.argv[1]))
-assert ledger["bank"] == ledger["walletBalances"] + ledger["merchantPayables"] + ledger["feeRevenue"], ledger
+held = ledger["bank"] + ledger["directTopUpClearing"]["balance"] - ledger["bankTransferClearing"]["balance"]
+assert held == ledger["walletBalances"] + ledger["merchantPayables"] + ledger["feeRevenue"], ledger
+assert ledger["directTopUpClearing"]["balance"] >= 2000 and ledger["directTopUpClearing"]["oldestItemAgeSeconds"] is not None, ledger
 assert ledger["wallets"] == ledger["walletBalances"] and ledger["difference"] == 0, ledger
 assert ledger["unbalancedEntries"] == 0 and ledger["mismatchedWalletCount"] == 0, ledger
 PY

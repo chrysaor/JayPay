@@ -22,6 +22,15 @@ public interface SpringDataLedgerRepository extends JpaRepository<LedgerLineJpaE
     @Query(nativeQuery = true, value = "SELECT account_type, sum(amount) FROM ledger_line GROUP BY account_type")
     List<Object[]> debitsByAccountType();
 
+    @Query(nativeQuery = true, value = """
+            SELECT account_type, count(*), floor(extract(epoch FROM now() - min(opened_at)))::bigint FROM (
+                SELECT line.account_type, line.account_owner, min(entry.recorded_at) AS opened_at
+                FROM ledger_line line JOIN ledger_entry entry ON entry.entry_key = line.entry_key
+                WHERE line.account_type IN ('DIRECT_TOP_UP_CLEARING', 'BANK_TRANSFER_CLEARING')
+                GROUP BY line.account_type, line.account_owner HAVING sum(line.amount) <> 0
+            ) open_items GROUP BY account_type""")
+    List<Object[]> openClearingItemsByAccountType();
+
     @Query(nativeQuery = true, value = "SELECT coalesce(sum(balance), 0) FROM wallet")
     long walletBalances();
 
