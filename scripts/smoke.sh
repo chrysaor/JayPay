@@ -357,7 +357,7 @@ targets_up() {
   if report=$(python3 - "$work/targets" "${#services[@]}" "$management_port" <<'PY'
 import json, sys
 from urllib.parse import urlsplit
-targets = json.load(open(sys.argv[1]))["data"]["activeTargets"]
+targets = [t for t in json.load(open(sys.argv[1]))["data"]["activeTargets"] if t["labels"].get("job") == "jaypay"]
 down = sorted(f"{t['labels'].get('service', t['scrapeUrl'])} ({t['lastError'] or t['health']})" for t in targets if t["health"] != "up")
 elsewhere = sorted(t["scrapeUrl"] for t in targets if urlsplit(t["scrapeUrl"]).port != int(sys.argv[3]))
 print(f"{len(targets) - len(down)} of {len(targets)} targets up on port {sys.argv[3]}, expected {sys.argv[2]}"
@@ -370,6 +370,50 @@ PY
   fi
   observed "$report"
   return 1
+}
+
+gateway_scraped() {
+  curl -sS --max-time 10 "$prometheus/api/v1/targets?state=active" >"$work/targets" 2>"$work/curl-error" || { observed "Prometheus: $(cat "$work/curl-error")"; return 1; }
+  local report
+  if report=$(python3 - "$work/targets" <<'PY'
+import json, sys
+targets = [t for t in json.load(open(sys.argv[1]))["data"]["activeTargets"] if t["labels"].get("job") == "gateway"]
+down = sorted(f"{t['scrapeUrl']} ({t['lastError'] or t['health']})" for t in targets if t["health"] != "up")
+print(f"{len(targets) - len(down)} of {len(targets)} proxies of the gateway scraped" + (f", down: {', '.join(down)}" if down else ""))
+sys.exit(0 if targets and not down else 1)
+PY
+  ); then
+    observed "$report"
+    return 0
+  fi
+  observed "$report"
+  return 1
+}
+
+grafana_lists_rule() {
+  python3 - "$work/body" "$1" <<'PY'
+import json, sys
+groups = json.load(open(sys.argv[1]))["data"]["groups"]
+sys.exit(0 if any(rule["name"] == sys.argv[2] for group in groups for rule in group["rules"]) else 1)
+PY
+}
+
+gateway_stats() {
+  local pods pod
+  pods=$(kubectl --context jaypay --namespace envoy-gateway-system get pods --field-selector status.phase=Running \
+    --selector "gateway.envoyproxy.io/owning-gateway-namespace=$SMOKE_NAMESPACE,gateway.envoyproxy.io/owning-gateway-name=gateway" --output name) || return 1
+  for pod in $pods; do
+    kubectl --context jaypay get --raw "/api/v1/namespaces/envoy-gateway-system/pods/${pod#pod/}:19001/proxy/stats/prometheus" || return 1
+  done
+}
+
+sign_ups_failed_open() {
+  local count
+  if count=$(gateway_stats 2>"$work/gateway-stats-error" | python3 "$root/scripts/rate_limit.py" failed-open "httproute/$SMOKE_NAMESPACE/web-open-membership/" 2>>"$work/gateway-stats-error"); then
+    echo "$count"
+  else
+    log "could not read how many sign-ups failed calls to the rate limit service let through: $(tr -s '\n' ' ' <"$work/gateway-stats-error")" >&2
+  fi
 }
 
 case "$stack" in
@@ -1054,6 +1098,11 @@ as_staff ADMIN expect "the actuator of a service behind the console" 404 GET "$a
 as_staff ADMIN expect "the API docs of a service behind the console" 404 GET "$admin/api/payment/v3/api-docs" "$(hex 16)"
 eventually 60 "Prometheus does not scrape every service on port $management_port" targets_up
 log "$(cat "$work/last")"
+if [ "$stack" = kubernetes ]; then
+  log "Prometheus scrapes the rate limit counters of every proxy of the gateway"
+  eventually 60 "Prometheus does not scrape the gateway" gateway_scraped
+  log "$(cat "$work/last")"
+fi
 
 log "PostgreSQL keeps at least a fifth of its memory limit free"
 postgres_memory_percent=$(postgres_memory_percent) || fail "could not read the memory of the postgres container"
@@ -1133,6 +1182,10 @@ for write in \
   esac
 done
 
+log "Grafana lists the alert for requests that the gateway lets through uncounted"
+request "the alert rules of Prometheus in Grafana" GET "$grafana/api/prometheus/prometheus/api/v1/rules" "$(hex 16)"
+grafana_lists_rule GatewayRateLimitFailedOpen || fail "Grafana does not list the alert GatewayRateLimitFailedOpen of Prometheus: $(response)"
+
 log "the ClickHouse user behind Grafana reads the telemetry but cannot change it"
 [ "$(as_grafana_reader "SELECT count() > 0 FROM otel_logs")" = 200 ] && [ "$(cat "$work/body")" = 1 ] ||
   fail "the grafana user could not read otel_logs: $(response)"
@@ -1171,7 +1224,10 @@ wide=$(wide_ports)
 sign_in_limit=$(sed -n 's/^    signIn: { requests: \([0-9]*\), unit: Minute }$/\1/p' "$root/deploy/charts/gateway/values.yaml")
 [ -n "$sign_in_limit" ] || fail "deploy/charts/gateway/values.yaml has no signIn limit a minute"
 limited_after=
-for attempt in $(seq 1 $((sign_in_limit + 5))); do
+sign_ups=$((sign_in_limit + 5))
+failed_open_before=
+[ "$stack" != kubernetes ] || failed_open_before=$(sign_ups_failed_open)
+for attempt in $(seq 1 "$sign_ups"); do
   call POST "$web/api/membership/memberships" "$(hex 16)" '{"name":"Smoke Limit","email":"smoke-limit-'$run'@example.com","address":"'$region'","corp":false}'
   case "$http_status" in
     400) ;;
@@ -1182,12 +1238,13 @@ done
 case "$stack" in
   kubernetes)
     log "the gateway answers 429 once one address signs up more than $sign_in_limit times a minute, and still serves the other requests"
-    [ -n "$limited_after" ] || fail "$((sign_in_limit + 5)) sign-ups in a row were all let through"
-    [ "$limited_after" -le "$sign_in_limit" ] || fail "the gateway let $limited_after sign-ups through, more than $sign_in_limit"
+    failed_open_after=$(sign_ups_failed_open)
+    limit_held=$(python3 "$root/scripts/rate_limit.py" verdict "$sign_in_limit" "$sign_ups" "$limited_after" "$failed_open_before" "$failed_open_after") ||
+      fail "$limit_held"
+    log "$limit_held"
     call POST "$web/api/membership/memberships?$(hex 4)" "$(hex 16)" '{"name":"Smoke Limit","email":"smoke-limit-'$run'@example.com","address":"'$region'","corp":false}'
     [ "$http_status" = 429 ] || fail "a sign-up with a query string returned HTTP $http_status while sign-up is limited: $(response)"
     as_member "$membership_id" request "member lookup while sign-up is limited" GET "$web/api/membership/memberships/$membership_id" "$(hex 16)"
-    log "the gateway let $limited_after sign-ups through and refused the next"
     ;;
   *)
     log "the gateway of the Compose stack has no rate limit"
