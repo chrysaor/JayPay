@@ -104,6 +104,6 @@ make smoke
 make down
 ```
 
-The first `make up` writes `infra/docker/.env` with random secrets. `make smoke` drives the running stack end to end, and `make e2e` drives the two sites of the running stack in a browser. CI runs the same targets in `smoke.yml` on every push to `develop` and in `release.yml` on every push to a release branch or a tag, but not on pull requests, and uploads the service logs with the values of `.env` redacted when the smoke fails.
+The first `make up` writes `infra/docker/.env` with random secrets. `make smoke` drives the running stack end to end, and `make e2e` drives the three sites of the running stack in a browser and deletes the accounts it signed up from the Keycloak realms `customer` and `partner` when it ends. CI runs the same targets in `smoke.yml` on every push to `develop` and in `release.yml` on every push to a release branch or a tag, but not on pull requests, and uploads the service logs with the values of `.env` redacted when the smoke fails.
 
 `make scan` runs the Trivy filesystem scan and the gitleaks history scan from `SECURITY.md`.
