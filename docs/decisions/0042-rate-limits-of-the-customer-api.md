@@ -1,4 +1,4 @@
-# 0042. The customer API is limited to 300 requests a minute per address, and sign-in to 30
+# 0042. The customer API is limited to 300 requests a minute per address, and the sign-up to 30
 
 ## Release
 

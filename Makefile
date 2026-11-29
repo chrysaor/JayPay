@@ -1,6 +1,6 @@
 SERVICES := $(notdir $(wildcard backend/services/*))
 FRONTEND_APPS := web admin partner
-IMAGES ?= $(SERVICES) $(addprefix frontend-,$(FRONTEND_APPS))
+IMAGES ?= $(SERVICES) $(addprefix frontend-,$(FRONTEND_APPS)) gateway
 REGISTRY ?= ghcr.io/chrysaor
 TAG ?=
 VERSION ?=
@@ -31,7 +31,7 @@ help:
 	@echo "make up | down                 start or stop the local stack in infra/docker"
 	@echo "make seed                      empty the databases of the stack, then fill it with the customers, accounts and transactions of scripts/seed.json"
 	@echo "make smoke                     drive the running stack end to end"
-	@echo "make e2e                       drive the web site and the admin console of the running stack in a browser"
+	@echo "make e2e                       drive the three sites of the running stack in a browser, then delete its accounts"
 	@echo "make k8s-up | k8s-down         start or delete the local minikube cluster, profile jaypay"
 	@echo "make k8s-smoke                 drive the cluster end to end through its gateway"
 	@echo "make k8s-gitops-check          prove that Argo CD follows a commit and reverts a manual change"
@@ -90,7 +90,7 @@ scan-images:
 
 push:
 	@test -n "$(TAG)" || { echo "usage: make push TAG=<tag>"; exit 2; }
-	@for name in $(IMAGES); do \
+	@for name in $(filter-out gateway,$(IMAGES)); do \
 	  docker tag jaypay/$$name $(REGISTRY)/jaypay-$$name:$(TAG) && \
 	  docker push $(REGISTRY)/jaypay-$$name:$(TAG) || exit 1; \
 	done
@@ -99,7 +99,7 @@ ARCHITECTURES ?= amd64 arm64
 
 push-manifest:
 	@test -n "$(TAG)" || { echo "usage: make push-manifest TAG=<tag>"; exit 2; }
-	@for name in $(IMAGES); do \
+	@for name in $(filter-out gateway,$(IMAGES)); do \
 	  docker buildx imagetools create --tag $(REGISTRY)/jaypay-$$name:$(TAG) \
 	    $(foreach arch,$(ARCHITECTURES),$(REGISTRY)/jaypay-$$name:$(TAG)-$(arch)) || exit 1; \
 	done
