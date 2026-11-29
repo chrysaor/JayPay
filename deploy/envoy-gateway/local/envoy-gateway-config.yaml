@@ -34,3 +34,4 @@ data:
         redis:
           url: valkey.envoy-gateway-system.svc.cluster.local:6379
       failClosed: false
+      timeout: 250ms

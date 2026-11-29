@@ -6,7 +6,7 @@
 
 ## Cause
 
-One call from the proxy to the rate limit service failed, and with `failClosed: false` the proxy let that sign-up through without counting it, as decision [0053](../decisions/0053-rate-limit-fails-open-in-sight.md) keeps it. Why the call failed was not found. The log of the rate limit service showed no error in that minute. The source and the settings leave these paths:
+One call from the proxy to the rate limit service failed, and with `failClosed: false` the proxy let that sign-up through without counting it, as decision [0053](../decisions/0053-rate-limit-fails-open-in-sight.md) keeps it. Why the call failed was not found in #290. The log of the rate limit service showed no error in that minute. The source and the settings left these paths, and [#302](https://github.com/chrysaor/JayPay/issues/302) observed the first: on a fresh cluster 2 of 105 calls to the rate limit service timed out, with no failed connection and no reset, and both requests were let through uncounted. With a timeout of 250 ms the same 105 calls left no timeout.
 
 - The timeout of the call. `deploy/envoy-gateway/local/envoy-gateway-config.yaml` sets no `rateLimit.timeout`. Envoy Gateway 1.10.0 then sets no timeout on the filter, and the rate limit filter of Envoy gives up after its default of 20 ms. A call that takes longer on a busy node fails on the side of the proxy only, which fits a log without an error.
 - A restart of the rate limit service. Its container has a memory limit of 64 MiB and a CPU request of 20m, and a call that reaches it while it starts or after it was killed fails.
@@ -18,7 +18,7 @@ The limit step of `scripts/smoke.sh` took every sign-up as counted, while the ga
 
 ## Fix
 
-[#290](https://github.com/chrysaor/JayPay/issues/290): Prometheus scrapes the rate limit counters of every proxy and raises `GatewayRateLimitFailedOpen` when a failed call lets a request through, and the smoke test tells a request let through by a failed call from a limit that did not hold.
+[#290](https://github.com/chrysaor/JayPay/issues/290): Prometheus scrapes the rate limit counters of every proxy and raises `GatewayRateLimitFailedOpen` when a failed call lets a request through, and the smoke test tells a request let through by a failed call from a limit that did not hold. [#302](https://github.com/chrysaor/JayPay/issues/302): the call has a timeout of 250 ms.
 
 ## What changed so it is caught next time
 
