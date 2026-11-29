@@ -4,6 +4,10 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ## [Unreleased]
 
+### Changed
+
+- The services that use PostgreSQL change their schema with Flyway when they start, from the migrations in their images, and Hibernate only checks it. A database that 0.7.0 made is taken over at version 1 on the first start and keeps its rows. `SPRING_JPA_HIBERNATE_DDL_AUTO` is gone from Compose and the chart values and is no longer read. `make verify` fails when a released migration changes or goes, or when a new one is not numbered above the released ones ([#243](https://github.com/chrysaor/JayPay/issues/243))
+
 ## [0.7.0] - 2026-11-29
 
 ### Added

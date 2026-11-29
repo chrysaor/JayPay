@@ -52,6 +52,20 @@ Drop the old column only when going back past that release is no longer needed. 
 
 Restoring a database to an earlier state is a matter of backup and recovery. The local stacks have neither.
 
+### Migrations
+
+Flyway changes the schema when a service starts, from the files in `src/main/resources/db/migration` of that service, named `V<version>__<description>.sql`. Hibernate only checks that the entities match the schema (`ddl-auto: validate`), so an entity change without its migration fails the service tests. `V1` is the schema that 0.7.0 left. A database that 0.7.0 made is taken over at version 1 and gets only the later migrations.
+
+The rules per stage:
+
+- A feature branch may rewrite its own migrations until it is merged.
+- On `develop` a migration is corrected with a new migration. A later migration may drop what the same release added.
+- A migration file that a release contains is fixed for good. `make verify STEPS=migrations` fails when it changes or goes, and when a new migration does not take a higher number than every released one of its service.
+- A release branch only adds the migrations that a fix needs.
+- The release PR lists the schema changes and the oldest release it can go back to.
+
+`SchemaUpgradeTest` in each service starts the new version on the tables and rows that the last release left, from `schema-0.7.0.sql` in its test resources, and runs every migration on them.
+
 ## Logging
 
 Each backend log line takes the level of what it tells the operator:
