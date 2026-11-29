@@ -107,6 +107,25 @@ describe('send money', () => {
     expect(form.getByRole('button', { name: 'Send money' })).toBeDisabled()
   })
 
+  test('an ID typed with leading zeros is the member of the ID without them', async () => {
+    const requests = fakeRoutes({ ...sendRoutes, [remitRoute]: { body: remittance } })
+    const user = renderApp('/send', { signedIn: true })
+
+    const form = await region('Send money')
+    await user.type(form.getByLabelText('Recipient membership ID'), '01')
+    expect(await form.findByText('This is your own ID. Send money to another member.')).toBeInTheDocument()
+
+    await user.clear(form.getByLabelText('Recipient membership ID'))
+    await user.type(form.getByLabelText('Recipient membership ID'), '002')
+    await form.findByText('Kim Minji')
+    await user.type(form.getByLabelText('Amount'), '5000')
+    await user.click(form.getByRole('button', { name: 'Send money' }))
+
+    await form.findByRole('status')
+    expect(jsonBody(remittanceRequests(requests)[0])).toMatchObject({ toMembershipId: '2' })
+    expect(requests.filter((r) => r.url.endsWith('/name')).map((r) => r.url)).toEqual(['/api/membership/memberships/2/name'])
+  })
+
   test('sends money to a bank account', async () => {
     const requests = fakeRoutes({
       ...sendRoutes,
