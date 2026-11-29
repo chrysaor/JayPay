@@ -1219,10 +1219,11 @@ for write in \
   esac
 done
 
-log "Grafana lists the alerts for requests that the gateway lets through uncounted and for stopped payouts"
+log "Grafana lists the alerts for requests that the gateway lets through uncounted, for stopped payouts and for a ledger that does not reconcile"
 request "the alert rules of Prometheus in Grafana" GET "$grafana/api/prometheus/prometheus/api/v1/rules" "$(hex 16)"
-grafana_lists_rule GatewayRateLimitFailedOpen || fail "Grafana does not list the alert GatewayRateLimitFailedOpen of Prometheus: $(response)"
-grafana_lists_rule SettlementPayoutsStopped || fail "Grafana does not list the alert SettlementPayoutsStopped of Prometheus: $(response)"
+for rule in GatewayRateLimitFailedOpen SettlementPayoutsStopped LedgerDoesNotReconcile LedgerEntryUnbalanced LedgerNotReconciled; do
+  grafana_lists_rule "$rule" || fail "Grafana does not list the alert $rule of Prometheus: $(response)"
+done
 
 log "the ClickHouse user behind Grafana reads the telemetry but cannot change it"
 [ "$(as_grafana_reader "SELECT count() > 0 FROM otel_logs")" = 200 ] && [ "$(cat "$work/body")" = 1 ] ||
