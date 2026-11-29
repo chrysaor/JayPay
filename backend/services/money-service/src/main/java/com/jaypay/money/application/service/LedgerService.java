@@ -7,7 +7,9 @@ import com.jaypay.money.application.port.out.LedgerPort;
 import com.jaypay.money.domain.LedgerAccount;
 import com.jaypay.money.domain.LedgerEntry;
 import com.jaypay.money.domain.LedgerReconciliation;
+import com.jaypay.money.domain.PayoutNotRecordedException;
 import com.jaypay.money.domain.PayoutRecordedOtherwiseException;
+import com.jaypay.money.domain.RequestId;
 import lombok.RequiredArgsConstructor;
 
 import jakarta.transaction.Transactional;
@@ -31,6 +33,17 @@ public class LedgerService implements LedgerUseCase {
         if (!ledgerPort.record(payout) && !ledgerPort.find(payout.key()).orElseThrow().equals(payout)) {
             throw new PayoutRecordedOtherwiseException(command.paymentId());
         }
+    }
+
+    @Override
+    public void confirmPayout(String paymentId) {
+        LedgerEntry payout = ledgerPort.find(LedgerEntry.payoutKey(paymentId)).orElseThrow(() -> new PayoutNotRecordedException(paymentId));
+        payout.confirmedByTheBank().ifPresent(ledgerPort::record);
+    }
+
+    @Override
+    public void confirmTransfer(RequestId debitRequestId) {
+        ledgerPort.find(debitRequestId.value()).flatMap(LedgerEntry::confirmedByTheBank).ifPresent(ledgerPort::record);
     }
 
     @Override

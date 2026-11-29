@@ -11,6 +11,8 @@ public interface ChangeMoneyUseCase {
 
     MoneyChangingRequest decreaseMoney(ChangeMoneyCommand command);
 
+    MoneyChangingRequest transferToBankAccount(ChangeMoneyCommand command);
+
     MoneyChangingRequest payMerchant(ChangeMoneyCommand command, Payee payee);
 
     MoneyChangingRequest refundMoney(RefundMoneyCommand command);

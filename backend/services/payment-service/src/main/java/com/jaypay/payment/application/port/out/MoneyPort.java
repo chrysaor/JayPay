@@ -11,6 +11,8 @@ public interface MoneyPort {
 
     boolean recordPayout(Payment payment);
 
+    boolean confirmPayout(Payment payment);
+
     Optional<Reconciliation> reconcile();
 
     enum Debit {

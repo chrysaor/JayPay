@@ -47,7 +47,8 @@ class LedgerTest {
     private static final int CONCURRENT_REQUESTS = 16;
     private static final AtomicLong MEMBERS = new AtomicLong(60000);
     private static final AtomicLong PAYMENTS = new AtomicLong(60000);
-    private static final List<String> ACCOUNTS = List.of("bank", "wallets", "merchantPayables", "feeRevenue", "walletBalances", "difference");
+    private static final List<String> ACCOUNTS = List.of("bank", "wallets", "merchantPayables", "feeRevenue", "walletBalances", "difference",
+            "directTopUpClearing.balance", "bankTransferClearing.balance");
     private static final HttpServer MEMBERSHIP = startMembershipService();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -73,13 +74,27 @@ class LedgerTest {
     }
 
     @Test
-    void aTopUpMovesMoneyFromTheBankIntoTheWallet() throws Exception {
+    void aDirectTopUpComesOutOfTheDirectTopUpClearingAndNotOutOfTheBank() throws Exception {
         JsonNode before = reconciliation();
 
         change("/money/increase", UUID.randomUUID().toString(), member(), 10000);
 
-        assertThat(changeSince(before)).isEqualTo(Map.of("bank", 10000L, "wallets", 10000L, "merchantPayables", 0L,
-                "feeRevenue", 0L, "walletBalances", 10000L, "difference", 0L));
+        JsonNode after = reconciliation();
+        assertThat(changeSince(before)).isEqualTo(changes("wallets", 10000L, "walletBalances", 10000L, "directTopUpClearing.balance", 10000L));
+        assertThat(after.at("/directTopUpClearing/items").asLong()).isEqualTo(before.at("/directTopUpClearing/items").asLong() + 1);
+        assertThat(after.at("/directTopUpClearing/oldestItemAgeSeconds").isIntegralNumber()).isTrue();
+    }
+
+    @Test
+    void anIncreaseNamedAsTheCreditOfARemittanceWithoutItsDebitIsADirectTopUp() throws Exception {
+        String remittance = UUID.randomUUID().toString();
+        change("/money/decrease", "remittance-" + remittance + "-decrease", memberWithBalance(5000), 1999);
+        JsonNode before = reconciliation();
+
+        change("/money/increase", "remittance-" + UUID.randomUUID() + "-increase", member(), 2000);
+        change("/money/increase", "remittance-" + remittance + "-increase", member(), 2000);
+
+        assertThat(changeSince(before)).isEqualTo(changes("wallets", 4000L, "walletBalances", 4000L, "directTopUpClearing.balance", 4000L));
     }
 
     @Test
@@ -90,12 +105,11 @@ class LedgerTest {
         JsonNode paid = pay(UUID.randomUUID().toString(), payer, member(), 3000, "90");
 
         assertThat(paid.get("moneyChangingResultStatus").asInt()).isEqualTo(1);
-        assertThat(changeSince(before)).isEqualTo(Map.of("bank", 0L, "wallets", -3000L, "merchantPayables", 2910L,
-                "feeRevenue", 90L, "walletBalances", -3000L, "difference", 0L));
+        assertThat(changeSince(before)).isEqualTo(changes("wallets", -3000L, "merchantPayables", 2910L, "feeRevenue", 90L, "walletBalances", -3000L));
     }
 
     @Test
-    void aPayoutMovesMoneyFromThePayablesOfTheMerchantOutOfTheBankOnce() throws Exception {
+    void aPayoutTheBankDidNotAnswerWaitsInTheBankTransferClearingAndLeavesTheBankOnceWhenTheBankConfirmsIt() throws Exception {
         String merchant = member();
         String debit = UUID.randomUUID().toString();
         pay(debit, memberWithBalance(10000), merchant, 3000, "90");
@@ -106,9 +120,82 @@ class LedgerTest {
         assertThat(payout(paymentId, debit, merchant, 2910)).isEqualTo(recorded);
 
         assertThat(recorded.get("paymentId").asText()).isEqualTo(paymentId);
-        assertThat(changeSince(before)).isEqualTo(Map.of("bank", -2910L, "wallets", 0L, "merchantPayables", -2910L,
-                "feeRevenue", 0L, "walletBalances", 0L, "difference", 0L));
+        assertThat(changeSince(before)).isEqualTo(changes("merchantPayables", -2910L, "bankTransferClearing.balance", 2910L));
+        assertThat(reconciliation().at("/bankTransferClearing/items").asLong()).isEqualTo(before.at("/bankTransferClearing/items").asLong() + 1);
+
+        JsonNode confirmed = confirmPayout(paymentId);
+        assertThat(confirmPayout(paymentId)).isEqualTo(confirmed);
+
+        assertThat(confirmed.get("paymentId").asText()).isEqualTo(paymentId);
+        assertThat(changeSince(before)).isEqualTo(changes("bank", -2910L, "merchantPayables", -2910L));
+        assertThat(reconciliation().at("/bankTransferClearing/items").asLong()).isEqualTo(before.at("/bankTransferClearing/items").asLong());
         assertThat(payablesOf(merchant)).isZero();
+    }
+
+    @Test
+    void theOldestItemOfAClearingAccountIsReportedWithItsAge() throws Exception {
+        String merchant = member();
+        String debit = UUID.randomUUID().toString();
+        pay(debit, memberWithBalance(10000), merchant, 3000, "90");
+        String paymentId = String.valueOf(PAYMENTS.incrementAndGet());
+        payout(paymentId, debit, merchant, 2910);
+
+        database.update("UPDATE ledger_entry SET recorded_at = now() - interval '3650 days' WHERE entry_key = ?", "payout:" + paymentId);
+
+        assertThat(reconciliation().at("/bankTransferClearing/oldestItemAgeSeconds").asLong()).isGreaterThanOrEqualTo(3650L * 24 * 3600);
+        confirmPayout(paymentId);
+        assertThat(reconciliation().at("/bankTransferClearing/oldestItemAgeSeconds").asLong(0)).isLessThan(3650L * 24 * 3600);
+    }
+
+    @Test
+    void refusesToConfirmAPayoutThatWasNotRecordedAndChangesNothing() throws Exception {
+        JsonNode before = reconciliation();
+
+        HttpResponse<String> refused = post("/ledger/payouts/confirm", "{\"paymentId\":\"" + PAYMENTS.incrementAndGet() + "\"}");
+
+        assertThat(refused.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(refused.body()).get("error").asText()).isEqualTo("PAYOUT_NOT_RECORDED");
+        assertThat(changeSince(before)).allSatisfy((account, change) -> assertThat(change).as(account).isZero());
+    }
+
+    @Test
+    void aTransferToABankAccountWaitsInTheBankTransferClearingAndLeavesTheBankOnceWhenTheBankConfirmsIt() throws Exception {
+        String sender = memberWithBalance(5000);
+        String debit = "remittance-" + UUID.randomUUID() + "-decrease";
+        JsonNode before = reconciliation();
+
+        transfer(debit, sender, 2000);
+
+        assertThat(changeSince(before)).isEqualTo(changes("wallets", -2000L, "walletBalances", -2000L, "bankTransferClearing.balance", 2000L));
+
+        assertThat(confirmTransfer(debit).get("requestId").asText()).isEqualTo(debit);
+        confirmTransfer(debit);
+
+        assertThat(changeSince(before)).isEqualTo(changes("bank", -2000L, "wallets", -2000L, "walletBalances", -2000L));
+    }
+
+    @Test
+    void aTransferTheBankRefusedLeavesTheBankTransferClearingWithItsRefund() throws Exception {
+        String sender = memberWithBalance(5000);
+        String debit = "remittance-" + UUID.randomUUID() + "-decrease";
+        JsonNode before = reconciliation();
+
+        transfer(debit, sender, 2000);
+        refund(UUID.randomUUID().toString(), debit);
+
+        assertThat(changeSince(before)).allSatisfy((account, change) -> assertThat(change).as(account).isZero());
+    }
+
+    @Test
+    void confirmingADecreaseThatIsNoTransferToABankAccountMovesNothing() throws Exception {
+        String debit = UUID.randomUUID().toString();
+        change("/money/decrease", debit, memberWithBalance(5000), 2000);
+        JsonNode before = reconciliation();
+
+        confirmTransfer(debit);
+        confirmTransfer(UUID.randomUUID().toString());
+
+        assertThat(changeSince(before)).allSatisfy((account, change) -> assertThat(change).as(account).isZero());
     }
 
     @Test
@@ -120,6 +207,7 @@ class LedgerTest {
         JsonNode recorded = payout(paymentId, "payment-" + paymentId + "-decrease", merchant, 2910);
         long linesOfTheFirstPayout = payablesLinesOf(merchant);
         assertThat(payout(paymentId, "payment-" + paymentId + "-decrease", merchant, 2910)).isEqualTo(recorded);
+        confirmPayout(paymentId);
 
         assertThat(changeSince(before)).allSatisfy((account, change) -> assertThat(change).as(account).isZero());
         assertThat(payablesOf(merchant)).isZero();
@@ -131,9 +219,11 @@ class LedgerTest {
         String merchant = member();
         String debit = UUID.randomUUID().toString();
         change("/money/decrease", debit, memberWithBalance(5000), 3000);
+        String paymentId = String.valueOf(PAYMENTS.incrementAndGet());
         JsonNode before = reconciliation();
 
-        payout(String.valueOf(PAYMENTS.incrementAndGet()), debit, merchant, 2910);
+        payout(paymentId, debit, merchant, 2910);
+        confirmPayout(paymentId);
 
         assertThat(changeSince(before)).allSatisfy((account, change) -> assertThat(change).as(account).isZero());
         assertThat(payablesOf(merchant)).isZero();
@@ -183,12 +273,13 @@ class LedgerTest {
     }
 
     @Test
-    void aDecreaseWithoutAMerchantSendsTheMoneyOutOfTheBankAndAnIncreaseBringsItBack() throws Exception {
+    void theDebitOfARemittanceSendsTheMoneyOutOfTheBankAndItsCreditBringsItBack() throws Exception {
         String sender = memberWithBalance(5000);
+        String remittance = UUID.randomUUID().toString();
         JsonNode before = reconciliation();
 
-        change("/money/decrease", UUID.randomUUID().toString(), sender, 2000);
-        change("/money/increase", UUID.randomUUID().toString(), member(), 2000);
+        change("/money/decrease", "remittance-" + remittance + "-decrease", sender, 2000);
+        change("/money/increase", "remittance-" + remittance + "-increase", member(), 2000);
 
         assertThat(changeSince(before)).allSatisfy((account, change) -> assertThat(change).as(account).isZero());
     }
@@ -202,8 +293,7 @@ class LedgerTest {
 
         refund(UUID.randomUUID().toString(), decrease);
 
-        assertThat(changeSince(before)).isEqualTo(Map.of("bank", 0L, "wallets", 3000L, "merchantPayables", -2910L,
-                "feeRevenue", -90L, "walletBalances", 3000L, "difference", 0L));
+        assertThat(changeSince(before)).isEqualTo(changes("wallets", 3000L, "merchantPayables", -2910L, "feeRevenue", -90L, "walletBalances", 3000L));
     }
 
     @Test
@@ -226,8 +316,7 @@ class LedgerTest {
 
         concurrently(() -> pay(requestId, payer, merchant, 3000, "90"));
 
-        assertThat(changeSince(before)).isEqualTo(Map.of("bank", 0L, "wallets", -3000L, "merchantPayables", 2910L,
-                "feeRevenue", 90L, "walletBalances", -3000L, "difference", 0L));
+        assertThat(changeSince(before)).isEqualTo(changes("wallets", -3000L, "merchantPayables", 2910L, "feeRevenue", 90L, "walletBalances", -3000L));
     }
 
     @RepeatedTest(5)
@@ -239,9 +328,9 @@ class LedgerTest {
         JsonNode before = reconciliation();
 
         concurrently(() -> payout(paymentId, debit, merchant, 2910));
+        concurrently(() -> confirmPayout(paymentId));
 
-        assertThat(changeSince(before)).isEqualTo(Map.of("bank", -2910L, "wallets", 0L, "merchantPayables", -2910L,
-                "feeRevenue", 0L, "walletBalances", 0L, "difference", 0L));
+        assertThat(changeSince(before)).isEqualTo(changes("bank", -2910L, "merchantPayables", -2910L));
         assertThat(payablesOf(merchant)).isZero();
     }
 
@@ -252,6 +341,7 @@ class LedgerTest {
         JsonNode before = reconciliation();
 
         concurrently(() -> payout(paymentId, "payment-" + paymentId + "-decrease", merchant, 2910));
+        concurrently(() -> confirmPayout(paymentId));
 
         assertThat(changeSince(before)).allSatisfy((account, change) -> assertThat(change).as(account).isZero());
         assertThat(payablesOf(merchant)).isZero();
@@ -269,8 +359,7 @@ class LedgerTest {
         assertThat(changeMoneyUseCase.finishRecharging(new RequestId(requestId))).isTrue();
         assertThat(changeMoneyUseCase.finishRecharging(new RequestId(requestId))).isTrue();
 
-        assertThat(changeSince(before)).isEqualTo(Map.of("bank", 700L, "wallets", 700L, "merchantPayables", 0L,
-                "feeRevenue", 0L, "walletBalances", 700L, "difference", 0L));
+        assertThat(changeSince(before)).isEqualTo(changes("bank", 700L, "wallets", 700L, "walletBalances", 700L));
     }
 
     @Test
@@ -282,8 +371,7 @@ class LedgerTest {
         try {
             JsonNode after = reconciliation();
 
-            assertThat(changeSince(before)).isEqualTo(Map.of("bank", 0L, "wallets", 0L, "merchantPayables", 0L,
-                    "feeRevenue", 0L, "walletBalances", 500L, "difference", -500L));
+            assertThat(changeSince(before)).isEqualTo(changes("walletBalances", 500L, "difference", -500L));
             assertThat(after.get("mismatchedWalletCount").asLong()).isEqualTo(before.get("mismatchedWalletCount").asLong() + 1);
             assertThat(mismatchOf(after, member)).isEqualTo(Map.of("walletBalance", 4500L, "ledgerBalance", 4000L));
         } finally {
@@ -312,9 +400,22 @@ class LedgerTest {
         JsonNode after = reconciliation();
         Map<String, Long> change = new HashMap<>();
         for (String account : ACCOUNTS) {
-            change.put(account, after.get(account).asLong() - before.get(account).asLong());
+            String pointer = "/" + account.replace('.', '/');
+            assertThat(after.at(pointer).isIntegralNumber()).as(account).isTrue();
+            change.put(account, after.at(pointer).asLong() - before.at(pointer).asLong());
         }
         return change;
+    }
+
+    private static Map<String, Long> changes(Object... accountsAndChanges) {
+        Map<String, Long> changes = new HashMap<>();
+        for (String account : ACCOUNTS) {
+            changes.put(account, 0L);
+        }
+        for (int i = 0; i < accountsAndChanges.length; i += 2) {
+            changes.put((String) accountsAndChanges[i], (Long) accountsAndChanges[i + 1]);
+        }
+        return changes;
     }
 
     private JsonNode reconciliation() throws Exception {
@@ -347,6 +448,25 @@ class LedgerTest {
 
     private JsonNode payout(String paymentId, String debitRequestId, String merchant, long amount) throws Exception {
         HttpResponse<String> response = post("/ledger/payouts", payoutBody(paymentId, debitRequestId, merchant, String.valueOf(amount)));
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        return JSON.readTree(response.body());
+    }
+
+    private JsonNode confirmPayout(String paymentId) throws Exception {
+        HttpResponse<String> response = post("/ledger/payouts/confirm", "{\"paymentId\":\"" + paymentId + "\"}");
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        return JSON.readTree(response.body());
+    }
+
+    private void transfer(String requestId, String sender, long amount) throws Exception {
+        HttpResponse<String> response = post("/money/decrease", "{\"requestId\":\"" + requestId + "\",\"targetMembershipId\":\"" + sender
+                + "\",\"amount\":" + amount + ",\"bankTransfer\":true}");
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        assertThat(JSON.readTree(response.body()).get("moneyChangingResultStatus").asInt()).isEqualTo(1);
+    }
+
+    private JsonNode confirmTransfer(String requestId) throws Exception {
+        HttpResponse<String> response = post("/ledger/transfers/confirm", "{\"requestId\":\"" + requestId + "\"}");
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         return JSON.readTree(response.body());
     }

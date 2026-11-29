@@ -23,18 +23,35 @@ public class MoneyServiceAdapter implements WalletPort {
     }
 
     @Override
-    public Outcome decrease(String requestId, String membershipId, long amount) {
-        return change("decrease", requestId, new MoneyChangingRequest(requestId, membershipId, amount));
+    public Outcome decrease(String requestId, String membershipId, long amount, boolean toBankAccount) {
+        return change("decrease", requestId, new MoneyChangingRequest(requestId, membershipId, amount, toBankAccount));
     }
 
     @Override
     public Outcome increase(String requestId, String membershipId, long amount) {
-        return change("increase", requestId, new MoneyChangingRequest(requestId, membershipId, amount));
+        return change("increase", requestId, new MoneyChangingRequest(requestId, membershipId, amount, false));
     }
 
     @Override
     public Outcome refund(String requestId, String refundedRequestId) {
         return change("refund", requestId, new RefundRequest(requestId, refundedRequestId));
+    }
+
+    @Override
+    public boolean confirmTransfer(String debitRequestId) {
+        try {
+            TransferConfirmation confirmed = commonHttpClient.post(
+                    String.join("/", moneyServiceUrl, "ledger", "transfers", "confirm"),
+                    new TransferConfirmation(debitRequestId),
+                    TransferConfirmation.class).body();
+            if (confirmed != null && debitRequestId.equals(confirmed.requestId())) {
+                return true;
+            }
+            log.warn("money-service did not confirm the transfer of {} in the ledger: {}", debitRequestId, confirmed);
+        } catch (RuntimeException e) {
+            log.warn("money-service did not answer the confirmation of the transfer of {}", debitRequestId, e);
+        }
+        return false;
     }
 
     private Outcome change(String direction, String requestId, Object request) {
@@ -58,7 +75,10 @@ public class MoneyServiceAdapter implements WalletPort {
         return Outcome.UNCONFIRMED;
     }
 
-    record MoneyChangingRequest(String requestId, String targetMembershipId, long amount) {
+    record MoneyChangingRequest(String requestId, String targetMembershipId, long amount, boolean bankTransfer) {
+    }
+
+    record TransferConfirmation(String requestId) {
     }
 
     record RefundRequest(String requestId, String refundedRequestId) {

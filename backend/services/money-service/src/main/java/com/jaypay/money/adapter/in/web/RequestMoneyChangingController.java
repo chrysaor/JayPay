@@ -36,7 +36,7 @@ public class RequestMoneyChangingController {
         ChangeMoneyCommand command = moneyChangingCommands.parse(request);
         return MoneyChangingResultDetail.of(moneyChangingCommands.payee(request, command)
                 .map(payee -> changeMoneyUseCase.payMerchant(command, payee))
-                .orElseGet(() -> changeMoneyUseCase.decreaseMoney(command)));
+                .orElseGet(() -> Boolean.TRUE.equals(request.bankTransfer()) ?changeMoneyUseCase.transferToBankAccount(command) : changeMoneyUseCase.decreaseMoney(command)));
     }
 
     @PostMapping(path = "/money/refund")
