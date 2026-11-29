@@ -69,10 +69,18 @@ public class CommonHttpClient {
                 .POST(HttpRequest.BodyPublishers.ofString(body)), JSON.constructType(responseType));
     }
 
+    public HttpReply<String> getWithBearer(String url, String bearerToken) {
+        return sendWithBearer(request(url).GET(), bearerToken);
+    }
+
     public HttpReply<String> postWithBearer(String url, String bearerToken, Object body) {
+        return sendWithBearer(jsonPost(url, body), bearerToken);
+    }
+
+    private HttpReply<String> sendWithBearer(HttpRequest.Builder request, String bearerToken) {
         try {
             HttpResponse<String> response = httpClient.send(
-                    jsonPost(url, body).header("Authorization", "Bearer " + bearerToken).build(), HttpResponse.BodyHandlers.ofString());
+                    request.header("Authorization", "Bearer " + bearerToken).build(), HttpResponse.BodyHandlers.ofString());
             return new HttpReply<>(response.statusCode(), response.body());
         } catch (IOException e) {
             throw new UncheckedIOException(e);

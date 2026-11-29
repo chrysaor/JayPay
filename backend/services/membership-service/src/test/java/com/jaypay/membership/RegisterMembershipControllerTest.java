@@ -1,5 +1,6 @@
 package com.jaypay.membership;
 
+import com.jaypay.membership.domain.AccountOutcomeUnknownException;
 import com.jaypay.membership.domain.AccountRefusedException;
 import com.jaypay.membership.domain.AccountsNotAvailableException;
 import com.jaypay.membership.domain.AccountsRefuseTheServiceException;
@@ -23,6 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import javax.sql.DataSource;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,6 +39,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -234,6 +237,46 @@ class RegisterMembershipControllerTest {
                 .andExpect(jsonPath("$.error").value("ACCOUNTS_NOT_AVAILABLE"));
 
         assertThat(membersAt(address)).isZero();
+    }
+
+    @Test
+    void aSignUpWhoseAccountRequestWasNotAnsweredButCreatedTheAccountGoesThrough() throws Exception {
+        String address = "address-" + UUID.randomUUID();
+        doThrow(new AccountOutcomeUnknownException(new IOException("timed out"))).when(customerAccountPort).createAccount(any());
+        when(customerAccountPort.hasAccount(any())).thenReturn(true);
+
+        register(address, "a-password")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.membershipId").value(String.valueOf(memberAt(address))));
+
+        verify(customerAccountPort).hasAccount(String.valueOf(memberAt(address)));
+    }
+
+    @Test
+    void aSignUpWhoseAccountRequestWasNotAnsweredAndMadeNoAccountAnswers503AndLeavesNoMember() throws Exception {
+        String address = "address-" + UUID.randomUUID();
+        doThrow(new AccountOutcomeUnknownException(new IOException("timed out"))).when(customerAccountPort).createAccount(any());
+        when(customerAccountPort.hasAccount(any())).thenReturn(false);
+
+        register(address, "a-password")
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("ACCOUNTS_NOT_AVAILABLE"));
+
+        assertThat(membersAt(address)).isZero();
+    }
+
+    @Test
+    void aSignUpWhoseAccountCannotBeFoundOrRuledOutAnswers503NotConfirmedAndKeepsTheMemberTheAccountMayName() throws Exception {
+        String address = "address-" + UUID.randomUUID();
+        doThrow(new AccountOutcomeUnknownException(new IOException("timed out"))).when(customerAccountPort).createAccount(any());
+        when(customerAccountPort.hasAccount(any())).thenThrow(new AccountsNotAvailableException("no answer"));
+
+        register(address, "a-password")
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("ACCOUNT_NOT_CONFIRMED"))
+                .andExpect(jsonPath("$.message").value(not(containsString("nobody"))));
+
+        assertThat(membersAt(address)).isOne();
     }
 
     @Test

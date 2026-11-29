@@ -1,6 +1,7 @@
 package com.jaypay.membership.adapter.out.keycloak;
 
 import com.jaypay.common.CommonHttpClient;
+import com.jaypay.membership.domain.AccountOutcomeUnknownException;
 import com.jaypay.membership.domain.AccountRefusedException;
 import com.jaypay.membership.domain.AccountsNotAvailableException;
 import com.jaypay.membership.domain.AccountsRefuseTheServiceException;
@@ -20,6 +21,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -33,9 +37,14 @@ class KeycloakAccountAdapterTest {
     private final List<String> tokenRequests = new ArrayList<>();
     private final List<String> userRequests = new ArrayList<>();
     private final List<String> userAuthorizations = new ArrayList<>();
+    private final List<String> lookups = new ArrayList<>();
+    private final CountDownLatch release = new CountDownLatch(1);
     private int tokenStatus = 200;
     private int userStatus = 201;
     private String userAnswer = "";
+    private boolean userAnswersLate;
+    private int lookupStatus = 200;
+    private String lookupAnswer = "[]";
 
     @BeforeEach
     void startKeycloak() throws IOException {
@@ -46,17 +55,27 @@ class KeycloakAccountAdapterTest {
         });
         keycloak.createContext("/admin/realms/customer/users", exchange -> {
             userAuthorizations.add(exchange.getRequestHeaders().getFirst("Authorization"));
+            if (exchange.getRequestMethod().equals("GET")) {
+                lookups.add(exchange.getRequestURI().getQuery());
+                answer(exchange, lookupStatus, lookupAnswer);
+                return;
+            }
             userRequests.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            if (userAnswersLate) {
+                awaitRelease();
+            }
             answer(exchange, userStatus, userAnswer);
         });
+        keycloak.setExecutor(Executors.newCachedThreadPool());
         keycloak.start();
         adapter = new KeycloakAccountAdapter(
-                new CommonHttpClient(new SimpleMeterRegistry(), ObservationRegistry.NOOP, Duration.ofSeconds(2), Duration.ofSeconds(5)),
+                new CommonHttpClient(new SimpleMeterRegistry(), ObservationRegistry.NOOP, Duration.ofSeconds(1), Duration.ofMillis(300)),
                 "http://localhost:" + keycloak.getAddress().getPort(), "customer", "jaypay-membership-service", "client-secret");
     }
 
     @AfterEach
     void stopKeycloak() {
+        release.countDown();
         keycloak.stop(0);
     }
 
@@ -151,6 +170,57 @@ class KeycloakAccountAdapterTest {
         keycloak.stop(0);
 
         assertThatThrownBy(() -> adapter.createAccount(KIM)).isInstanceOf(AccountsNotAvailableException.class);
+    }
+
+    @Test
+    void anAccountRequestThatIsNotAnsweredInTimeMayHaveCreatedTheAccount() {
+        userAnswersLate = true;
+
+        assertThatThrownBy(() -> adapter.createAccount(KIM)).isInstanceOf(AccountOutcomeUnknownException.class);
+        assertThat(userRequests).hasSize(1);
+    }
+
+    @Test
+    void findsTheAccountThatNamesTheMember() {
+        lookupAnswer = "[{\"id\":\"u1\",\"attributes\":{\"membership_id\":[\"420\"]}},{\"id\":\"u2\",\"attributes\":{\"membership_id\":[\"42\"]}}]";
+
+        assertThat(adapter.hasAccount("42")).isTrue();
+        assertThat(lookups).containsExactly("briefRepresentation=false&q=membership_id:42");
+        assertThat(userAuthorizations).containsExactly("Bearer service-token");
+    }
+
+    @Test
+    void anAccountOfAnotherMemberIsNotTheAccountOfTheMember() {
+        lookupAnswer = "[{\"id\":\"u1\",\"attributes\":{\"membership_id\":[\"420\"]}}]";
+
+        assertThat(adapter.hasAccount("42")).isFalse();
+    }
+
+    @Test
+    void noAccountNamesTheMember() {
+        assertThat(adapter.hasAccount("42")).isFalse();
+    }
+
+    @Test
+    void aLookupAnsweredWith5xxIsNotAnAnswer() {
+        lookupStatus = 503;
+
+        assertThatThrownBy(() -> adapter.hasAccount("42")).isInstanceOf(AccountsNotAvailableException.class);
+    }
+
+    @Test
+    void aLookupThatRefusesTheServiceIsARefusalOfTheService() {
+        lookupStatus = 403;
+
+        assertThatThrownBy(() -> adapter.hasAccount("42")).isInstanceOf(AccountsRefuseTheServiceException.class);
+    }
+
+    private void awaitRelease() {
+        try {
+            release.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void answer(com.sun.net.httpserver.HttpExchange exchange, int status, String body) throws IOException {

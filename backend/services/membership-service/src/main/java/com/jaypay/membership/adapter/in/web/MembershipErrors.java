@@ -1,5 +1,6 @@
 package com.jaypay.membership.adapter.in.web;
 
+import com.jaypay.membership.domain.AccountOutcomeUnknownException;
 import com.jaypay.membership.domain.AccountRefusedException;
 import com.jaypay.membership.domain.AccountsNotAvailableException;
 import com.jaypay.membership.domain.AccountsRefuseTheServiceException;
@@ -33,6 +34,13 @@ class MembershipErrors {
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     Error notAvailable(AccountsNotAvailableException notAvailable) {
         return new Error("ACCOUNTS_NOT_AVAILABLE", "The account could not be created, so nobody was signed up. Send the same request again.");
+    }
+
+    @ExceptionHandler
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    Error notConfirmed(AccountOutcomeUnknownException unknown) {
+        return new Error("ACCOUNT_NOT_CONFIRMED",
+                "The sign-in service did not answer in time, so it is not known whether it took the request. Send the same request again.");
     }
 
     @ExceptionHandler

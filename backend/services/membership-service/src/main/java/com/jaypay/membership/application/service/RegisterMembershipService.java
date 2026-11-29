@@ -7,6 +7,8 @@ import com.jaypay.membership.application.port.out.CustomerAccountPort;
 import com.jaypay.membership.application.port.out.EncryptionPort;
 import com.jaypay.membership.application.port.out.NewCustomerAccount;
 import com.jaypay.membership.application.port.out.RegisterMembershipPort;
+import com.jaypay.membership.domain.AccountOutcomeUnknownException;
+import com.jaypay.membership.domain.AccountsNotAvailableException;
 import com.jaypay.membership.domain.Membership;
 import lombok.RequiredArgsConstructor;
 
@@ -31,6 +33,11 @@ public class RegisterMembershipService implements RegisterMembershipUseCase {
         try {
             customerAccountPort.createAccount(
                     new NewCustomerAccount(membershipId.getMembershipId(), command.email(), command.name(), command.password()));
+        } catch (AccountOutcomeUnknownException unknown) {
+            if (!accountWasCreated(membershipId, unknown)) {
+                registerMembershipPort.removeMembership(membershipId);
+                throw new AccountsNotAvailableException("no answer, and no account names the member");
+            }
         } catch (RuntimeException noAccount) {
             registerMembershipPort.removeMembership(membershipId);
             throw noAccount;
@@ -40,6 +47,15 @@ public class RegisterMembershipService implements RegisterMembershipUseCase {
                 membershipId, name, new Membership.MembershipEmail(command.email()), address, isValid, isCorp,
                 new Membership.MembershipRefreshToken("")
         );
+    }
+
+    private boolean accountWasCreated(Membership.MembershipId membershipId, AccountOutcomeUnknownException unknown) {
+        try {
+            return customerAccountPort.hasAccount(membershipId.getMembershipId());
+        } catch (RuntimeException lookupFailed) {
+            unknown.addSuppressed(lookupFailed);
+            throw unknown;
+        }
     }
 
 }

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jaypay.common.CommonHttpClient;
 import com.jaypay.common.HttpReply;
+import com.jaypay.membership.domain.AccountOutcomeUnknownException;
 import com.jaypay.membership.domain.AccountRefusedException;
 import com.jaypay.membership.domain.AccountsNotAvailableException;
 import com.jaypay.membership.domain.AccountsRefuseTheServiceException;
@@ -15,9 +16,14 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.ConnectException;
+import java.net.URLEncoder;
+import java.net.http.HttpConnectTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Component
 public class KeycloakAccountAdapter implements CustomerAccountPort {
@@ -44,11 +50,12 @@ public class KeycloakAccountAdapter implements CustomerAccountPort {
 
     @Override
     public void createAccount(NewCustomerAccount account) {
+        String serviceToken = serviceToken();
         HttpReply<String> reply;
         try {
-            reply = commonHttpClient.postWithBearer(usersUrl, serviceToken(), new User(account));
+            reply = commonHttpClient.postWithBearer(usersUrl, serviceToken, new User(account));
         } catch (UncheckedIOException noAnswer) {
-            throw new AccountsNotAvailableException("no answer");
+            throw unanswered(noAnswer);
         }
         if (reply.isSuccessful()) {
             return;
@@ -60,6 +67,47 @@ public class KeycloakAccountAdapter implements CustomerAccountPort {
             throw refusal(reply.body());
         }
         throw failure(reply.status(), 401, 403);
+    }
+
+    @Override
+    public boolean hasAccount(String membershipId) {
+        return findAccount(serviceToken(), membershipId).isPresent();
+    }
+
+    private Optional<JsonNode> findAccount(String serviceToken, String membershipId) {
+        String query = "?briefRepresentation=false&q=" + URLEncoder.encode("membership_id:" + membershipId, StandardCharsets.UTF_8);
+        HttpReply<String> reply;
+        try {
+            reply = commonHttpClient.getWithBearer(usersUrl + query, serviceToken);
+        } catch (UncheckedIOException noAnswer) {
+            throw new AccountsNotAvailableException("no answer");
+        }
+        if (!reply.isSuccessful()) {
+            throw failure(reply.status(), 401, 403);
+        }
+        for (JsonNode user : users(reply.body())) {
+            for (JsonNode named : user.path("attributes").path("membership_id")) {
+                if (named.asText().equals(membershipId)) {
+                    return Optional.of(user);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static JsonNode users(String body) {
+        try {
+            return JSON.readTree(body);
+        } catch (IOException unreadable) {
+            throw new AccountsNotAvailableException("an unreadable list of users");
+        }
+    }
+
+    private static RuntimeException unanswered(UncheckedIOException noAnswer) {
+        if (noAnswer.getCause() instanceof ConnectException || noAnswer.getCause() instanceof HttpConnectTimeoutException) {
+            return new AccountsNotAvailableException("no connection");
+        }
+        return new AccountOutcomeUnknownException(noAnswer);
     }
 
     private static RuntimeException failure(int status, Integer... refusalsOfTheService) {
