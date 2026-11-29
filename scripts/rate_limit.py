@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import re
 import sys
+import time
 
 SAMPLE = re.compile(r'^envoy_cluster_ratelimit_failure_mode_allowed\{(?:[^}]*,)?envoy_cluster_name="([^"]*)"[^}]*\} (\S+)$', re.MULTILINE)
 
@@ -33,6 +34,10 @@ def verdict(limit, attempts, let_through, before, after):
     return False, f"the gateway let {let_through} sign-ups through, {excess} more than {limit}, and only {calls(uncounted)} to the rate limit service failed"
 
 
+def wait_for_room(second_of_minute, room):
+    return 0 if 60 - second_of_minute >= room else 60 - second_of_minute + 2
+
+
 def optional(value):
     return int(value) if value else None
 
@@ -48,7 +53,10 @@ def main(args):
         passed, message = verdict(int(args[1]), int(args[2]), *(optional(value) for value in args[3:]))
         print(message)
         return 0 if passed else 1
-    sys.exit("usage: rate_limit.py failed-open <cluster prefix> < stats | verdict <limit> <attempts> <let through> <failed open before> <failed open after>")
+    if args[:1] == ["wait"] and len(args) == 2:
+        print(wait_for_room(time.gmtime().tm_sec, int(args[1])))
+        return 0
+    sys.exit("usage: rate_limit.py failed-open <cluster prefix> < stats | verdict <limit> <attempts> <let through> <failed open before> <failed open after> | wait <seconds of room>")
 
 
 if __name__ == "__main__":
