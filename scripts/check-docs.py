@@ -21,11 +21,10 @@ CALL_PURPOSES = {
     ("remittance-service", "money-service"): "wallet debit, credit, refund",
     ("payment-service", "membership-service"): "payer and merchant check",
     ("payment-service", "money-service"): "wallet debit",
+    ("payment-service", "banking-service"): "merchant account, firm banking",
     ("money-aggregation-service", "membership-service"): "members by address",
     ("money-aggregation-service", "money-service"): "balances",
     ("money-query-service", "membership-service"): "member address",
-    ("settlement-service", "payment-service"): "paid payments, finish settlement",
-    ("settlement-service", "banking-service"): "merchant account, firm banking",
 }
 TOPIC_PURPOSES = {
     "jaypay.flow.events": "one record for each flow step",
@@ -323,13 +322,13 @@ def request_path(m):
     lane, top, sy, sh, web_bus, admin_bus = 30, 48, 234, 48, 148, 180
     middle, bottom, sign_in_y = top + 26, top + 52, top + 72
     svg = Svg(width, height, "JayPay request path",
-              f"The gateway serves the customer site from {web['site']} on port {web['port']}, passes the sign-in of the realm {web['realm']} to Keycloak, "
+              (f"The gateway serves the customer site from {web['site']} on port {web['port']}, passes the sign-in of the realm {web['realm']} to Keycloak, "
               f"checks the customer token against the realm keys on every route but the sign-up, and forwards the API routes of its screens to "
               f"{', '.join(sorted(web_targets))}. On port {admin['port']} it serves the admin console from {admin['site']}, "
               f"passes the sign-in of the realm {admin['realm']} to Keycloak, checks the staff token and the role of every call against the realm keys, "
               f"and then forwards to {', '.join(sorted(admin_targets))}. On port {partner['port']} it serves the partner test site from "
               f"{partner['site']} and passes the sign-in of the realm {partner['realm']} to Keycloak. "
-              + " ".join(f"{b} runs a batch against {' and '.join(info[b]['calls'])}." for b in batches))
+              + " ".join(f"{b} runs a batch against {' and '.join(info[b]['calls'])}." for b in batches)).rstrip())
 
     def site_center(targets):
         return cx[row[round(sum(row.index(t) for t in targets) / len(targets) - 0.01)]]

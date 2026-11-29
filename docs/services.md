@@ -1,10 +1,10 @@
 # Services
 
-This page describes each of the ten Spring Boot services in `backend/services` the three nginx sites in `frontend/apps` and the gateway. The values in each table come from `infra/docker/compose.yaml`, `deploy/envs/local/network-policy/calls.yaml`, the service's `application.yml` and its code. `make verify` compares the host port, the memory limit and the HTTP calls of every table with those files. Every service also listens on the management port 9080, set once in `backend/libs/common/src/main/resources/jaypay-common.yml`, for health, the liveness and readiness probes and the Prometheus metrics. No host port publishes it, and in the cluster only Prometheus reaches it. The host port serves neither Actuator nor the OpenAPI pages, which springdoc serves only under the Spring profile `local`.
+This page describes each of the nine Spring Boot services in `backend/services` the three nginx sites in `frontend/apps` and the gateway. The values in each table come from `infra/docker/compose.yaml`, `deploy/envs/local/network-policy/calls.yaml`, the service's `application.yml` and its code. `make verify` compares the host port, the memory limit and the HTTP calls of every table with those files. Every service also listens on the management port 9080, set once in `backend/libs/common/src/main/resources/jaypay-common.yml`, for health, the liveness and readiness probes and the Prometheus metrics. No host port publishes it, and in the cluster only Prometheus reaches it. The host port serves neither Actuator nor the OpenAPI pages, which springdoc serves only under the Spring profile `local`.
 
 The services that use PostgreSQL get their tables from Flyway when they start, from the migrations in `src/main/resources/db/migration` of each service, and Hibernate only checks that the entities match them (`ddl-auto: validate`), both set once in `jaypay-common.yml`. A database that 0.7.0 made without Flyway is taken over at version 1 and gets only the later migrations. No migration puts a check on an enum column, so the database takes any status value and only the code checks it. Checks named on an entity, such as the `wallet` balance and the `payment` fee, stay. See decision [0048](decisions/0048-flyway-changes-the-schema-when-a-service-starts.md) and the rules in [CONTRIBUTING.md](../CONTRIBUTING.md#migrations).
 
-Each of these services keeps a fixed pool of three connections, set once as `spring.datasource.hikari.maximum-pool-size` in `jaypay-common.yml`, and Keycloak keeps up to ten. An idle connection costs PostgreSQL about 1.8 MiB, so the nine services and Keycloak hold about 37 connections at most, where the Hikari default of ten each held 93 and filled the 256 MiB limit the postgres container had then. `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE` changes the pool of one service without a new image. The limit is 512 MiB, so the shared buffers can fill with data and leave more than half of it free. `make smoke` fails when PostgreSQL uses more than 80% of its memory limit. See decisions [0033](decisions/0033-three-postgres-connections-per-service.md) and [0034](decisions/0034-postgres-memory-limit-of-512-mib.md).
+Each of these services keeps a fixed pool of three connections, set once as `spring.datasource.hikari.maximum-pool-size` in `jaypay-common.yml`, and Keycloak keeps up to ten. An idle connection costs PostgreSQL about 1.8 MiB, so the eight services and Keycloak hold about 34 connections at most. With the Hikari default of ten each, the nine services of that time held 93 and filled the 256 MiB limit the postgres container had then. `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE` changes the pool of one service without a new image. The limit is 512 MiB, so the shared buffers can fill with data and leave more than half of it free. `make smoke` fails when PostgreSQL uses more than 80% of its memory limit. See decisions [0033](decisions/0033-three-postgres-connections-per-service.md) and [0034](decisions/0034-postgres-memory-limit-of-512-mib.md).
 
 ## Log levels
 
@@ -83,7 +83,7 @@ Registered bank accounts and firm banking requests against a fake bank.
 | Memory limit | `512m` |
 | Database | PostgreSQL `banking`, tables `registered_bank_account` and `bank_transfer` |
 | Calls | `membership-service` |
-| Called by | `money-service`, `remittance-service`, `settlement-service`, `gateway` |
+| Called by | `money-service`, `payment-service`, `remittance-service`, `gateway` |
 | Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a saga top-up |
 | Axon | Aggregates `RegisteredBankAccountAggregate` and `FirmBankingRequestAggregate`. Command handlers for `CreateRegisteredBankAccountCommand`, `CheckRegisteredBankAccountCommand`, `RequestFirmBankingCommand` and `RollbackFirmBankingRequestCommand`. Applies `CreateRegisteredBankAccountEvent`, `CheckedRegisteredBankAccountEvent`, `RequestFirmBankingFinishedEvent`, `RollbackFirmBankingFinishedEvent`, `RollbackFirmBankingUnconfirmedEvent` and `RollbackFirmBankingRefusedEvent`. |
 | Other stores | none |
@@ -164,7 +164,7 @@ The ledger is double-entry, with four kinds of account: the wallet of each membe
 | A decrease without a merchant, such as the debit of a remittance | debit the wallet, credit the bank | the request id |
 | A decrease with `merchantId` and `fee`, the debit of a payment | debit the wallet by the amount, credit the payables of the merchant by the amount less the fee, credit the fee revenue by the fee | the request id |
 | A refund | the lines of the entry of the refunded decrease, reversed, or debit the bank and credit the wallet for a decrease that has no entry | the request id of the refund |
-| A payout that the bank confirmed, sent by payment-service when settlement-service finishes a settlement | debit the payables of the merchant, credit the bank | `payout:<paymentId>` |
+| A payout that the bank confirmed, sent by payment-service when it settles a payment | debit the payables of the merchant, credit the bank | `payout:<paymentId>` |
 | The migration `V2`, once for each wallet with a balance | debit the bank, credit the wallet by the balance | `opening:<membershipId>` |
 | A payout of a payment whose debit has no entry that credits the payables of its merchant, such as a payment taken before `V2`, in the transaction of the payout and before it. The migration `V3` writes it for each payout recorded before it | debit the bank, credit the payables of the merchant by the payout | `opening:payment:<paymentId>` |
 
@@ -194,7 +194,7 @@ The ledger is double-entry, with four kinds of account: the wallet of each membe
 - `GET /money/top-ups/{membershipId}` does not tell a direct top-up from a saga top-up, because a `wallet_change` row does not record which one it was. A top-up whose caller chose a request id that starts with `remittance-` is not listed.
 - Wallets from before the `wallet` table stay in the old `member_money` table, which money-service no longer reads.
 - The bank account of the ledger is what the ledger records, not a balance read from the bank. `POST /money/increase` records money coming into the bank that no bank transfer brought. A remittance between two members takes the amount out of the bank account with its debit and brings it back with its credit, so the bank account is low by a remittance that is not finished.
-- The ledger starts at the migration `V2`. The payments, fees and payouts before it are not in the ledger. A payment taken before it and not settled has its payables in the ledger only from its payout on, so until settlement-service pays it, which waits while its merchant is switched off, the payables and the bank are both low by its payout. The fee of a payment taken before `V2` never enters the fee revenue.
+- The ledger starts at the migration `V2`. The payments, fees and payouts before it are not in the ledger. A payment taken before it and not settled has its payables in the ledger only from its payout on, so until payment-service pays it out, which waits while its merchant is switched off, the payables and the bank are both low by its payout. The fee of a payment taken before `V2` never enters the fee revenue.
 - A wallet changed by a money-service of 0.7.0 on the new schema, during a rollout or a rollback, has no entry. The reconciliation shows it as a `difference` and a mismatched wallet, and nothing corrects the ledger. A payout settled by a payment-service of 0.7.0 is not in the ledger either, and leaves the payables and the bank too high by the same amount, which the `difference` does not show.
 - `GET /ledger/reconciliation` is not routed through the admin gateway. It answers on the service port.
 
@@ -273,21 +273,21 @@ Every answer with a remittance carries `remittanceId`, `requestId`, `fromMembers
 
 ## payment-service
 
-Takes payments from member wallets to merchants and tracks which ones are settled.
+Takes payments from member wallets to merchants and pays each merchant its payouts every 30 seconds.
 
 | | |
 | --- | --- |
 | Host port | `8085` |
 | Memory limit | `512m` |
-| Database | PostgreSQL `payment`, tables `payment` and `merchant` |
-| Calls | `membership-service`, `money-service` |
-| Called by | `settlement-service`, `gateway` |
-| Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a payment |
+| Database | PostgreSQL `payment`, tables `payment`, `merchant`, `payout` and `payout_payment` |
+| Calls | `banking-service`, `membership-service`, `money-service` |
+| Called by | `gateway` |
+| Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a payment and of its settlement |
 | Axon | none |
 | Other stores | none |
-| Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SERVICE_MEMBERSHIP_URL`, `SERVICE_MONEY_URL`, `PAYMENT_FEE_RATE_BASIS_POINTS`, `PAYMENT_AMOUNT_MAX`. The secret is `SPRING_DATASOURCE_PASSWORD`. |
+| Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SERVICE_BANKING_URL`, `SERVICE_MEMBERSHIP_URL`, `SERVICE_MONEY_URL`, `PAYMENT_FEE_RATE_BASIS_POINTS`, `PAYMENT_AMOUNT_MAX`. The secret is `SPRING_DATASOURCE_PASSWORD`. |
 
-payment-service calls `GET /memberships/{membershipId}` on membership-service to check the paying member and the merchant. It calls `POST /money/decrease` on money-service to take the price from the paying member's wallet, naming the merchant and the fee for the ledger, and `POST /ledger/payouts` to record the payout of a payment it settles.
+payment-service calls `GET /memberships/{membershipId}` on membership-service to check the paying member and the merchant. It calls `POST /money/decrease` on money-service to take the price from the paying member's wallet, naming the merchant and the fee for the ledger, and `POST /ledger/payouts` to record the payout of a payment it settles. It calls `GET /banking/account/{membershipId}` on banking-service for the merchant's account and `POST /banking/firmbanking/request` for the transfer of a payout.
 
 ### What it does
 
@@ -305,20 +305,34 @@ payment-service calls `GET /memberships/{membershipId}` on membership-service to
 
 The statuses move only this way: `REQUESTED` to `PAID` or `FAILED`, and `PAID` to `SETTLED`.
 
-- `GET /payment/normal-status` returns the `PAID` payments that wait for settlement, without those of a merchant whose record is not `ACTIVE`, so settlement-service sends no payout to a switched-off merchant. A payment whose merchant has no record is listed. Switched on again, the merchant's payments are listed again.
+- `GET /payment/normal-status` returns the `PAID` payments that wait for settlement, without those of a merchant whose record is not `ACTIVE`, the same list the settlement reads, so no payout goes to a switched-off merchant. A payment whose merchant has no record is listed. Switched on again, the merchant's payments are listed again.
 - `GET /merchants/{merchantId}` returns `merchantId`, `feeRateBasisPoints` and `merchantStatus` of a merchant, or 404 `MERCHANT_NOT_FOUND` when the member has no record yet.
 - `PUT /merchants/{merchantId}` takes `{"feeRateBasisPoints":<0 to 10000>,"merchantStatus":"ACTIVE"|"SUSPENDED"}`, stores both, creating the record when there is none, and answers with the record. Another fee rate answers 400 `INVALID_FEE_RATE`, another status 400 `INVALID_MERCHANT_STATUS`, and a member that is not a corporate member, valid or not, 404 `MERCHANT_NOT_FOUND`. It asks membership-service, and answers 503 `MEMBERSHIP_NOT_CONFIRMED` when that gets no answer. The admin console calls it for an operator or an admin.
 - `GET /payment/history/{membershipId}` returns the newest 50 payments the member made, newest first by the time of the request. It answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site names another member or no member, and a request without the mark of the site passes.
-- `POST /payment/finish-settlement` takes `{"paymentId":"<id>"}`. For a `PAID` payment it first records the payout with `POST /ledger/payouts` on money-service, with the payment id, the request id of its debit, the merchant and the `payout`. When money-service does not confirm it, the call answers 503 with `{"error":"PAYOUT_NOT_RECORDED"}` and the payment stays `PAID`, so the next settlement run sends the payout under the same request id, which banking-service answers as a repeat, and records it again, which money-service records once. Then it runs one `UPDATE ... SET payment_status = 'SETTLED' WHERE payment_id = ? AND payment_status = 'PAID'`. The call that changes the row answers `{"paymentId":<id>,"paymentStatus":"SETTLED","alreadySettled":false}`. A payment that is already settled answers the same with `"alreadySettled":true` and changes nothing. A `REQUESTED` or `FAILED` payment answers 409 with `{"error":"PAYMENT_NOT_PAID"}`, and an unknown id answers 404 with `{"error":"PAYMENT_NOT_FOUND"}`. settlement-service calls it after the bank confirmed the payout. The admin console has no button for it, and auth-service refuses it to every staff role.
+- `POST /payment/finish-settlement` takes `{"paymentId":"<id>"}`. For a `PAID` payment it first records the payout with `POST /ledger/payouts` on money-service, with the payment id, the request id of its debit, the merchant and the `payout`. When money-service does not confirm it, the call answers 503 with `{"error":"PAYOUT_NOT_RECORDED"}` and the payment stays `PAID`, so the next settlement run sends the payout under the same request id, which banking-service answers as a repeat, and records it again, which money-service records once. Then it runs one `UPDATE ... SET payment_status = 'SETTLED' WHERE payment_id = ? AND payment_status = 'PAID'`. The call that changes the row answers `{"paymentId":<id>,"paymentStatus":"SETTLED","alreadySettled":false}`. A payment that is already settled answers the same with `"alreadySettled":true` and changes nothing. A `REQUESTED` or `FAILED` payment answers 409 with `{"error":"PAYMENT_NOT_PAID"}`, and an unknown id answers 404 with `{"error":"PAYMENT_NOT_FOUND"}`. The settlement of payment-service does the same steps in process and does not call it. It stays for a settlement-service of 0.7.0 that runs during a rollout or a rollback. The admin console has no button for it, and auth-service refuses it to every staff role.
 
 Every answer with a payment carries `paymentId`, `requestId`, `requestMembershipId`, `franchiseId`, `requestPrice`, `feeRateBasisPoints`, `fee`, `payout`, `paymentStatus` and `approvedAt`, and the history adds `requestedAt`. `make smoke` pays a merchant, repeats the payment, pays above the balance, checks that no staff role may settle a payment by hand, checks that the settlement job settles the payment once the bank holds its payout, and checks that a merchant an operator switched off keeps its paid payment out of the settlement list and is refused a new payment, and is paid at the fee rate the operator set once it is switched on again.
+
+### Settlement
+
+`SettlementScheduler` settles the paid payments every `payment.settlement.every`, 30 seconds, after the last run ended. It runs on the scheduler of the sweep, which has two threads, so neither waits for the other. The test profile turns it off with `payment.settlement.enabled: false`. Each run:
+
+1. Reads the paid payments, the list of `GET /payment/normal-status`.
+2. Reads each merchant's account from `GET /banking/account/{franchiseId}`, once per merchant. A payment whose merchant has no registered bank account stays `PAID` for a later run.
+3. Sends one firm banking request for that payment's `payout`, from banking-service's company account, for the payment's current payout attempt. The first run stores attempt 1 with the merchant's account of that moment, and every later run sends the stored attempt with the stored account again, under the request id `settlement-<paymentId>` for attempt 1 and `settlement-<paymentId>-<attempt>` after it, the ids settlement-service of 0.7.0 used.
+4. When the bank refused the stored attempt and the merchant has registered another account since, stores the next attempt with the new account and sends it in the same run. An unanswered or confirmed attempt is never replaced, even after the merchant changes the account.
+5. Only when the bank confirmed the transfer does it record the payout with `POST /ledger/payouts` on money-service and then settle the payment with the same `UPDATE` as `POST /payment/finish-settlement`. A payout the ledger did not record leaves the payment `PAID` for the next run. A refused transfer is logged as an error and an unanswered one as a warning, and both leave the payment `PAID`.
+
+Each attempt is one row of `payout`, the record of one transfer: `request_id`, `merchant_id`, `amount`, `bank_name`, `bank_account_number`, `payout_status`, `requested_at` and `answered_at`. `payout_payment` links the payout to the payment it covers and the attempt it is, with the key `(payment_id, attempt)`, so a payout that covers several payments later needs no new table. A run stores the attempt with `UNCONFIRMED` before it sends the transfer, in one `INSERT ... ON CONFLICT (request_id) DO NOTHING` for both rows. The bank's answer moves `payout_status` to `PAID` or `REFUSED` with `answered_at` once, through `UPDATE ... WHERE payout_status = 'UNCONFIRMED'`, and an unanswered transfer stays `UNCONFIRMED` until a later run gets the answer. Decision [0055](decisions/0055-settlement-in-payment-service.md).
+
+The amounts are whole won. payment-service computes the fee and the payout when it takes the payment, so the settlement does no arithmetic and pays out exactly the stored `payout`. Every run sends the same request id and the same account for an attempt, and banking-service sends a transfer once per request id, so a second run, a run on another replica or a run after an unanswered transfer never pays the same payment twice. A new attempt starts only after banking-service answered that the one before it failed, so at most one attempt of a payment can still land. `SettlementTest` lets the bank stay silent for the first run, then runs the settlement four times at once and twice more, and checks that each payment lands at the bank once. It also changes the merchants' accounts after a refused payout, a payout the ledger did not record and an unanswered payout, and checks that only the refused one is sent again, to the new account, once.
 
 ### Endpoints
 
 - `POST /payment/request` takes a payment from the paying member's wallet. It reads a JSON body and answers 415 to a form.
 - `GET /payment/normal-status` returns the paid payments that wait for settlement.
 - `GET /payment/history/{membershipId}` returns the newest payments a member made.
-- `POST /payment/finish-settlement` marks one paid payment as settled. Only settlement-service calls it.
+- `POST /payment/finish-settlement` marks one paid payment as settled. Nothing in this release calls it.
 - `GET /merchants/{merchantId}` returns the fee rate and the status of a merchant.
 - `PUT /merchants/{merchantId}` changes the fee rate and the status of a merchant.
 
@@ -327,10 +341,13 @@ Every answer with a payment carries `paymentId`, `requestId`, `requestMembership
 ### Known limitations
 
 - The paying member comes from the request body, not from a token, so a caller can pay from any member's wallet ([#91](https://github.com/chrysaor/JayPay/issues/91)).
-- Payments from before the `payment` table stay in the old `payment_request` table, which payment-service no longer reads, so settlement-service does not pay them out.
+- Payments from before the `payment` table stay in the old `payment_request` table, which payment-service no longer reads, so they are not paid out.
 - Nothing returns the money of a `PAID` payment to the wallet. There is no refund or cancellation.
-- A merchant switched off after settlement-service read the list still gets the payouts of that run. A payout the bank did not answer before the merchant was switched off is asked again only once the merchant is switched on.
-- The payout account is not part of the merchant record. settlement-service pays the account the merchant registered in banking-service.
+- A merchant switched off after a settlement run read the list still gets the payouts of that run. A payout the bank did not answer before the merchant was switched off is asked again only once the merchant is switched on.
+- The payout account is not part of the merchant record. The settlement pays the account the merchant registered in banking-service.
+- A payout the bank refuses keeps its payment `PAID` until the merchant registers another account. A refusal for a reason that passes, with the same account, is never sent again.
+- An unanswered payout is sent to the account it was first sent to, even after the merchant changes the account, until the bank answers.
+- The attempts settlement-service of 0.7.0 stored stay in its `settlement` database, which payment-service does not read. payment-service starts each payment it finds `PAID` at attempt 1, under the same request ids. A payment that 0.7.0 sent to an account the merchant has changed since gets `REQUEST_ID_REUSED` from banking-service, so it stays `PAID` with an `UNCONFIRMED` payout for an operator, and nothing is paid twice.
 - A payment that money-service did not confirm within its sweeps waits for an operator or a repeated request. The admin console does not show it. An operator finds it in the error log, or in the `payment` table by the status `REQUESTED` and `sweep_attempts` at `payment.sweep.attempts`.
 
 ## money-aggregation-service
@@ -398,43 +415,6 @@ money-query-service calls membership-service to read the address of the member i
 - Only top-ups through the Axon saga reach the read model. `POST /money/increase` publishes no event, so the total can differ from the sum that money-aggregation-service returns.
 - Totals written before 0.5.0 counted every charge the bank confirmed, including charges the saga rolled back. They are not corrected. A top-up whose charge was confirmed just before the upgrade and whose wallet was increased just after it is counted twice.
 
-## settlement-service
-
-Spring Batch job that pays merchants out for their paid payments every 30 seconds.
-
-| | |
-| --- | --- |
-| Host port | `8088` |
-| Memory limit | `512m` |
-| Database | PostgreSQL `settlement`, the table `payout_attempt` and the Spring Batch tables, which Spring Batch creates because `SPRING_BATCH_JDBC_INITIALIZE_SCHEMA` defaults to `always` |
-| Calls | `banking-service`, `payment-service` |
-| Called by | none |
-| Kafka | Produces `jaypay.flow.events`, one record for each step of the settlement of a payment |
-| Axon | none |
-| Other stores | none |
-| Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_BATCH_JOB_ENABLED`, `SPRING_BATCH_JDBC_INITIALIZE_SCHEMA`, `SERVICE_BANKING_URL`, `SERVICE_PAYMENT_URL`. The secret is `SPRING_DATASOURCE_PASSWORD`. |
-
-settlement-service calls payment-service for the paid payments and to finish each settlement. It calls banking-service for the merchant account and the firm banking transfer.
-
-### What it does
-
-`SettlementBatchScheduler` starts the job `settlement` every 30 seconds. Spring Boot does not start it on its own, because `SPRING_BATCH_JOB_ENABLED` defaults to `false`. The one step runs `SettlementTasklet`:
-
-1. It reads the paid payments from `GET /payment/normal-status`.
-2. It reads each merchant's account from `GET /banking/account/{franchiseId}`, once per merchant. A payment whose merchant has no registered bank account stays `PAID` for a later run.
-3. It sends one firm banking request for that payment's `payout`, from banking-service's company account, for the payment's current payout attempt. The first run stores attempt 1 in `payout_attempt` with the merchant's account of that moment, and every later run sends the stored attempt with the stored account again, under the request id `settlement-<paymentId>` for attempt 1 and `settlement-<paymentId>-<attempt>` after it.
-4. When the bank refused the stored attempt and the merchant has registered another account since, it stores the next attempt with the new account and sends it in the same run. An unanswered or confirmed attempt is never replaced, even after the merchant changes the account.
-5. Only when the bank confirmed the transfer does it call `POST /payment/finish-settlement`, which records the payout in the ledger of money-service before it settles the payment. A payout the ledger did not record leaves the payment `PAID` for the next run. A refused transfer is logged as an error and an unanswered one as a warning, and both leave the payment `PAID`.
-
-The amounts are whole won. payment-service computes the fee and the payout when it takes the payment, so settlement-service does no arithmetic and pays out exactly the stored `payout`. Every run sends the same request id and the same account for an attempt, and banking-service sends a transfer once per request id, so a second run, a run on another replica or a run after an unanswered transfer never pays the same payment twice. A new attempt starts only after banking-service answered that the one before it failed, so at most one attempt of a payment can still land. `SettlementJobTest` lets the bank stay silent for the first run, then runs the settlement four times at once and the job twice more, and checks that each payment lands at the bank once. `SettlementAfterAccountChangeTest` changes the merchants' accounts after a refused payout, a payout whose settlement answer was lost and an unanswered payout, and checks that only the refused one is sent again, to the new account, once.
-
-The service has no HTTP endpoints of its own. Actuator answers on the management port.
-
-### Known limitations
-
-- A payout the bank refuses keeps its payment `PAID` until the merchant registers another account. A refusal for a reason that passes, with the same account, is never sent again.
-- An unanswered payout is sent to the account it was first sent to, even after the merchant changes the account, until the bank answers.
-
 ## event-flow-service
 
 Read model of the flows that move money: it collects the step records of each saga top-up, remittance, payment and settlement and serves the flows to the admin console.
@@ -484,7 +464,7 @@ Read model of the flows that move money: it collects the step records of each sa
 | `MERCHANT_PAID_OUT` | succeeded, or failed when the bank refused the payout |
 | `PAYMENT_SETTLED` | succeeded once payment-service marked the payment settled, which ends the flow |
 
-remittance-service publishes every remittance step, payment-service every payment step and settlement-service every settlement step. A step whose call got no answer publishes nothing until the retry gets one. settlement-service runs each job in one transaction, so it sends that run's records when the run commits.
+remittance-service publishes every remittance step and payment-service every payment and settlement step. A step whose call got no answer publishes nothing until the retry gets one.
 
 The service stores each step once per flow and step. A record that Kafka delivers again keeps the first copy, and a record that is not a well formed step is logged and skipped. A record whose step belongs to another type of flow is skipped too. After each new step it recomputes the flow: failed once any step failed, succeeded once its last step succeeded (`WALLET_INCREASED`, `RECEIVER_CREDITED`, `BANK_TRANSFERRED`, `PAYER_DEBITED` or `PAYMENT_SETTLED`), in progress otherwise.
 

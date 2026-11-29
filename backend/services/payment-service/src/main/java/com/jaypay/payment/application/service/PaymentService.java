@@ -2,11 +2,9 @@ package com.jaypay.payment.application.service;
 
 import com.jaypay.common.UseCase;
 import com.jaypay.payment.application.port.in.FindPaymentHistoryUseCase;
-import com.jaypay.payment.application.port.in.FinishSettlementUseCase;
 import com.jaypay.payment.application.port.in.RequestPaymentCommand;
 import com.jaypay.payment.application.port.in.RequestPaymentUseCase;
 import com.jaypay.payment.application.port.in.ResumeUnconfirmedPaymentsUseCase;
-import com.jaypay.payment.application.port.in.SettlementOutcome;
 import com.jaypay.payment.application.port.out.GetMembershipPort;
 import com.jaypay.payment.application.port.out.MembershipStatus;
 import com.jaypay.payment.application.port.out.MerchantPort;
@@ -30,7 +28,7 @@ import java.util.Optional;
 
 @UseCase
 @Slf4j
-public class PaymentService implements RequestPaymentUseCase, FinishSettlementUseCase, ResumeUnconfirmedPaymentsUseCase, FindPaymentHistoryUseCase {
+public class PaymentService implements RequestPaymentUseCase, ResumeUnconfirmedPaymentsUseCase, FindPaymentHistoryUseCase {
 
     private static final int HISTORY_SIZE = 50;
 
@@ -134,24 +132,5 @@ public class PaymentService implements RequestPaymentUseCase, FinishSettlementUs
     private PaymentRejectedException refused(RequestPaymentCommand command, Reason reason) {
         paymentFlowPort.refused(command.requestId(), command.requestMembershipId(), command.requestPrice(), reason);
         return new PaymentRejectedException(reason);
-    }
-
-    @Override
-    public List<Payment> getPaidPayments() {
-        return paymentPort.findPayable();
-    }
-
-    @Override
-    public SettlementOutcome finishSettlement(long paymentId) {
-        Payment paid = paymentPort.find(paymentId).orElseThrow(() -> new PaymentRejectedException(Reason.PAYMENT_NOT_FOUND));
-        if (paid.paymentStatus() == PaymentStatus.PAID && !moneyPort.recordPayout(paid)) {
-            throw new PaymentRejectedException(Reason.PAYOUT_NOT_RECORDED);
-        }
-        boolean settledNow = paymentPort.settle(paymentId);
-        Payment payment = paymentPort.find(paymentId).orElseThrow(() -> new PaymentRejectedException(Reason.PAYMENT_NOT_FOUND));
-        if (payment.paymentStatus() != PaymentStatus.SETTLED) {
-            throw new PaymentRejectedException(Reason.PAYMENT_NOT_PAID);
-        }
-        return new SettlementOutcome(payment, !settledNow);
     }
 }
