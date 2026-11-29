@@ -71,6 +71,9 @@ spec:
           - {{ $.Values.staff.audience }}
         remoteJWKS:
           uri: {{ $.Values.staff.jwksUri }}
+        claimToHeaders:
+          - claim: {{ $.Values.staff.nameClaim }}
+            header: {{ $.Values.staff.nameHeader }}
   authorization:
     defaultAction: Deny
     rules:
@@ -122,6 +125,23 @@ spec:
         body:
           type: Inline
           inline: '{"error":"FORBIDDEN","message":"Your role does not allow this."}'
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: admin
+  labels:
+    {{- include "gateway.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Release.Name }}
+      sectionName: admin
+  headers:
+    earlyRequestHeaders:
+      remove:
+        - {{ .Values.staff.nameHeader }}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy

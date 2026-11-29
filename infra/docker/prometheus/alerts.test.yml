@@ -66,3 +66,25 @@ tests:
       - eval_time: 10m30s
         alertname: GatewayRateLimitFailedOpen
         exp_alerts: []
+
+  - name: the payout stop raises the alert until an admin lifts it
+    interval: 10s
+    input_series:
+      - series: 'jaypay_settlement_payouts_stopped{instance="payment-service:9080", job="jaypay", service="payment-service"}'
+        values: '0x30 1x60 0x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: SettlementPayoutsStopped
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: SettlementPayoutsStopped
+        exp_alerts:
+          - exp_labels:
+              instance: payment-service:9080
+              job: jaypay
+              service: payment-service
+            exp_annotations:
+              summary: Settlement on payment-service:9080 pays no merchant until an admin lifts the payout stop, because the ledger did not reconcile or could not be read
+      - eval_time: 16m
+        alertname: SettlementPayoutsStopped
+        exp_alerts: []

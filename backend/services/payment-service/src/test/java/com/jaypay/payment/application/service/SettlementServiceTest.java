@@ -5,17 +5,25 @@ import com.jaypay.payment.application.port.out.BankingPort;
 import com.jaypay.payment.application.port.out.MoneyPort;
 import com.jaypay.payment.application.port.out.PaymentPort;
 import com.jaypay.payment.application.port.out.PayoutAttemptPort;
+import com.jaypay.payment.application.port.out.PayoutStopPort;
 import com.jaypay.payment.application.port.out.SettlementFlowPort;
 import com.jaypay.payment.domain.BankAccount;
 import com.jaypay.payment.domain.Charge;
 import com.jaypay.payment.domain.FeeRate;
 import com.jaypay.payment.domain.NewPayment;
 import com.jaypay.payment.domain.Payment;
+import com.jaypay.payment.domain.PaymentRejectedException;
+import com.jaypay.payment.domain.PaymentRejectedException.Reason;
 import com.jaypay.payment.domain.PaymentStatus;
 import com.jaypay.payment.domain.PayoutAttempt;
 import com.jaypay.payment.domain.PayoutStatus;
+import com.jaypay.payment.domain.PayoutStop;
+import com.jaypay.payment.domain.Reconciliation;
 import com.jaypay.payment.domain.RequestId;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -28,8 +36,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 class SettlementServiceTest {
 
@@ -41,7 +52,10 @@ class SettlementServiceTest {
             "11", FIRST_MERCHANT_ACCOUNT,
             "12", SECOND_MERCHANT_ACCOUNT));
     private final RecordingFlow flow = new RecordingFlow();
+    private static final Optional<Reconciliation> BALANCED = Optional.of(new Reconciliation(0, 0, 0));
+
     private final StoredPayouts payouts = new StoredPayouts();
+    private final StoredStops stops = new StoredStops();
     private final Ledger ledger = new Ledger();
 
     @Test
@@ -283,8 +297,108 @@ class SettlementServiceTest {
         assertThat(payments.settled).isEmpty();
     }
 
+    static Stream<Arguments> ledgersThatStopThePayouts() {
+        return Stream.of(
+                arguments(Optional.of(new Reconciliation(-500, 0, 0)),
+                        "the ledger does not reconcile: difference -500, unbalancedEntries 0, mismatchedWalletCount 0"),
+                arguments(Optional.of(new Reconciliation(0, 1, 0)),
+                        "the ledger does not reconcile: difference 0, unbalancedEntries 1, mismatchedWalletCount 0"),
+                arguments(Optional.of(new Reconciliation(0, 0, 2)),
+                        "the ledger does not reconcile: difference 0, unbalancedEntries 0, mismatchedWalletCount 2"),
+                arguments(Optional.empty(), "money-service did not answer the reconciliation of the ledger"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("ledgersThatStopThePayouts")
+    void aLedgerThatDoesNotReconcilePaysNothingAndStopsThePayouts(Optional<Reconciliation> reconciliation, String reason) {
+        PaidPayments payments = new PaidPayments(paid(1, "11", 9700), paid(2, "12", 4825));
+        ledger.reconciliation = reconciliation;
+        SettlementService settlement = settlement(payments);
+
+        settlement.settlePaidPayments();
+
+        assertThat(banking.askedIds).isEmpty();
+        assertThat(payouts.statuses).isEmpty();
+        assertThat(payments.settled).isEmpty();
+        assertThat(flow.reports).isEmpty();
+        assertThat(settlement.latestPayoutStop()).hasValueSatisfying(stop -> {
+            assertThat(stop.active()).isTrue();
+            assertThat(stop.reason()).isEqualTo(reason);
+        });
+    }
+
+    @Test
+    void aRunWithNothingToPayLeavesTheLedgerUnreadAndStopsNothing() {
+        ledger.reconciliation = Optional.empty();
+        SettlementService settlement = settlement(new PaidPayments());
+
+        settlement.settlePaidPayments();
+
+        assertThat(ledger.reads).isZero();
+        assertThat(settlement.latestPayoutStop()).isEmpty();
+    }
+
+    @Test
+    void logsTheStopAsAnErrorWithItsReason() {
+        ledger.reconciliation = Optional.of(new Reconciliation(0, 0, 1));
+
+        try (LogRecorder logs = LogRecorder.of(SettlementService.class)) {
+            settlement(new PaidPayments(paid(1, "11", 9700))).settlePaidPayments();
+
+            assertThat(logs.lines()).containsExactly("ERROR Settlement pays nothing out until an admin lifts the payout stop, because "
+                    + "the ledger does not reconcile: difference 0, unbalancedEntries 0, mismatchedWalletCount 1");
+        }
+    }
+
+    @Test
+    void aStopHoldsThePayoutsWhileTheLedgerReconcilesUntilAnOperatorLiftsItWithAReason() {
+        PaidPayments payments = new PaidPayments(paid(1, "11", 9700));
+        SettlementService settlement = settlement(payments);
+        ledger.reconciliation = Optional.of(new Reconciliation(0, 0, 1));
+        settlement.settlePaidPayments();
+        ledger.reconciliation = BALANCED;
+
+        settlement.settlePaidPayments();
+        settlement.settlePaidPayments();
+
+        assertThat(banking.askedIds).isEmpty();
+        assertThat(settlement.latestPayoutStop()).hasValueSatisfying(stop -> assertThat(stop.active()).isTrue());
+
+        PayoutStop lifted = settlement.liftPayoutStop("jay", "wallet 7 was corrected to the ledger");
+        settlement.settlePaidPayments();
+
+        assertThat(lifted.lift()).satisfies(lift -> {
+            assertThat(lift.liftedBy()).isEqualTo("jay");
+            assertThat(lift.reason()).isEqualTo("wallet 7 was corrected to the ledger");
+        });
+        assertThat(banking.transfers).containsExactly(new Transfer(FIRST_MERCHANT_ACCOUNT, 9700));
+        assertThat(payments.settled).containsExactly(1L);
+    }
+
+    @Test
+    void aLedgerThatIsOffAgainAfterALiftStopsThePayoutsAgain() {
+        PaidPayments payments = new PaidPayments(paid(1, "11", 9700));
+        SettlementService settlement = settlement(payments);
+        ledger.reconciliation = Optional.of(new Reconciliation(0, 1, 0));
+        settlement.settlePaidPayments();
+        settlement.liftPayoutStop("jay", "checked the entry");
+
+        settlement.settlePaidPayments();
+
+        assertThat(banking.askedIds).isEmpty();
+        assertThat(settlement.latestPayoutStop()).hasValueSatisfying(stop -> assertThat(stop.active()).isTrue());
+    }
+
+    @Test
+    void liftingWhenSettlementPaysOutIsRefused() {
+        SettlementService settlement = settlement(new PaidPayments());
+
+        assertThatThrownBy(() -> settlement.liftPayoutStop("jay", "nothing to lift"))
+                .isInstanceOfSatisfying(PaymentRejectedException.class, refused -> assertThat(refused.reason()).isEqualTo(Reason.PAYOUTS_NOT_STOPPED));
+    }
+
     private SettlementService settlement(PaidPayments payments) {
-        return new SettlementService(payments, ledger, banking, payouts, flow);
+        return new SettlementService(payments, ledger, banking, payouts, flow, stops);
     }
 
     private static Payment paid(long paymentId, String merchant, long payout) {
@@ -404,9 +518,42 @@ class SettlementServiceTest {
         }
     }
 
+    private static final class StoredStops implements PayoutStopPort {
+        private final List<PayoutStop> stops = new ArrayList<>();
+
+        @Override
+        public Optional<PayoutStop> latest() {
+            return stops.isEmpty() ? Optional.empty() : Optional.of(stops.getLast());
+        }
+
+        @Override
+        public void stop(String reason) {
+            if (latest().filter(PayoutStop::active).isEmpty()) {
+                stops.add(new PayoutStop(reason, Instant.now(), null));
+            }
+        }
+
+        @Override
+        public Optional<PayoutStop> lift(String liftedBy, String reason) {
+            return latest().filter(PayoutStop::active).map(stop -> {
+                PayoutStop lifted = new PayoutStop(stop.reason(), stop.stoppedAt(), new PayoutStop.Lift(liftedBy, reason, Instant.now()));
+                stops.set(stops.size() - 1, lifted);
+                return lifted;
+            });
+        }
+    }
+
     private static final class Ledger implements MoneyPort {
         private final Set<Long> recorded = new LinkedHashSet<>();
+        private Optional<Reconciliation> reconciliation = BALANCED;
         private boolean loseTheNextRecord;
+        private int reads;
+
+        @Override
+        public Optional<Reconciliation> reconcile() {
+            reads++;
+            return reconciliation;
+        }
 
         void loseTheNextRecord() {
             loseTheNextRecord = true;

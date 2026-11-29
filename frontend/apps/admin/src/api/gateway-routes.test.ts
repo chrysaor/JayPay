@@ -30,6 +30,8 @@ const screenCalls: Record<string, () => Promise<unknown>> = {
 
 const labels = ['flowTypeLabel', 'formatGap', 'stepLabel']
 
+const routesWithoutAScreenYet = ['GET /settlement/payout-stop', 'POST /settlement/payout-stop/lift']
+
 type Route = { key: string; role: string; pattern: RegExp }
 
 function routes(): Route[] {
@@ -73,15 +75,16 @@ describe('the admin console routes of the gateway', () => {
   it('has no route the screens do not request', async () => {
     const requests = await screenRequests()
     const unused = routes().filter((route) => !requests.some((request) => route.pattern.test(request)))
-    expect(unused.map((route) => route.key)).toEqual([])
+    expect(unused.map((route) => route.key)).toEqual(routesWithoutAScreenYet)
   })
 
-  it('lets every staff role read, and only an operator or an admin change a member or a merchant', () => {
+  it('lets every staff role read, only an operator or an admin change a member or a merchant, and only an admin lift the payout stop', () => {
     const table = routes()
     expect(table.length).toBeGreaterThan(0)
     expect(table.filter((route) => route.role !== 'viewer').map((route) => `${route.role} ${route.key}`)).toEqual([
       'operator PUT /memberships/[^/]+',
       'operator PUT /merchants/[0-9]+',
+      'admin POST /settlement/payout-stop/lift',
     ])
   })
 })

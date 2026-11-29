@@ -279,7 +279,7 @@ Takes payments from member wallets to merchants and pays each merchant its payou
 | --- | --- |
 | Host port | `8085` |
 | Memory limit | `512m` |
-| Database | PostgreSQL `payment`, tables `payment`, `merchant`, `payout` and `payout_payment` |
+| Database | PostgreSQL `payment`, tables `payment`, `merchant`, `payout`, `payout_payment` and `payout_stop` |
 | Calls | `banking-service`, `membership-service`, `money-service` |
 | Called by | `gateway` |
 | Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a payment and of its settlement |
@@ -287,7 +287,7 @@ Takes payments from member wallets to merchants and pays each merchant its payou
 | Other stores | none |
 | Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SERVICE_BANKING_URL`, `SERVICE_MEMBERSHIP_URL`, `SERVICE_MONEY_URL`, `PAYMENT_FEE_RATE_BASIS_POINTS`, `PAYMENT_AMOUNT_MAX`. The secret is `SPRING_DATASOURCE_PASSWORD`. |
 
-payment-service calls `GET /memberships/{membershipId}` on membership-service to check the paying member and the merchant. It calls `POST /money/decrease` on money-service to take the price from the paying member's wallet, naming the merchant and the fee for the ledger, and `POST /ledger/payouts` to record the payout of a payment it settles. It calls `GET /banking/account/{membershipId}` on banking-service for the merchant's account and `POST /banking/firmbanking/request` for the transfer of a payout.
+payment-service calls `GET /memberships/{membershipId}` on membership-service to check the paying member and the merchant. It calls `POST /money/decrease` on money-service to take the price from the paying member's wallet, naming the merchant and the fee for the ledger, `POST /ledger/payouts` to record the payout of a payment it settles, and `GET /ledger/reconciliation` before a settlement run pays anything. It calls `GET /banking/account/{membershipId}` on banking-service for the merchant's account and `POST /banking/firmbanking/request` for the transfer of a payout.
 
 ### What it does
 
@@ -317,15 +317,27 @@ Every answer with a payment carries `paymentId`, `requestId`, `requestMembership
 
 `SettlementScheduler` settles the paid payments every `payment.settlement.every`, 30 seconds, after the last run ended. It runs on the scheduler of the sweep, which has two threads, so neither waits for the other. The test profile turns it off with `payment.settlement.enabled: false`. Each run:
 
-1. Reads the paid payments, the list of `GET /payment/normal-status`.
-2. Reads each merchant's account from `GET /banking/account/{franchiseId}`, once per merchant. A payment whose merchant has no registered bank account stays `PAID` for a later run.
-3. Sends one firm banking request for that payment's `payout`, from banking-service's company account, for the payment's current payout attempt. The first run stores attempt 1 with the merchant's account of that moment, and every later run sends the stored attempt with the stored account again, under the request id `settlement-<paymentId>` for attempt 1 and `settlement-<paymentId>-<attempt>` after it, the ids settlement-service of 0.7.0 used.
-4. When the bank refused the stored attempt and the merchant has registered another account since, stores the next attempt with the new account and sends it in the same run. An unanswered or confirmed attempt is never replaced, even after the merchant changes the account.
-5. Only when the bank confirmed the transfer does it record the payout with `POST /ledger/payouts` on money-service and then settle the payment with the same `UPDATE` as `POST /payment/finish-settlement`. A payout the ledger did not record leaves the payment `PAID` for the next run. A refused transfer is logged as an error and an unanswered one as a warning, and both leave the payment `PAID`.
+1. Does nothing while a payout stop is in force.
+2. Reads the paid payments, the list of `GET /payment/normal-status`, and ends when there are none.
+3. Reads `GET /ledger/reconciliation` from money-service. When `difference`, `unbalancedEntries` or `mismatchedWalletCount` is not 0, or money-service answers an error, an empty body, a body without one of the three or nothing within `jaypay.http.request-timeout`, the run pays nothing, logs an error with the reason and stores a payout stop, described below.
+4. Reads each merchant's account from `GET /banking/account/{franchiseId}`, once per merchant. A payment whose merchant has no registered bank account stays `PAID` for a later run.
+5. Sends one firm banking request for that payment's `payout`, from banking-service's company account, for the payment's current payout attempt. The first run stores attempt 1 with the merchant's account of that moment, and every later run sends the stored attempt with the stored account again, under the request id `settlement-<paymentId>` for attempt 1 and `settlement-<paymentId>-<attempt>` after it, the ids settlement-service of 0.7.0 used.
+6. When the bank refused the stored attempt and the merchant has registered another account since, stores the next attempt with the new account and sends it in the same run. An unanswered or confirmed attempt is never replaced, even after the merchant changes the account.
+7. Only when the bank confirmed the transfer does it record the payout with `POST /ledger/payouts` on money-service and then settle the payment with the same `UPDATE` as `POST /payment/finish-settlement`. A payout the ledger did not record leaves the payment `PAID` for the next run. A refused transfer is logged as an error and an unanswered one as a warning, and both leave the payment `PAID`.
 
 Each attempt is one row of `payout`, the record of one transfer: `request_id`, `merchant_id`, `amount`, `bank_name`, `bank_account_number`, `payout_status`, `requested_at` and `answered_at`. `payout_payment` links the payout to the payment it covers and the attempt it is, with the key `(payment_id, attempt)`, so a payout that covers several payments later needs no new table. A run stores the attempt with `UNCONFIRMED` before it sends the transfer, in one `INSERT ... ON CONFLICT (request_id) DO NOTHING` for both rows. The bank's answer moves `payout_status` to `PAID` or `REFUSED` with `answered_at` once, through `UPDATE ... WHERE payout_status = 'UNCONFIRMED'`, and an unanswered transfer stays `UNCONFIRMED` until a later run gets the answer. Decision [0055](decisions/0055-settlement-in-payment-service.md).
 
 The amounts are whole won. payment-service computes the fee and the payout when it takes the payment, so the settlement does no arithmetic and pays out exactly the stored `payout`. Every run sends the same request id and the same account for an attempt, and banking-service sends a transfer once per request id, so a second run, a run on another replica or a run after an unanswered transfer never pays the same payment twice. A new attempt starts only after banking-service answered that the one before it failed, so at most one attempt of a payment can still land. `SettlementTest` lets the bank stay silent for the first run, then runs the settlement four times at once and twice more, and checks that each payment lands at the bank once. It also changes the merchants' accounts after a refused payout, a payout the ledger did not record and an unanswered payout, and checks that only the refused one is sent again, to the new account, once.
+
+### Payout stop
+
+Money that leaves fails closed. A run that finds the ledger off or cannot read it stores a row in `payout_stop` with `reason` and `stopped_at`, and pays nothing out until an admin lifts the stop, even after the ledger reconciles again. Payments and top-ups go on while payouts are stopped. A lift fills `lifted_by`, `lift_reason` and `lifted_at` of that row in one `UPDATE ... WHERE lifted_at IS NULL`, and no row is deleted, so the table keeps every stop and every lift. The next run after the lift reads the reconciliation again and stops again when the ledger is still off. A partial unique index keeps at most one stop in force, and runs that stop at once store it through `INSERT ... ON CONFLICT DO NOTHING`, so they store one row. A check constraint keeps the three lift columns empty together, or filled together with a name and a reason that are not blank. Decision [0056](decisions/0056-payout-stop-on-an-unreconciled-ledger.md).
+
+- `GET /settlement/payout-stop` answers `{"stopped":<true|false>,"reason":…,"stoppedAt":…,"liftedBy":…,"liftReason":…,"liftedAt":…}` from the newest stop, with `stopped` true while it is in force, and all other fields null when there has never been a stop. The admin console routes it for every staff role.
+- `POST /settlement/payout-stop/lift` takes `{"reason":"<1 to 1000 characters>"}` and answers with the lifted stop. The staff member who lifts it is the `X-JayPay-Staff` header, which the gateway fills from `preferred_username` of the staff token. A request without the header answers 403 `STAFF_NOT_NAMED`, a reason that is missing, blank or longer answers 400 `LIFT_REASON_REQUIRED`, and a lift while no stop is in force answers 409 `PAYOUTS_NOT_STOPPED`. The admin console routes it only for an admin.
+- The gauge `jaypay_settlement_payouts_stopped` is 1 while a stop is in force and 0 otherwise. It reads the newest stop at each scrape. The alert `SettlementPayoutsStopped` in `infra/docker/prometheus/alerts.yml` fires while it is 1.
+
+`SettlementTest` answers the reconciliation with each of the three counts off, with 500, an empty body, `{}`, a missing count, a body that is not JSON and no answer within the timeout, and checks that the run sends no payout and stores the stop with its reason. It runs four runs at once on a ledger that is off and checks one stop, keeps the stop through a run on a ledger that reconciles again, refuses lifts without a reason or a name, and checks that the run after a lift pays and that a later stop keeps the lift. `make smoke` checks that a stack whose ledger reconciles has no stop in force, that an operator may not lift one and that an admin is answered `PAYOUTS_NOT_STOPPED`, which shows that the gateway names the admin.
 
 ### Endpoints
 
@@ -335,6 +347,8 @@ The amounts are whole won. payment-service computes the fee and the payout when 
 - `POST /payment/finish-settlement` marks one paid payment as settled. Nothing in this release calls it.
 - `GET /merchants/{merchantId}` returns the fee rate and the status of a merchant.
 - `PUT /merchants/{merchantId}` changes the fee rate and the status of a merchant.
+- `GET /settlement/payout-stop` returns the newest payout stop and whether it is in force.
+- `POST /settlement/payout-stop/lift` lifts the payout stop in force with a reason.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
 
@@ -348,6 +362,11 @@ The amounts are whole won. payment-service computes the fee and the payout when 
 - A payout the bank refuses keeps its payment `PAID` until the merchant registers another account. A refusal for a reason that passes, with the same account, is never sent again.
 - An unanswered payout is sent to the account it was first sent to, even after the merchant changes the account, until the bank answers.
 - The attempts settlement-service of 0.7.0 stored stay in its `settlement` database, which payment-service does not read. payment-service starts each payment it finds `PAID` at attempt 1, under the same request ids. A payment that 0.7.0 sent to an account the merchant has changed since gets `REQUEST_ID_REUSED` from banking-service, so it stays `PAID` with an `UNCONFIRMED` payout for an operator, and nothing is paid twice.
+- The payout stop reads the reconciliation once, at the start of a run. A ledger that goes off during the run is found by the next run, and the payouts of that run are sent.
+- money-service builds the reconciliation from several queries, so a top-up or a payment that commits between them can show a difference that is not there. That stops the payouts until an admin lifts the stop.
+- A money-service that does not answer, during a restart or a rollout, stops the payouts when a payment is due in that time.
+- No admin console screen shows or lifts the payout stop yet ([#315](https://github.com/chrysaor/JayPay/issues/315)). An admin calls the routes of the console directly.
+- The gauge has no value while the `payment` database does not answer, so the alert does not fire then.
 - A payment that money-service did not confirm within its sweeps waits for an operator or a repeated request. The admin console does not show it. An operator finds it in the error log, or in the `payment` table by the status `REQUESTED` and `sweep_attempts` at `payment.sweep.attempts`.
 
 ## money-aggregation-service
@@ -565,7 +584,7 @@ The admin console, a React app that nginx serves as static files. The browser re
 
 `frontend/site.conf.template` serves the app and answers 404 to `/api/` and `/realms/`, which is what a request gets when the gateway has no route for its path and method, including the old `/api/auth/staff/` sign-in.
 
-The menu is Members, Event flow, Settlement, Regional money and My account, and each page opens with a line that says what it shows. A member id on the event flow timeline, on the settlement list and in a member's history links to that member's page, and each request in a member's history links to its flow. `src/api/gateway-routes.test.ts` runs every API call of the screens and fails when one has no route in `adminConsole.routes` of the gateway, when more than one route matches it, when a route is not used, or when a route other than the member edit needs more than the viewer role.
+The menu is Members, Event flow, Settlement, Regional money and My account, and each page opens with a line that says what it shows. A member id on the event flow timeline, on the settlement list and in a member's history links to that member's page, and each request in a member's history links to its flow. `src/api/gateway-routes.test.ts` runs every API call of the screens and fails when one has no route in `adminConsole.routes` of the gateway, when more than one route matches it, when a route is not used other than the two payout stop routes, which have no screen until [#315](https://github.com/chrysaor/JayPay/issues/315), or when a route other than the member edit, the merchant change and the payout stop lift needs more than the viewer role.
 
 The console has these pages:
 
@@ -655,6 +674,7 @@ On the listener `admin`, port 8091:
 - A method and path of the table below go to the service, without the `/api/<service>` prefix, when the request carries a staff token with the role. A valid token is signed by a key of the realm, has the issuer `http://localhost:8091/realms/staff` and the audience `jaypay-admin-console`, and has not expired. The gateway fetches the keys from Keycloak.
 - Without a valid token the answer is 401 `UNAUTHENTICATED`, and with a token that lacks the role or names another audience 403 `FORBIDDEN`, both as JSON.
 - This listener sets no `X-JayPay-Customer-Site`, so the services answer staff as they answer each other, for any member.
+- Before it routes a request, the gateway removes a header `X-JayPay-Staff` that the client sent, and on a route of the table it writes the claim `preferred_username` of the staff token into `X-JayPay-Staff`, so a service learns who acts and the client cannot name someone else. Only the payout stop lift reads it.
 - Everything else goes to frontend-admin.
 
 | Method and path | Role |
@@ -672,10 +692,12 @@ On the listener `admin`, port 8091:
 | `GET /api/payment/payment/normal-status` | viewer |
 | `GET /api/payment/merchants/{id}` | viewer |
 | `PUT /api/payment/merchants/{id}` | operator |
+| `GET /api/payment/settlement/payout-stop` | viewer |
+| `POST /api/payment/settlement/payout-stop/lift` | admin |
 | `GET /api/event-flow/flows` | viewer |
 | `GET /api/event-flow/flows/{type}/{id}` | viewer |
 
-The realm roles `viewer`, `operator` and `admin` in `realm_access.roles` are the roles. A route for viewer admits all three, a route for operator admits operator and admin. A disabled account or a removed role stops new sign-ins and refreshes at once, and an access token issued before keeps working until it expires, at most 3 minutes later.
+The realm roles `viewer`, `operator` and `admin` in `realm_access.roles` are the roles. A route for viewer admits all three, a route for operator admits operator and admin, and a route for admin admits only admin. A disabled account or a removed role stops new sign-ins and refreshes at once, and an access token issued before keeps working until it expires, at most 3 minutes later.
 
 The image `jaypay/gateway` is the Envoy Gateway image with the Envoy binary of the matching release copied in, because the standalone mode would otherwise download Envoy when it starts.
 
