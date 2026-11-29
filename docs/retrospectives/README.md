@@ -70,3 +70,4 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | 2026-11-29 | [The smoke test failed when the settlement job ran before its repeated payment](2026-11-29-repeated-payment-compared-with-a-settled-one.md) | [#307](https://github.com/chrysaor/JayPay/issues/307) |
 | 2026-11-30 | [Two recharge saga tests failed on a loaded machine](2026-11-30-recharge-saga-tests-failed-on-a-loaded-machine.md) | [#320](https://github.com/chrysaor/JayPay/issues/320) |
 | 2026-11-30 | [The ledger reconciliation read the ledger and the wallets at different moments](2026-11-30-reconciliation-read-several-snapshots.md) | [#328](https://github.com/chrysaor/JayPay/issues/328) |
+| 2026-11-30 | [Keycloak refused about 1 in 1700 good passwords as listed](2026-11-30-password-list-refused-good-passwords.md) | [#332](https://github.com/chrysaor/JayPay/issues/332) |
