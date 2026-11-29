@@ -133,6 +133,7 @@ class PaymentInvariantsTest {
 
         assertThat(payoutsOf(paymentId)).singleElement().satisfies(payout -> {
             assertThat(payout.get("merchantId").asText()).isEqualTo(merchant);
+            assertThat(payout.get("debitRequestId").asText()).isEqualTo("payment-" + paymentId + "-decrease");
             assertThat(payout.get("amount").asLong()).isEqualTo(2925);
         });
     }

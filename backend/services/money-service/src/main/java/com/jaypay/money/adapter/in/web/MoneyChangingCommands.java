@@ -41,7 +41,7 @@ class MoneyChangingCommands {
         if (body.paymentId() == null || !body.paymentId().matches("[0-9]{1,18}")) {
             throw new MoneyRequestRejected("INVALID_PAYMENT_ID", "Send the paymentId as a payment number.");
         }
-        return new RecordPayoutCommand(body.paymentId(), memberNumber(body.merchantId(), "merchantId"), amount(body.amount()));
+        return new RecordPayoutCommand(body.paymentId(), requestId(body.debitRequestId()), memberNumber(body.merchantId(), "merchantId"), amount(body.amount()));
     }
 
     RefundMoneyCommand parse(RefundRequestBody body) {

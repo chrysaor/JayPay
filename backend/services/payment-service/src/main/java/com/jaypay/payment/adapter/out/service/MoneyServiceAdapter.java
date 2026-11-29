@@ -52,7 +52,7 @@ public class MoneyServiceAdapter implements MoneyPort {
         try {
             PayoutRecord recorded = commonHttpClient.post(
                     String.join("/", moneyServiceUrl, "ledger", "payouts"),
-                    new PayoutRecord(paymentId, payment.franchiseId(), payment.charge().payout()),
+                    new PayoutRecord(paymentId, payment.debitRequestId(), payment.franchiseId(), payment.charge().payout()),
                     PayoutRecord.class).body();
             if (recorded != null && paymentId.equals(recorded.paymentId())) {
                 return true;
@@ -70,6 +70,6 @@ public class MoneyServiceAdapter implements MoneyPort {
     record MoneyChangingResult(String moneyChangingRequestId, int moneyChangingResultStatus) {
     }
 
-    record PayoutRecord(String paymentId, String merchantId, long amount) {
+    record PayoutRecord(String paymentId, String debitRequestId, String merchantId, long amount) {
     }
 }
