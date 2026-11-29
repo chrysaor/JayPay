@@ -99,10 +99,14 @@ class WaitForRoomTest(unittest.TestCase):
         self.assertEqual(wait_for_room(36, 25), 26)
         self.assertEqual(wait_for_room(59, 25), 3)
 
+    def test_room_for_more_than_a_minute_always_waits_for_the_next(self):
+        self.assertEqual(wait_for_room(0, 61), 62)
+        self.assertEqual(wait_for_room(30, 61), 32)
+
     def test_the_script_prints_the_wait_for_the_current_second(self):
         result = subprocess.run([sys.executable, os.path.join(SCRIPTS, "rate_limit.py"), "wait", "25"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)
-        self.assertIn(int(result.stdout), range(0, 28))
+        self.assertIn(int(result.stdout), range(0, 29))
 
 
 if __name__ == "__main__":
