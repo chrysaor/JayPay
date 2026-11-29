@@ -151,14 +151,13 @@ A cell names the test that states the money and the status after that failure, a
 
 The commands travel through Axon Server. A lost answer is a command the other service handled without publishing its event. A 5xx is a command its handler refused with an exception.
 
-### Settlement, settlement-service
+### Settlement, payment-service
 
 | Call | Lost answer | 5xx | Repeat after a change |
 | --- | --- | --- | --- |
-| `GET /payment/normal-status` on payment-service | No work to lose. The run pays nothing, as with 5xx | `SettlementWhenAServiceFailsTest.aRunWhosePaymentListFailsWith5xxPaysNothingAndTheNextRunPaysOnce` | Not applicable. The list is read again on every run |
-| `GET /banking/account/{id}` on banking-service | No work to lose. The run stops and pays nothing more | `SettlementWhenAServiceFailsTest.aPaymentWhoseAccountLookupFailsWith5xxStaysPaidAndTheNextRunPaysOnce` | `SettlementAfterAccountChangeTest.aRefusedPayoutLandsOnTheNewAccountOnceAndAPayoutAlreadySentIsNeverSentToTheNewAccount` |
-| `POST /banking/firmbanking/request` on banking-service, the payout | `SettlementJobTest.concurrentAndRepeatedRunsPayEachPaymentOnceAfterTheBankAnswersAgain`, `SettlementServiceTest.aPayoutWithoutAnAnswerStaysPaidAndTheNextRunFinishesItOnce` | `SettlementWhenAServiceFailsTest.aPayoutBankingServiceFailsWith5xxSendsNothingStaysPaidAndTheNextRunPaysOnce` | `SettlementAfterAccountChangeTest.aRefusedPayoutLandsOnTheNewAccountOnceAndAPayoutAlreadySentIsNeverSentToTheNewAccount`, `SettlementServiceTest.aPayoutWithoutAnAnswerIsNotSentToTheAccountTheMerchantRegistersNext` |
-| `POST /payment/finish-settlement` on payment-service | `SettlementWhenAServiceFailsTest.aSettlementWhoseFinishAnswerWasLostIsNeitherPaidNorSettledAgain` | `SettlementAfterAccountChangeTest.aRefusedPayoutLandsOnTheNewAccountOnceAndAPayoutAlreadySentIsNeverSentToTheNewAccount` | `SettlementServiceTest.aPayoutThatLandedIsNotSentToTheAccountTheMerchantRegistersNext` |
+| `GET /banking/account/{id}` on banking-service | No work to lose. The run stops and pays nothing more | `SettlementTest.aPaymentWhoseAccountLookupFailsWith5xxStaysPaidAndTheNextRunPaysOnce` | `SettlementTest.aRefusedPayoutLandsOnTheNewAccountOnceAndAPayoutAlreadySentIsNeverSentToTheNewAccount` |
+| `POST /banking/firmbanking/request` on banking-service, the payout | `SettlementTest.concurrentAndRepeatedRunsPayEachPaymentOnceAfterTheBankAnswersAgain`, `SettlementServiceTest.aPayoutWithoutAnAnswerStaysPaidAndTheNextRunFinishesItOnce` | `SettlementTest.aPayoutBankingServiceFailsWith5xxSendsNothingStaysPaidAndTheNextRunPaysOnce` | `SettlementTest.aRefusedPayoutLandsOnTheNewAccountOnceAndAPayoutAlreadySentIsNeverSentToTheNewAccount`, `SettlementServiceTest.aPayoutWithoutAnAnswerIsNotSentToTheAccountTheMerchantRegistersNext` |
+| `POST /ledger/payouts` on money-service, the payout in the ledger | `SettlementTest.aPayoutTheLedgerDidNotRecordStaysPaidAndTheNextRunRecordsItWithoutPayingAgain` | `SettlementServiceTest.aPayoutTheLedgerDidNotRecordStaysPaidAndTheNextRunRecordsItWithoutPayingAgain` | `SettlementServiceTest.aPayoutThatLandedIsNotSentToTheAccountTheMerchantRegistersNext` |
 
 ### Not in these tables
 

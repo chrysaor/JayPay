@@ -262,8 +262,8 @@ rm "$dir/deploy/envs/local/spring-service/logging-consumer.yaml"
 expect charts fail "$dir" "no workload logging-consumer"
 
 dir=$(copy_repo charts-env)
-perl -ni -e 'print unless /SERVICE_PAYMENT_URL/' "$dir/deploy/envs/local/spring-service/settlement-service.yaml"
-expect charts fail "$dir" "passes SERVICE_PAYMENT_URL but deploy/envs/local does not"
+perl -ni -e 'print unless /SERVICE_BANKING_URL/' "$dir/deploy/envs/local/spring-service/payment-service.yaml"
+expect charts fail "$dir" "passes SERVICE_BANKING_URL but deploy/envs/local does not"
 
 dir=$(copy_repo charts-job-env)
 perl -ni -e 'print unless /KEYCLOAK_PASSWORD: KEYCLOAK_ADMIN_PASSWORD/' "$dir/deploy/envs/local/dependency/keycloak.yaml"
@@ -288,8 +288,8 @@ perl -ni -e 'print unless /^  payment-service: \[http\]$/' "$dir/deploy/envs/loc
 expect charts fail "$dir" "the gateway calls payment-service on port http, but no NetworkPolicy allows it"
 
 dir=$(copy_repo charts-policy-gateway-extra)
-perl -pi -e 's/^(  payment-service: \[http\])$/$1\n  settlement-service: [http]/' "$dir/deploy/envs/local/network-policy/calls.yaml"
-expect charts fail "$dir" "lets the gateway reach settlement-service on port http, but nothing"
+perl -pi -e 's/^(  payment-service: \[http\])$/$1\n  logging-consumer: [http]/' "$dir/deploy/envs/local/network-policy/calls.yaml"
+expect charts fail "$dir" "lets the gateway reach logging-consumer on port http, but nothing"
 
 dir=$(copy_repo charts-gateway-config)
 perl -pi -e 's/^gatewayClassName: .*/$&\nconnectTimeout: 9s/' "$dir/infra/docker/gateway/values.yaml"
