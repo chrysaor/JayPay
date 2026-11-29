@@ -203,6 +203,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: admin-viewer-remittance
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: 5s
@@ -239,6 +240,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: admin-identity
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: 5s
@@ -271,6 +273,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: web-open-membership
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: 5s
@@ -298,9 +301,27 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: web-identity
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: 5s
+
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: gateway
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: gateway
+  dns:
+    dnsRefreshRate: 1s
+    respectDnsTtl: false
 
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
@@ -318,6 +339,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: partner-site
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: 5s

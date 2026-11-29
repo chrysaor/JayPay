@@ -195,6 +195,37 @@ recreate_dynamodb() {
   fi || fail "could not recreate the dynamodb container: $(tail -5 "$work/recreate")"
 }
 
+sites=("web $web" "admin $admin" "partner $partner")
+
+replace_site_containers() {
+  local site app url old scale=() services=()
+  for site in "${sites[@]}"; do
+    read -r app url <<<"$site"
+    services+=("frontend-$app")
+    scale+=(--scale "frontend-$app=2")
+  done
+  old=$(docker compose -f "$compose_file" ps -q "${services[@]}") &&
+    docker compose -f "$compose_file" up --detach --wait --no-recreate "${scale[@]}" "${services[@]}" >"$work/replace" 2>&1 &&
+    docker stop $old >>"$work/replace" 2>&1 &&
+    docker rm $old >>"$work/replace" 2>&1 ||
+    fail "could not replace the site containers: $(tail -5 "$work/replace")"
+}
+
+page_title() { sed -n 's:.*<title>\(.*\)</title>.*:\1:p' "$1"; }
+
+sites_serve_their_own_pages() {
+  local site app url expected title
+  for site in "${sites[@]}"; do
+    read -r app url <<<"$site"
+    expected=$(page_title "$root/frontend/apps/$app/index.html")
+    : >"$work/body"
+    http_status=$(curl -sS -o "$work/body" -w '%{http_code}' --max-time 3 "$url/" 2>"$work/curl-error") || true
+    title=$(page_title "$work/body")
+    observed "$url/ answered HTTP $http_status with the page '$title' instead of '$expected'"
+    [ "$http_status" = 200 ] && [ -n "$expected" ] && [ "$title" = "$expected" ] || return 1
+  done
+}
+
 postgres_memory_percent() {
   local cgroup='cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.max && sed -n "s/^inactive_file //p" /sys/fs/cgroup/memory.stat'
   if [ "$stack" = kubernetes ]; then
@@ -1036,6 +1067,10 @@ if [ "$stack" != kubernetes ]; then
     sleep 2
   done
   [ "$restored" = yes ] || fail "membership-service could not read its key after Vault restarted: $(response)"
+
+  log "the gateway serves each site from its new container within 10 seconds after the site containers are replaced"
+  replace_site_containers
+  eventually 10 "the gateway did not serve each site from its new container" sites_serve_their_own_pages
 fi
 
 log "no container runs as root and every port stays on the loopback address"
