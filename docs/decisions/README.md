@@ -73,14 +73,14 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0037](0037-sign-in-refusals-answer-401.md) | The sign-in endpoints refuse with 401, and an access token names its member | 0.6.0 | accepted | [#224](https://github.com/chrysaor/JayPay/issues/224) |
 | [0038](0038-cold-start-restarts-are-accepted.md) | Restarts on a cold start of the cluster are accepted | 0.6.0 | accepted | [#205](https://github.com/chrysaor/JayPay/issues/205) |
 | [0039](0039-no-mutation-testing-for-now.md) | No mutation testing for now | 0.6.0 | accepted | [#149](https://github.com/chrysaor/JayPay/issues/149) |
-| [0040](0040-gateway-api-with-envoy-gateway.md) | The gateway is the Kubernetes Gateway API with Envoy Gateway | 0.7.0 (unreleased) | accepted | [#115](https://github.com/chrysaor/JayPay/issues/115) |
-| [0041](0041-schema-changes-only-go-forward.md) | A schema change only goes forward, and the previous release runs on the new schema | 0.7.0 (unreleased) | accepted | [#242](https://github.com/chrysaor/JayPay/issues/242) |
-| [0042](0042-rate-limits-of-the-customer-api.md) | The customer API is limited to 300 requests a minute per address, and sign-in to 30 | 0.7.0 (unreleased) | accepted | [#239](https://github.com/chrysaor/JayPay/issues/239) |
-| [0043](0043-seed-data-in-plain-files-with-generated-credentials.md) | Seed data is kept in plain files, and the credentials of its accounts are generated at install | 0.7.0 (unreleased) | accepted | [#251](https://github.com/chrysaor/JayPay/issues/251) |
-| [0044](0044-customers-sign-in-through-keycloak.md) | Customers sign in through Keycloak, and the gateway names the member of a request | 0.7.0 (unreleased) | accepted | [#91](https://github.com/chrysaor/JayPay/issues/91) |
-| [0045](0045-customer-requests-marked-by-the-gateway.md) | The gateway marks every request of the customer site, and a service refuses a marked request without a member | 0.7.0 (unreleased) | accepted | [#255](https://github.com/chrysaor/JayPay/issues/255) |
-| [0046](0046-another-member-is-shown-only-the-name.md) | Another member is shown only the name | 0.7.0 (unreleased) | accepted | [#258](https://github.com/chrysaor/JayPay/issues/258) |
-| [0047](0047-partner-saml-through-a-keycloak-realm.md) | The partner site signs in over SAML through a Keycloak realm of its own | 0.7.0 (unreleased) | accepted | [#252](https://github.com/chrysaor/JayPay/issues/252) |
+| [0040](0040-gateway-api-with-envoy-gateway.md) | The gateway is the Kubernetes Gateway API with Envoy Gateway | 0.7.0 | accepted | [#115](https://github.com/chrysaor/JayPay/issues/115) |
+| [0041](0041-schema-changes-only-go-forward.md) | A schema change only goes forward, and the previous release runs on the new schema | 0.7.0 | accepted | [#242](https://github.com/chrysaor/JayPay/issues/242) |
+| [0042](0042-rate-limits-of-the-customer-api.md) | The customer API is limited to 300 requests a minute per address, and sign-in to 30 | 0.7.0 | accepted | [#239](https://github.com/chrysaor/JayPay/issues/239) |
+| [0043](0043-seed-data-in-plain-files-with-generated-credentials.md) | Seed data is kept in plain files, and the credentials of its accounts are generated at install | 0.7.0 | accepted | [#251](https://github.com/chrysaor/JayPay/issues/251) |
+| [0044](0044-customers-sign-in-through-keycloak.md) | Customers sign in through Keycloak, and the gateway names the member of a request | 0.7.0 | accepted | [#91](https://github.com/chrysaor/JayPay/issues/91) |
+| [0045](0045-customer-requests-marked-by-the-gateway.md) | The gateway marks every request of the customer site, and a service refuses a marked request without a member | 0.7.0 | accepted | [#255](https://github.com/chrysaor/JayPay/issues/255) |
+| [0046](0046-another-member-is-shown-only-the-name.md) | Another member is shown only the name | 0.7.0 | accepted | [#258](https://github.com/chrysaor/JayPay/issues/258) |
+| [0047](0047-partner-saml-through-a-keycloak-realm.md) | The partner site signs in over SAML through a Keycloak realm of its own | 0.7.0 | accepted | [#252](https://github.com/chrysaor/JayPay/issues/252) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 

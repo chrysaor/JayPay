@@ -59,3 +59,4 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | 2026-11-29 | [A sign-up without a name or an email answered 500](2026-11-29-sign-up-without-a-name-or-an-email-answered-500.md) | [#257](https://github.com/chrysaor/JayPay/issues/257) |
 | 2026-11-29 | [The sign-up form trimmed the password and marked the email as verified](2026-11-29-sign-up-trimmed-the-password.md) | [#271](https://github.com/chrysaor/JayPay/issues/271) |
 | 2026-11-29 | [The smoke test failed when the settlement job ran before its history check](2026-11-29-smoke-expected-a-payment-not-yet-settled.md) | [#271](https://github.com/chrysaor/JayPay/issues/271) |
+| 2026-11-29 | [Compose reported Keycloak healthy before it had started](2026-11-29-keycloak-reported-healthy-before-it-started.md) | [#278](https://github.com/chrysaor/JayPay/issues/278) |

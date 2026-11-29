@@ -4,6 +4,8 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-29
+
 ### Added
 
 - The local cluster runs Envoy Gateway 1.10.0 with a Gateway of its own and a Valkey for its rate limit counts. `make k8s-up` installs it from an install manifest pinned by checksum, Argo CD syncs the Gateway from `deploy/envs/local/gateway`, and `make k8s-smoke` checks that it answers. The node needs 544 MiB more memory in requests ([#237](https://github.com/chrysaor/JayPay/issues/237))
@@ -29,6 +31,7 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 - The event flow shows the steps of each flow in the order of its flow type, and its last step, failed step, start and last time follow from them. Before, it ordered the steps by the clock of each service, and a clock that stepped back showed a remittance with its request after its credit, as its last step ([#263](https://github.com/chrysaor/JayPay/issues/263))
 - `POST /memberships` without a name or an email answers 400 `NAME_REQUIRED` or `EMAIL_REQUIRED` in place of 500, and refuses a blank name or email the same way. An email that is not of the form `name@domain.tld` answers 400 `EMAIL_MALFORMED`. `PUT /memberships/{membershipId}` without a membership id, a name or an email answers 400 `MEMBERSHIP_ID_REQUIRED`, `NAME_REQUIRED` or `EMAIL_REQUIRED` in place of 500, and no longer stores a blank name or email ([#257](https://github.com/chrysaor/JayPay/issues/257))
 - A changed configuration file of a dependency, such as `prometheus.yml`, now restarts its pod in the cluster. Before, the ConfigMap changed and the running pod kept the old file until it was deleted ([#240](https://github.com/chrysaor/JayPay/issues/240))
+- `make up` and `make seed` wait until Keycloak answers for its three realms and the gateway answers for the three sites. The health check of Keycloak passed while it was still starting and the gateway had none, so a smoke test or a sign-up right after `make up` could fail ([#278](https://github.com/chrysaor/JayPay/issues/278))
 
 ### Security
 

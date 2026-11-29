@@ -4,3 +4,4 @@ FROM envoyproxy/gateway:v1.10.0@sha256:c2243d43518bed91d3ed8c2db849a4b7a14ac9b96
 COPY --from=envoy /usr/local/bin/envoy /opt/envoy-gateway/envoy-versions/1.40.2/bin/envoy
 COPY envoy-gateway.yaml /etc/envoy-gateway/envoy-gateway.yaml
 COPY config /etc/envoy-gateway/config
+USER 65532:65532

@@ -6,10 +6,57 @@ What each release was about, newest first: the theme, the changes that matter, t
 
 | Milestone | Theme | Issues |
 | --- | --- | --- |
-| 0.7.0 | API gateway: the Kubernetes Gateway API with Envoy Gateway in front of the services, which checks tokens, routes, limits request rates and logs, and authentication for the customer site | [#115](https://github.com/chrysaor/JayPay/issues/115), [#91](https://github.com/chrysaor/JayPay/issues/91), [#251](https://github.com/chrysaor/JayPay/issues/251), [#252](https://github.com/chrysaor/JayPay/issues/252) |
 | 0.8.0 | Payment domain: merchant, ledger and settlement record, option B of [#135](https://github.com/chrysaor/JayPay/issues/135), steps 1 to 3 | [#135](https://github.com/chrysaor/JayPay/issues/135), [#161](https://github.com/chrysaor/JayPay/issues/161), [#162](https://github.com/chrysaor/JayPay/issues/162), [#163](https://github.com/chrysaor/JayPay/issues/163) |
 
 The decisions that wait for the owner are listed under [Open decisions](decisions/README.md#open-decisions).
+
+## 0.7.0 (2026-11-29)
+
+One gateway and one sign-in. Envoy Gateway on the Kubernetes Gateway API stands in front of the services on Compose and on the cluster, customers and staff both sign in through Keycloak, and the gateway tells each service which member a request comes from.
+
+### What changed
+
+- Envoy Gateway serves the customer site on port 8090, the admin console on 8091 and a partner test site on 8094 from one route table in `deploy/charts/gateway`. auth-service, the Ingress and the proxy rules of the two nginx sites are gone.
+- Customers sign in. The sign-up asks for a password, membership-service creates the account in the Keycloak realm `customer`, and the customer site signs in on the Keycloak page with the Authorization Code flow and PKCE.
+- The gateway checks the customer token on every route but the sign-up and names the member to the service, and a service answers 403 `NOT_YOUR_MEMBERSHIP` when a customer asks for or changes another member's data.
+- In the cluster one address may send 300 requests a minute to the customer API and 30 sign-ups a minute.
+- The customer site has a History page with top-ups, remittances and payments, picks the merchant of a payment from a list, and shows the name of the member a remittance goes to.
+- The admin console lists the members with search and pages, and a member page shows the profile, the balance, the bank account and the history.
+- A partner test site signs a visitor in with their JayPay account over OpenID Connect and over SAML and shows what it received.
+- `make seed` empties the databases of the Compose stack and fills it with three customers, a merchant and transactions to try.
+- A schema change only goes forward, and the previous release runs on the schema a release leaves.
+
+### Upgrading from 0.6.0
+
+- A customer account of 0.6.0 has no Keycloak account and cannot sign in. `make seed` empties the Compose stack and creates accounts to try, with the password `SEED_CUSTOMER_PASSWORD` that `scripts/init-env.py` writes to `infra/docker/.env`.
+- A Keycloak that already holds a realm does not take the changes of its realm file. On Compose `make seed` imports the files again, and a local cluster has to be created anew. [#269](https://github.com/chrysaor/JayPay/issues/269) tracks it.
+- The sites are reached only through the gateway. The admin console of the local cluster is at `http://localhost:8091` through the port-forward of `make k8s-smoke`, and `frontend-web` has no host port.
+- `POST /memberships` needs a `password`, and the sign-in endpoints of membership-service are gone with auth-service.
+- A request through the customer site for another member's data answers 403 where it answered 200.
+
+### Decisions
+
+- [0040](decisions/0040-gateway-api-with-envoy-gateway.md) The gateway is the Kubernetes Gateway API with Envoy Gateway
+- [0041](decisions/0041-schema-changes-only-go-forward.md) A schema change only goes forward, and the previous release runs on the new schema
+- [0042](decisions/0042-rate-limits-of-the-customer-api.md) The customer API is limited to 300 requests a minute per address, and sign-in to 30
+- [0043](decisions/0043-seed-data-in-plain-files-with-generated-credentials.md) Seed data is kept in plain files, and the credentials of its accounts are generated at install
+- [0044](decisions/0044-customers-sign-in-through-keycloak.md) Customers sign in through Keycloak, and the gateway names the member of a request
+- [0045](decisions/0045-customer-requests-marked-by-the-gateway.md) The gateway marks every request of the customer site, and a service refuses a marked request without a member
+- [0046](decisions/0046-another-member-is-shown-only-the-name.md) Another member is shown only the name
+- [0047](decisions/0047-partner-saml-through-a-keycloak-realm.md) The partner site signs in over SAML through a Keycloak realm of its own
+
+### Retrospectives
+
+- [A changed configuration file did not reach the pods](retrospectives/2026-11-28-a-changed-config-file-did-not-reach-the-pods.md)
+- [The event flow reversed the steps of a flow when a clock stepped back](retrospectives/2026-11-29-flow-steps-ordered-by-wall-clock.md)
+- [A sign-up without a name or an email answered 500](retrospectives/2026-11-29-sign-up-without-a-name-or-an-email-answered-500.md)
+- [The sign-up form trimmed the password and marked the email as verified](retrospectives/2026-11-29-sign-up-trimmed-the-password.md)
+- [The smoke test failed when the settlement job ran before its history check](retrospectives/2026-11-29-smoke-expected-a-payment-not-yet-settled.md)
+- [Compose reported Keycloak healthy before it had started](retrospectives/2026-11-29-keycloak-reported-healthy-before-it-started.md)
+
+### Documents
+
+- Updated: [README.md](../README.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md), [deploy/README.md](../deploy/README.md), [frontend/README.md](../frontend/README.md), [docs/api-contract.md](api-contract.md), [docs/architecture.md](architecture.md), [docs/components.md](components.md), [docs/services.md](services.md), [docs/test-audit.md](test-audit.md)
 
 ## 0.6.0 (2026-11-28)
 
