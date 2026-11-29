@@ -18,8 +18,9 @@ function open(queryClient: QueryClient, tokens: Tokens): SessionState {
   const membershipId = membershipIdOf(tokens)
   authorize({
     token: tokens.accessToken,
-    onUnauthorized: () => {
-      end(queryClient, endedNotice)
+    refresh: () => renew(queryClient, tokens),
+    end: () => {
+      if (current(queryClient)) end(queryClient, endedNotice)
     },
   })
   sessionStorage.setItem(returningKey, 'yes')
@@ -32,6 +33,32 @@ function end(queryClient: QueryClient, notice: string | null) {
   queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== sessionKey[0] })
   const signedOut: SessionState = { status: 'signed-out', notice }
   queryClient.setQueryData(sessionKey, signedOut)
+}
+
+function current(queryClient: QueryClient) {
+  const state = queryClient.getQueryData<SessionState>(sessionKey)
+  return state?.status === 'signed-in' ? state.session : null
+}
+
+const renewals = new WeakMap<Tokens, Promise<string | null>>()
+
+function renew(queryClient: QueryClient, tokens: Tokens) {
+  const session = current(queryClient)
+  if (session?.tokens !== tokens) return Promise.resolve(session?.tokens.accessToken ?? null)
+  const running = renewals.get(tokens)
+  if (running) return running
+  const renewal = refreshTokens(tokens).then(
+    (fresh) => {
+      if (current(queryClient)?.tokens === tokens) queryClient.setQueryData(sessionKey, open(queryClient, fresh))
+      return current(queryClient)?.tokens.accessToken ?? null
+    },
+    () => {
+      if (current(queryClient)?.tokens === tokens) end(queryClient, endedNotice)
+      return null
+    },
+  )
+  renewals.set(tokens, renewal)
+  return renewal
 }
 
 export function isReturning() {
@@ -74,12 +101,7 @@ export function useKeepFresh(tokens: Tokens) {
   useEffect(() => {
     const timer = setTimeout(
       () => {
-        refreshTokens(tokens).then(
-          (fresh) => queryClient.setQueryData(sessionKey, open(queryClient, fresh)),
-          () => {
-            end(queryClient, endedNotice)
-          },
-        )
+        void renew(queryClient, tokens)
       },
       Math.max(0, tokens.expiresAt - Date.now() - refreshAhead),
     )

@@ -28,7 +28,7 @@ export function SignInRedirect({ returnTo }: { returnTo: string }) {
   useEffect(() => {
     if (started.current) return
     started.current = true
-    void beginSignIn(returnTo)
+    void beginSignIn(returnTo, 'replace')
   }, [returnTo])
   return <p className="centered muted">Opening the sign-in page...</p>
 }

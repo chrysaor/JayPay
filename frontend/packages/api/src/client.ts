@@ -11,7 +11,7 @@ export type Service =
   | 'money-query'
   | 'event-flow'
 
-type Credentials = { token: string; onUnauthorized: () => void }
+type Credentials = { token: string; refresh: () => Promise<string | null>; end: () => void }
 
 let credentials: Credentials | null = null
 
@@ -56,16 +56,25 @@ export function postJson(value: unknown): RequestInit {
   return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) }
 }
 
-export async function request(service: Service, path: string, init: RequestInit = { method: 'GET' }): Promise<string> {
-  const sent = credentials
-  let response: Response
+async function send(service: Service, path: string, init: RequestInit, token: string | undefined) {
   try {
-    response = await fetch(`/api/${service}${path}`, sent ? withToken(init, sent.token) : init)
+    return await fetch(`/api/${service}${path}`, token ? withToken(init, token) : init)
   } catch {
     throw new Error('Could not reach the server.')
   }
+}
+
+export async function request(service: Service, path: string, init: RequestInit = { method: 'GET' }): Promise<string> {
+  const sent = credentials
+  let response = await send(service, path, init, sent?.token)
+  if (response.status === 401 && sent) {
+    const token = await sent.refresh()
+    if (token !== null) {
+      response = await send(service, path, init, token)
+      if (response.status === 401) sent.end()
+    }
+  }
   const text = await response.text()
-  if (response.status === 401) sent?.onUnauthorized()
   if (!response.ok) throw new ServerError(response.status, text)
   return text
 }

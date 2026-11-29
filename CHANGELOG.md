@@ -4,6 +4,11 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ## [Unreleased]
 
+### Fixed
+
+- The customer site and the admin console keep the session when a request goes out with the access token from before a refresh, or after the tab slept past the expiry of the token. The site refreshes the tokens once and sends the request again, and ends the session only when Keycloak refuses the refresh or the new token. A refresh that cannot reach Keycloak is tried three more times over seven seconds before the session ends, and a refresh that answers after the session ended or the visitor signed out no longer opens it again ([#274](https://github.com/chrysaor/JayPay/issues/274))
+- Pressing back on the Keycloak sign-in page that the customer site or the admin console opened by itself, after a reload or for a visitor who is not signed in, goes to the page before the site. Before, it returned to the site page, which opened the sign-in page again ([#274](https://github.com/chrysaor/JayPay/issues/274))
+
 ## [0.7.0] - 2026-11-29
 
 ### Added
