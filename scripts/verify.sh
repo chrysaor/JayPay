@@ -14,7 +14,7 @@ ARGOCD_VERSION=v3.5.9
 ARGOCD_INSTALL_SHA256=6eb366a0a0719a82ea084e382ce09ac67be53da3c3190c2ede8f82e4102e87d6
 ENVOY_GATEWAY_VERSION=v1.10.0
 ENVOY_GATEWAY_INSTALL_SHA256=f87f4d59b983aa760da52a2a0002c612028106fe69beefdf3d30cfb03905944e
-ALL_STEPS=(changelog contract migrations docs english env terraform actionlint charts frontend backend)
+ALL_STEPS=(changelog contract migrations docs english env scripts terraform actionlint charts frontend backend)
 
 step_changelog() {
   python3 scripts/changelog.py check CHANGELOG.md &&
@@ -39,6 +39,10 @@ step_english() {
 
 step_env() {
   python3 scripts/check-env.py .
+}
+
+step_scripts() {
+  (cd scripts && python3 -m unittest discover --pattern 'test_*.py')
 }
 
 terraform_run() {

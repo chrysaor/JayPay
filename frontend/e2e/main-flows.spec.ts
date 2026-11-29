@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 const web = process.env.E2E_WEB_URL ?? 'http://localhost:8090'
 const admin = process.env.E2E_ADMIN_URL ?? 'http://localhost:8091'
 const partner = process.env.E2E_PARTNER_URL ?? 'http://localhost:8094'
-const run = Date.now().toString(36)
+const run = process.env.E2E_RUN ?? Date.now().toString(36)
 const members = { merchant: '', payer: '' }
 const payment = { id: '' }
 function generated() {

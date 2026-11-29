@@ -75,7 +75,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0039](0039-no-mutation-testing-for-now.md) | No mutation testing for now | 0.6.0 | accepted | [#149](https://github.com/chrysaor/JayPay/issues/149) |
 | [0040](0040-gateway-api-with-envoy-gateway.md) | The gateway is the Kubernetes Gateway API with Envoy Gateway | 0.7.0 | accepted | [#115](https://github.com/chrysaor/JayPay/issues/115) |
 | [0041](0041-schema-changes-only-go-forward.md) | A schema change only goes forward, and the previous release runs on the new schema | 0.7.0 | accepted | [#242](https://github.com/chrysaor/JayPay/issues/242) |
-| [0042](0042-rate-limits-of-the-customer-api.md) | The customer API is limited to 300 requests a minute per address, and sign-in to 30 | 0.7.0 | accepted | [#239](https://github.com/chrysaor/JayPay/issues/239) |
+| [0042](0042-rate-limits-of-the-customer-api.md) | The customer API is limited to 300 requests a minute per address, and the sign-up to 30 | 0.7.0 | accepted | [#239](https://github.com/chrysaor/JayPay/issues/239) |
 | [0043](0043-seed-data-in-plain-files-with-generated-credentials.md) | Seed data is kept in plain files, and the credentials of its accounts are generated at install | 0.7.0 | accepted | [#251](https://github.com/chrysaor/JayPay/issues/251) |
 | [0044](0044-customers-sign-in-through-keycloak.md) | Customers sign in through Keycloak, and the gateway names the member of a request | 0.7.0 | accepted | [#91](https://github.com/chrysaor/JayPay/issues/91) |
 | [0045](0045-customer-requests-marked-by-the-gateway.md) | The gateway marks every request of the customer site, and a service refuses a marked request without a member | 0.7.0 | accepted | [#255](https://github.com/chrysaor/JayPay/issues/255) |
