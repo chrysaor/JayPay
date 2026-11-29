@@ -12,10 +12,12 @@ import org.axonframework.serialization.SimpleSerializedType;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -42,6 +44,12 @@ class RechargeSagaTest extends RechargeSagaFixture {
 
     @Autowired
     private EventGateway eventGateway;
+
+    @Value("${money.recharge.deadline}")
+    private Duration deadline;
+
+    @Value("${money.recharge.sweep.every}")
+    private Duration sweepEvery;
 
     @Autowired
     @Qualifier("eventSerializer")
@@ -412,14 +420,13 @@ class RechargeSagaTest extends RechargeSagaFixture {
         recharge(requestId, member, 700);
         eventually(() -> Optional.of(banking.charges(requestId)).filter(count -> count > 0));
         deadlines.cancelAll("recharge-deadline");
-        List<Thread> instances = List.of(
-                Thread.ofVirtual().start(() -> sweepUntilSettled(requestId)),
-                Thread.ofVirtual().start(() -> sweepUntilSettled(requestId)));
+        Thread.sleep(deadline.plus(sweepEvery));
+        List<Thread> instances = List.of(Thread.ofVirtual().start(sweeper::sweep), Thread.ofVirtual().start(sweeper::sweep));
         for (Thread instance : instances) {
             instance.join(PATIENCE);
         }
 
-        assertThat(statusOf(requestId)).contains(MoneyChangingStatus.FAILED);
+        assertThat(eventually(() -> statusOf(requestId).filter(status -> status != MoneyChangingStatus.PENDING))).isEqualTo(MoneyChangingStatus.FAILED);
         eventually(() -> Optional.of(sagaEnded(requestId)).filter(ended -> ended));
         assertThat(banking.rollbacks(requestId)).isEqualTo(1);
     }
@@ -439,19 +446,6 @@ class RechargeSagaTest extends RechargeSagaFixture {
         assertThat(banking.rollbacks(requestId)).isEqualTo(2);
         assertThat(sagaEnded(requestId)).isTrue();
         assertThat(balanceOf(member)).isZero();
-    }
-
-    private void sweepUntilSettled(String requestId) {
-        long until = System.nanoTime() + PATIENCE.toNanos();
-        while (System.nanoTime() < until && statusOf(requestId).filter(status -> status != MoneyChangingStatus.PENDING).isEmpty()) {
-            sweeper.sweep();
-            try {
-                Thread.sleep(100);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-        }
     }
 
     private boolean sagaEnded(String requestId) {
