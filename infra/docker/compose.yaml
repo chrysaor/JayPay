@@ -43,7 +43,6 @@ x-service-env: &service-env
 x-jpa-service-env: &jpa-service-env
   <<: *service-env
   SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/init-env.py}
-  SPRING_JPA_HIBERNATE_DDL_AUTO: update
 
 services:
   kafka:

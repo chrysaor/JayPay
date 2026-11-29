@@ -55,7 +55,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0019](0019-payout-attempts-in-settlement-service.md) | settlement-service keeps a payout attempt for each payment | 0.5.0 | accepted | [#174](https://github.com/chrysaor/JayPay/pull/174), [changelog 0.5.0](../../CHANGELOG.md#050---2026-11-27) |
 | [0020](0020-company-account-owned-by-banking-service.md) | banking-service owns the company bank account | 0.5.0 | accepted | [#177](https://github.com/chrysaor/JayPay/pull/177), [changelog 0.5.0](../../CHANGELOG.md#050---2026-11-27) |
 | [0021](0021-region-total-counts-wallet-increases.md) | The region total counts wallet increases, once per recharge | 0.5.0 | accepted | [#178](https://github.com/chrysaor/JayPay/pull/178), [changelog 0.5.0](../../CHANGELOG.md#050---2026-11-27) |
-| [0022](0022-enum-columns-without-value-checks.md) | Enum columns keep no check of their values, without a migration tool | 0.5.0 | accepted | [#180](https://github.com/chrysaor/JayPay/pull/180), [retrospective](../retrospectives/2026-11-27-status-columns-refuse-later-values.md), [changelog 0.5.0](../../CHANGELOG.md#050---2026-11-27) |
+| [0022](0022-enum-columns-without-value-checks.md) | Enum columns keep no check of their values, without a migration tool | 0.5.0 | superseded by 0048 | [#180](https://github.com/chrysaor/JayPay/pull/180), [retrospective](../retrospectives/2026-11-27-status-columns-refuse-later-values.md), [changelog 0.5.0](../../CHANGELOG.md#050---2026-11-27) |
 | [0023](0023-kafka-rebalance-latency-total-left-out.md) | The Kafka rebalance latency total is left out of the metrics | 0.5.0 | accepted | [#179](https://github.com/chrysaor/JayPay/pull/179), [changelog 0.5.0](../../CHANGELOG.md#050---2026-11-27) |
 | [0024](0024-log-levels-by-what-the-operator-does.md) | Log levels follow what the operator has to do | 0.5.0 | accepted | [#189](https://github.com/chrysaor/JayPay/issues/189), [changelog 0.5.0](../../CHANGELOG.md#050---2026-11-27) |
 | [0025](0025-top-up-rollback-sent-again-by-the-saga.md) | The saga sends a top-up rollback again, a set number of times | 0.5.0 | accepted | [#191](https://github.com/chrysaor/JayPay/pull/191), [retrospective](../retrospectives/2026-11-27-top-up-rollback-sent-once.md), [changelog 0.5.0](../../CHANGELOG.md#050---2026-11-27) |
@@ -81,6 +81,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0045](0045-customer-requests-marked-by-the-gateway.md) | The gateway marks every request of the customer site, and a service refuses a marked request without a member | 0.7.0 | accepted | [#255](https://github.com/chrysaor/JayPay/issues/255) |
 | [0046](0046-another-member-is-shown-only-the-name.md) | Another member is shown only the name | 0.7.0 | accepted | [#258](https://github.com/chrysaor/JayPay/issues/258) |
 | [0047](0047-partner-saml-through-a-keycloak-realm.md) | The partner site signs in over SAML through a Keycloak realm of its own | 0.7.0 | accepted | [#252](https://github.com/chrysaor/JayPay/issues/252) |
+| [0048](0048-flyway-changes-the-schema-when-a-service-starts.md) | Flyway changes the schema when a service starts, and Hibernate only checks it | 0.8.0 (unreleased) | accepted | [#243](https://github.com/chrysaor/JayPay/issues/243) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 
@@ -90,7 +91,6 @@ The open issues with the `needs-decision` label. Each waits for the owner. A rec
 
 | Decision | Options in the issue | Blocks release | Issue |
 | --- | --- | --- | --- |
-| Which schema migration tool, and when it runs | Flyway, Liquibase, Atlas or keep Hibernate. When the service starts or in a Job before the rollout | 0.8.0 | [#243](https://github.com/chrysaor/JayPay/issues/243) |
 | Are the service boundaries right for a payment service? | A: keep the eleven services and add merchant data, a ledger and a settlement record. B: A plus merging settlement into payment-service, the two reporting services into one, and removing logging-consumer. C: B plus a merchant service. The review recommends B | not scheduled | [#135](https://github.com/chrysaor/JayPay/issues/135) |
 | Whether the third-party images join the image scan | Scan them or not, fail on a HIGH finding with no fixed version or not, and accept the Keycloak findings until a fixed image is published or not | not scheduled | [#121](https://github.com/chrysaor/JayPay/issues/121) |
 | Supply chain of the release workflow | Splitting verify from publish, Gradle checksums and the otel-collector image need no new component. Signing images does, and waits for the owner's approval | not scheduled | [#102](https://github.com/chrysaor/JayPay/issues/102) |
