@@ -9,6 +9,8 @@ import network_policy
 
 SECRET_REFERENCE = re.compile(r"^\$\{([A-Z][A-Z0-9_]*)")
 QUANTITY = re.compile(r"^(\d+)([a-zA-Z]*)$")
+PASSWORD_LIST = re.compile(r"passwordBlacklist\(([^)]*)\)")
+PASSWORD_LIST_LINES = 10000
 SITE_URLS = {"CUSTOMER_SITE_URL": "web", "KC_HOSTNAME": "admin", "PARTNER_SITE_URL": "partner"}
 UNITS = {"": 1, "b": 1, "k": 1024, "m": 1024**2, "g": 1024**3, "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3}
 
@@ -267,6 +269,19 @@ def limits_that_miss_query_strings(local):
     return problems
 
 
+def password_lists_too_short(root):
+    keycloak = os.path.join(root, "infra", "docker", "keycloak")
+    problems = []
+    for realm_file in sorted(os.listdir(os.path.join(keycloak, "import"))):
+        policy = json.loads(read(os.path.join(keycloak, "import", realm_file))).get("passwordPolicy", "")
+        for name in PASSWORD_LIST.findall(policy):
+            lines = len(read(os.path.join(keycloak, "password-blacklists", name)).splitlines())
+            if lines < PASSWORD_LIST_LINES:
+                problems.append(f"keycloak: {realm_file} refuses the passwords of {name}, which has {lines} lines, but Keycloak sizes the Bloom filter of the list by its line count, "
+                                f"and below {PASSWORD_LIST_LINES} lines the filter refuses good passwords it was never given, about 1 in 1700 at 30 lines. Pad the list with empty lines")
+    return problems
+
+
 def image_values(value):
     if isinstance(value, dict):
         for key, item in value.items():
@@ -374,6 +389,7 @@ def main():
     problems += gateway_config(root, rendered_dir, write=False)
     problems += site_ports(root, services, local)
     problems += limits_that_miss_query_strings(local)
+    problems += password_lists_too_short(root)
     problems += gateway_images_by_tag(rendered_dir)
     report(problems, f"check-deploy: deploy/envs/local and compose.yaml agree on {len(expected)} workloads, {len(dependencies)} dependencies and {len(job_pods)} job{'' if len(job_pods) == 1 else 's'}, every NetworkPolicy matches the calls, and the site addresses match the gateway listeners")
 

@@ -379,6 +379,10 @@ dir=$(copy_repo charts-gateway-limit-query)
 perl -pi -e 's{printf "\(\?:%s\)\(\?:\\\\\?\.\*\)\?"}{printf "%s"}' "$dir/deploy/charts/gateway/templates/customer-site.yaml"
 expect charts fail "$dir" "counts POST /api/membership/memberships, but not the same request with a query string"
 
+dir=$(copy_repo charts-keycloak-password-list)
+perl -ni -e 'print if /./' "$dir/infra/docker/keycloak/password-blacklists/common-passwords.txt"
+expect charts fail "$dir" "customer.json refuses the passwords of common-passwords.txt, which has 30 lines"
+
 dir=$(copy_repo charts-gateway-field)
 perl -pi -e 's/^(\s*)protocol: HTTP/$1protocol: HTTP\n$1planted: true/' "$dir/deploy/charts/gateway/templates/gateway.yaml"
 expect charts fail "$dir" "additional properties 'planted' not allowed"
