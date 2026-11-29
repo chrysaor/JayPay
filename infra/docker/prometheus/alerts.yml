@@ -13,3 +13,18 @@ groups:
         expr: jaypay_settlement_payouts_stopped == 1
         annotations:
           summary: Settlement on {{ $labels.instance }} pays no merchant until an admin lifts the payout stop, because the ledger did not reconcile or could not be read
+  - name: ledger
+    rules:
+      - alert: LedgerDoesNotReconcile
+        expr: jaypay_ledger_difference != 0 or jaypay_ledger_mismatched_wallets != 0
+        annotations:
+          summary: The ledger that {{ $labels.instance }} reconciled does not match the wallets, because money moved past the ledger or a wallet differs from its account in it
+      - alert: LedgerEntryUnbalanced
+        expr: jaypay_ledger_unbalanced_entries != 0
+        annotations:
+          summary: The ledger that {{ $labels.instance }} reconciled holds {{ $value }} entries whose lines do not add up to 0
+      - alert: LedgerNotReconciled
+        expr: time() - max(jaypay_ledger_reconciled_timestamp_seconds) > 120 or absent(jaypay_ledger_reconciled_timestamp_seconds)
+        for: 3m
+        annotations:
+          summary: No money-service has reconciled the ledger for 5 minutes, so the ledger alerts read an old answer or none

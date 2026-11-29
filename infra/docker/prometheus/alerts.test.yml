@@ -88,3 +88,131 @@ tests:
       - eval_time: 16m
         alertname: SettlementPayoutsStopped
         exp_alerts: []
+
+  - name: a wallet changed past the ledger raises the alert until the ledger reconciles again
+    interval: 10s
+    input_series:
+      - series: 'jaypay_ledger_difference{instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '0x30 -500x60 0x30'
+      - series: 'jaypay_ledger_mismatched_wallets{instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '0x30 1x60 0x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LedgerDoesNotReconcile
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: LedgerDoesNotReconcile
+        exp_alerts:
+          - exp_labels:
+              instance: money-service:9080
+              job: jaypay
+              service: money-service
+            exp_annotations:
+              summary: The ledger that money-service:9080 reconciled does not match the wallets, because money moved past the ledger or a wallet differs from its account in it
+      - eval_time: 16m
+        alertname: LedgerDoesNotReconcile
+        exp_alerts: []
+
+  - name: wallets that differ from the ledger raise the alert although the difference is 0
+    interval: 10s
+    input_series:
+      - series: 'jaypay_ledger_difference{instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '0x60'
+      - series: 'jaypay_ledger_mismatched_wallets{instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '2x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LedgerDoesNotReconcile
+        exp_alerts:
+          - exp_labels:
+              instance: money-service:9080
+              job: jaypay
+              service: money-service
+            exp_annotations:
+              summary: The ledger that money-service:9080 reconciled does not match the wallets, because money moved past the ledger or a wallet differs from its account in it
+
+  - name: an entry that does not balance raises the alert
+    interval: 10s
+    input_series:
+      - series: 'jaypay_ledger_unbalanced_entries{instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '0x30 2x60 0x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LedgerEntryUnbalanced
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: LedgerEntryUnbalanced
+        exp_alerts:
+          - exp_labels:
+              instance: money-service:9080
+              job: jaypay
+              service: money-service
+            exp_annotations:
+              summary: The ledger that money-service:9080 reconciled holds 2 entries whose lines do not add up to 0
+      - eval_time: 16m
+        alertname: LedgerEntryUnbalanced
+        exp_alerts: []
+
+  - name: a ledger that reconciles every minute raises no alert
+    interval: 1m
+    input_series:
+      - series: 'jaypay_ledger_reconciled_timestamp_seconds{instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '0+60x30'
+      - series: 'jaypay_ledger_difference{instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '0x30'
+      - series: 'jaypay_ledger_mismatched_wallets{instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '0x30'
+      - series: 'jaypay_ledger_unbalanced_entries{instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: LedgerNotReconciled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: LedgerDoesNotReconcile
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: LedgerEntryUnbalanced
+        exp_alerts: []
+
+  - name: a reconciliation that stops raises the alert 5 minutes after its last success
+    interval: 1m
+    input_series:
+      - series: 'jaypay_ledger_reconciled_timestamp_seconds{instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '0+60x10 600x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: LedgerNotReconciled
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: LedgerNotReconciled
+        exp_alerts:
+          - exp_annotations:
+              summary: No money-service has reconciled the ledger for 5 minutes, so the ledger alerts read an old answer or none
+
+  - name: no money-service reporting a reconciliation raises the alert after 3 minutes
+    interval: 1m
+    input_series:
+      - series: 'jaypay_ledger_reconciled_timestamp_seconds{instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '0+60x5 stale'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: LedgerNotReconciled
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: LedgerNotReconciled
+        exp_alerts:
+          - exp_annotations:
+              summary: No money-service has reconciled the ledger for 5 minutes, so the ledger alerts read an old answer or none
+
+  - name: one replica that still reconciles keeps the alert quiet
+    interval: 1m
+    input_series:
+      - series: 'jaypay_ledger_reconciled_timestamp_seconds{instance="10.244.0.21:9080", job="jaypay", service="money-service"}'
+        values: '0+60x5 300x30'
+      - series: 'jaypay_ledger_reconciled_timestamp_seconds{instance="10.244.0.22:9080", job="jaypay", service="money-service"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: LedgerNotReconciled
+        exp_alerts: []
