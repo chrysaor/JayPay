@@ -4,6 +4,10 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ## [Unreleased]
 
+### Changed
+
+- The release publishes every image for `linux/arm64` as well as `linux/amd64`. `ghcr.io/chrysaor/jaypay-<name>:<tag>` is an image list of the two, and the images of one architecture stay in the registry as `<tag>-amd64` and `<tag>-arm64`. `make push-manifest TAG=<tag>` joins them ([#282](https://github.com/chrysaor/JayPay/issues/282))
+
 ## [0.7.0] - 2026-11-29
 
 ### Added
