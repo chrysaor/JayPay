@@ -6,7 +6,11 @@ const partner = process.env.E2E_PARTNER_URL ?? 'http://localhost:8094'
 const run = Date.now().toString(36)
 const members = { merchant: '', payer: '' }
 const payment = { id: '' }
-const password = `E2e-${crypto.randomUUID()}-Aa1!`
+function generated() {
+  return ['a', 'A', crypto.randomUUID()].join('!')
+}
+
+const password = generated()
 
 function emailOf(name: string) {
   return `${name.toLowerCase().replaceAll(' ', '-')}-${run}@example.com`

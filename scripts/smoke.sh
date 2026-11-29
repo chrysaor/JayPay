@@ -54,6 +54,7 @@ observed() { echo "$*" >"$work/last"; }
 response() { { head -c 300 "$work/body" 2>/dev/null || true; cat "$work/curl-error"; } | tr -s '\r\n\t ' ' '; }
 
 hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+generated() { printf 'aA1!%s' "$(hex 8)"; }
 
 call() {
   local method=$1 url=$2 trace=$3 body=${4:-} type=${5:-application/json}
@@ -320,7 +321,7 @@ for site in "$web" "$admin"; do
   request "GET $site/" GET "$site/" "$(hex 16)"
 done
 
-customer_password="Smoke-$(hex 8)-Pass-1!"
+customer_password=$(generated)
 
 sign_up() {
   local name=$1 email=$2 corp=${3:-false}
@@ -941,7 +942,7 @@ log "PostgreSQL uses $postgres_memory_percent% of its memory limit"
 
 log "a staff account made in Keycloak signs in, and once disabled it can no longer sign in or refresh"
 new_staff="smoke-$run"
-new_password="Smoke-$(hex 8)-Pass-42!"
+new_password=$(generated)
 create_staff "$new_staff" "$new_password" operator
 new_id=$created_staff
 sign_in_staff "$new_staff" "$new_password" || fail "sign in of the new staff account was refused: $(cat "$work/staff-refusal")"
@@ -956,7 +957,7 @@ log "the access token of the disabled account still answers HTTP $http_status an
 
 log "five wrong passwords lock a staff account, and then even the right password is refused"
 locked_staff="smoke-lock-$run"
-locked_password="Smoke-$(hex 8)-Lock-42!"
+locked_password=$(generated)
 create_staff "$locked_staff" "$locked_password" viewer
 locked_id=$created_staff
 for attempt in 1 2 3 4 5; do
