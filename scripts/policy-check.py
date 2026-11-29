@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 import network_policy
 
@@ -92,20 +93,55 @@ def running_pods(context, namespace, selector=None):
     return pods
 
 
-def reach(context, namespace, pod, targets):
+def outcome_of(output):
+    if output.strip() == "untestable":
+        return None
+    return dict(line.rsplit(" ", 1) for line in output.splitlines() if line.strip())
+
+
+def guest_container(name, image, targets):
+    return {"spec": {"ephemeralContainers": [{
+        "name": name,
+        "image": image,
+        "command": ["sh", "-c", REACH, "reach", *targets],
+        "securityContext": {
+            "runAsNonRoot": True, "runAsUser": 65534, "runAsGroup": 65534, "allowPrivilegeEscalation": False,
+            "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}, "seccompProfile": {"type": "RuntimeDefault"},
+        },
+    }]}}
+
+
+def reach_as_guest(context, namespace, pod, targets, image):
+    name = f"{PROBE}-{os.urandom(3).hex()}"
+    patched = kubectl(context, "--namespace", namespace, "patch", "pod", pod, "--subresource", "ephemeralcontainers",
+                      "--patch", json.dumps(guest_container(name, image, targets)), check=False)
+    if patched.returncode != 0:
+        print(f"policy-check: no guest container in {pod}: {patched.stderr.strip()}")
+        return None
+    finished = f'jsonpath={{.status.ephemeralContainerStatuses[?(@.name=="{name}")].state.terminated.exitCode}}'
+    deadline = time.monotonic() + 120
+    while kubectl(context, "--namespace", namespace, "get", "pod", pod, "--output", finished, check=False).stdout.strip() != "0":
+        if time.monotonic() > deadline:
+            print(f"policy-check: the guest container {name} in {pod} did not finish in 120s")
+            return None
+        time.sleep(1)
+    return outcome_of(kubectl(context, "--namespace", namespace, "logs", pod, "--container", name).stdout)
+
+
+def reach(context, namespace, pod, targets, image):
     for shell in (["sh"], ["/busybox", "sh"]):
         result = kubectl(context, "--namespace", namespace, "exec", pod, "--", *shell, "-c", REACH, "reach", *targets, check=False)
         if result.returncode not in (126, 127):
             break
     if result.returncode != 0 or result.stdout.strip() == "untestable":
-        return None
-    return dict(line.rsplit(" ", 1) for line in result.stdout.splitlines() if line.strip())
+        return reach_as_guest(context, namespace, pod, targets, image)
+    return outcome_of(result.stdout)
 
 
 def required_callers(root):
     apps = os.path.join(root, "frontend", "apps")
     sites = {f"frontend-{app}" for app in os.listdir(apps) if os.path.isdir(os.path.join(apps, app))}
-    return {PROBE, STRANGER, *sites}
+    return {PROBE, STRANGER, network_policy.GATEWAY, *sites}
 
 
 def judge(results, targets, allowed, required):
@@ -128,7 +164,7 @@ def judge(results, targets, allowed, required):
     present = {name for name, *_ in results}
     for name in sorted(required - tested):
         if name in present:
-            failures.append(f"{name} has neither nc nor bash, so the check could not run from it")
+            failures.append(f"{name} has neither nc nor bash and took no guest container, so the check could not run from it")
         else:
             failures.append(f"{name} has no running pod, so the check could not run from it")
     return failures, opened, refused
@@ -164,13 +200,13 @@ def main():
 
         results = []
         for name, pod_namespace, pod, identity in callers:
-            outcome = reach(context, pod_namespace, pod, [*targets, *([CONTROL] if pod == PROBE else [])])
+            outcome = reach(context, pod_namespace, pod, [*targets, *([CONTROL] if pod == PROBE else [])], image)
             results.append((name, identity, pod == PROBE, outcome))
             if outcome is not None:
                 print(f"policy-check: {name}: reaches {sorted({service for target, (service, port) in targets.items() if outcome.get(target) == 'open'})}")
         untestable = [name for name, _, _, outcome in results if outcome is None]
         if untestable:
-            print(f"policy-check: no nc or bash in {', '.join(untestable)}, skipped as callers")
+            print(f"policy-check: no nc or bash and no guest container in {', '.join(untestable)}, skipped as callers")
         failures, opened, refused = judge(results, targets, allowed, required_callers(root))
         for failure in failures:
             print(f"policy-check: {failure}")

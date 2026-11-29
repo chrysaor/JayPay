@@ -8,6 +8,7 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 - The release publishes every image for `linux/arm64` as well as `linux/amd64`. `ghcr.io/chrysaor/jaypay-<name>:<tag>` is an image list of the two, and the images of one architecture stay in the registry as `<tag>-amd64` and `<tag>-arm64`. `make push-manifest TAG=<tag>` joins them ([#282](https://github.com/chrysaor/JayPay/issues/282))
 - The services that use PostgreSQL change their schema with Flyway when they start, from the migrations in their images, and Hibernate only checks it. A database that 0.7.0 made is taken over at version 1 on the first start and keeps its rows. `SPRING_JPA_HIBERNATE_DDL_AUTO` is gone from Compose and the chart values and is no longer read. `make verify` fails when a released migration changes or goes, or when a new one is not numbered above the released ones ([#243](https://github.com/chrysaor/JayPay/issues/243))
+- `make k8s-policy-check` tests what the gateway and the Collector may reach, through an ephemeral container in a pod that has no shell, and fails when it cannot run from the gateway ([#286](https://github.com/chrysaor/JayPay/issues/286))
 
 ### Fixed
 

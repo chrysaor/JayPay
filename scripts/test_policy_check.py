@@ -31,6 +31,25 @@ class RequiredCallersTest(unittest.TestCase):
         self.assertLessEqual({"frontend-web", "frontend-admin", "frontend-partner"}, required)
         self.assertLessEqual({policy_check.PROBE, policy_check.STRANGER}, required)
 
+    def test_the_gateway_is_required(self):
+        self.assertIn(network_policy.GATEWAY, policy_check.required_callers(ROOT))
+
+
+class GuestContainerTest(unittest.TestCase):
+    def test_a_guest_runs_the_connections_under_the_restricted_profile(self):
+        patch = policy_check.guest_container("guest-1", "busybox:pinned", [TARGET])
+
+        [guest] = patch["spec"]["ephemeralContainers"]
+        self.assertEqual(("guest-1", "busybox:pinned"), (guest["name"], guest["image"]))
+        self.assertEqual(["reach", TARGET], guest["command"][3:])
+        context = guest["securityContext"]
+        self.assertEqual((True, False, ["ALL"]), (context["runAsNonRoot"], context["allowPrivilegeEscalation"], context["capabilities"]["drop"]))
+        self.assertEqual("RuntimeDefault", context["seccompProfile"]["type"])
+
+    def test_the_outcome_of_a_guest_is_read_from_its_lines(self):
+        self.assertEqual({TARGET: "open", "valkey:6379": "closed"}, policy_check.outcome_of(f"{TARGET} open\n\nvalkey:6379 closed\n"))
+        self.assertIsNone(policy_check.outcome_of("untestable\n"))
+
 
 class JudgeTest(unittest.TestCase):
     def test_every_required_caller_tested_and_matching_passes(self):
@@ -53,7 +72,7 @@ class JudgeTest(unittest.TestCase):
 
         failures, _, _ = policy_check.judge(results, TARGETS, ALLOWED, REQUIRED)
 
-        self.assertEqual([f"{network_policy.GATEWAY} has neither nc nor bash, so the check could not run from it"], failures)
+        self.assertEqual([f"{network_policy.GATEWAY} has neither nc nor bash and took no guest container, so the check could not run from it"], failures)
 
     def test_a_required_caller_without_a_running_pod_fails(self):
         results = [tested(network_policy.GATEWAY, "open")]
