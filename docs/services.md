@@ -613,7 +613,7 @@ Envoy Gateway, the one entry of the three sites. It holds the route tables, chec
 | Memory limit | `384m` |
 | Database | none |
 | Calls | `frontend-web`, `frontend-admin`, `frontend-partner`, `membership-service`, `banking-service`, `money-service`, `remittance-service`, `payment-service`, `money-aggregation-service`, `money-query-service`, `event-flow-service`, and Keycloak |
-| Called by | the browser |
+| Called by | the browser, and in the cluster Prometheus, which scrapes the rate limit counters of every proxy on port 19001 |
 | Kafka | none |
 | Axon | none |
 | Other stores | Its own certificates in the volume `gateway-state`, written by `gateway-certificates` before it starts |
@@ -630,7 +630,7 @@ On the listener `web`, port 8090:
 - Every route of the table except the sign-up needs an access token of the realm `customer` for the client `jaypay-customer-site`, signed with a key of the realm. The gateway answers 401 `UNAUTHENTICATED` without one and refuses an ID token. It writes the claim `membership_id` of the token into the header `X-JayPay-Member-Id`. A service answers 403 `NOT_YOUR_MEMBERSHIP` to a request with `X-JayPay-Customer-Site` that names another member or carries no member id, so a token without the claim opens nothing. Decisions [0044](decisions/0044-customers-sign-in-through-keycloak.md) and [0045](decisions/0045-customer-requests-marked-by-the-gateway.md).
 - `/realms/customer/` and `/resources/` go to Keycloak, which serves the sign-in page, the tokens and the theme. The master and the staff realm have no route on this listener. The client `admin-cli` of the realm gives no token for a password.
 - Everything else goes to frontend-web.
-- In the cluster, one client address may send 300 requests a minute to these routes together, and 30 a minute to the route marked sign-in, which is the sign-up, with or without a query string. The Keycloak route counts 300 a minute of its own. The gateway answers 429 above a limit. The counts live in Valkey, so the limit holds across proxies, and a request passes when Valkey does not answer. The Compose stack has no rate limit. Decision [0042](decisions/0042-rate-limits-of-the-customer-api.md).
+- In the cluster, one client address may send 300 requests a minute to these routes together, and 30 a minute to the route marked sign-in, which is the sign-up, with or without a query string. The Keycloak route counts 300 a minute of its own. The gateway answers 429 above a limit. The counts live in Valkey, so the limit holds across proxies. A request passes uncounted when the rate limit service or Valkey does not answer, and Prometheus then raises the alert `GatewayRateLimitFailedOpen` until 10 minutes after the last such request. The Compose stack has no rate limit. Decisions [0042](decisions/0042-rate-limits-of-the-customer-api.md) and [0053](decisions/0053-rate-limit-fails-open-in-sight.md).
 
 | Method and path | Limit |
 | --- | --- |

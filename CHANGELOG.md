@@ -7,6 +7,7 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 ### Added
 
 - A merchant has a record in payment-service with its own fee rate and a status. A switched-off merchant is refused new payments with 400 `MERCHANT_SUSPENDED`, and its paid payments get no payout until it is switched on again. An operator or an admin changes both on the page of a corporate member in the admin console, through `PUT /merchants/{merchantId}`. A merchant paid before keeps the fee rate of its last payment, and a corporate member gets a record at its first payment, at `PAYMENT_FEE_RATE_BASIS_POINTS`. The migration `V2` adds the table `merchant`, which 0.7.0 runs on ([#161](https://github.com/chrysaor/JayPay/issues/161))
+- In the cluster, Prometheus scrapes the rate limit counters of the gateway and raises the alert `GatewayRateLimitFailedOpen` when the gateway lets a request through uncounted because a call to the rate limit service failed, until 10 minutes after the last one. The alert shows in Prometheus under Alerts and in Grafana under Alerting, Alert rules. The gateway keeps letting such a request through, and `make k8s-smoke` no longer fails when failed calls explain the sign-ups it let through over the limit, but says how many there were ([#290](https://github.com/chrysaor/JayPay/issues/290))
 
 ### Changed
 
