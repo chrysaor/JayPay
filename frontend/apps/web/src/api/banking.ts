@@ -1,13 +1,5 @@
+import { registeredBankAccountSchema } from '@jaypay/api/banking'
 import { call, parse, postJson, request, ServerError } from '@jaypay/api/client'
-import { z } from 'zod'
-
-const registeredBankAccountSchema = z.object({
-  registeredBankAccountId: z.string(),
-  membershipId: z.string().nullish(),
-  bankName: z.string().nullish(),
-  bankAccountNumber: z.string().nullish(),
-  linkedStatusIsValid: z.boolean(),
-})
 
 export type NewBankAccount = { membershipId: string; bankName: string; bankAccountNumber: string; valid: boolean }
 

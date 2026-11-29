@@ -1,59 +1,92 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { authorize } from '@jaypay/api/client'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { useOutletContext } from 'react-router'
-import { refreshSession, sessionSchema, validateToken, type Session } from './api/auth'
+import { endKeycloakSession, finishSignIn, membershipIdOf, refreshTokens, type Tokens } from './keycloak'
 
-const storageKey = 'jaypay.session'
+export type Session = { tokens: Tokens; membershipId: string }
+
+export type SessionState = { status: 'signed-in'; session: Session } | { status: 'signed-out'; notice: string | null }
+
 const sessionKey = ['session']
+const returningKey = 'jaypay.web.returning'
+const endedNotice = 'Your session has ended. Sign in again.'
+const signedOutNotice = 'You signed out.'
+const refreshAhead = 30_000
 
-function readStoredSession(): Session | null {
-  let stored: unknown
-  try {
-    stored = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
-  } catch {
-    return null
-  }
-  const parsed = sessionSchema.safeParse(stored)
-  return parsed.success ? parsed.data : null
+function open(queryClient: QueryClient, tokens: Tokens): SessionState {
+  const membershipId = membershipIdOf(tokens)
+  authorize({
+    token: tokens.accessToken,
+    onUnauthorized: () => {
+      end(queryClient, endedNotice)
+    },
+  })
+  sessionStorage.setItem(returningKey, 'yes')
+  return { status: 'signed-in', session: { tokens, membershipId } }
 }
 
-function storeSession(session: Session | null) {
-  if (session) localStorage.setItem(storageKey, JSON.stringify(session))
-  else localStorage.removeItem(storageKey)
+function end(queryClient: QueryClient, notice: string | null) {
+  authorize(null)
+  sessionStorage.removeItem(returningKey)
+  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== sessionKey[0] })
+  const signedOut: SessionState = { status: 'signed-out', notice }
+  queryClient.setQueryData(sessionKey, signedOut)
 }
 
-async function restoreSession(): Promise<Session | null> {
-  const stored = readStoredSession()
-  if (!stored) return null
-  try {
-    if (await validateToken(stored.jwtToken)) return stored
-    const refreshed = await refreshSession(stored.refreshToken)
-    storeSession(refreshed)
-    return refreshed
-  } catch {
-    storeSession(null)
-    return null
-  }
+export function isReturning() {
+  return sessionStorage.getItem(returningKey) !== null
 }
 
 export function useSession() {
-  return useQuery({ queryKey: sessionKey, queryFn: restoreSession, staleTime: Infinity })
+  return useQuery<SessionState>({
+    queryKey: sessionKey,
+    queryFn: () => ({ status: 'signed-out', notice: null }),
+    initialData: { status: 'signed-out', notice: null },
+    staleTime: Infinity,
+  }).data
 }
 
-export function useStartSession() {
+export function useFinishSignIn(search: string) {
   const queryClient = useQueryClient()
-  return (session: Session) => {
-    storeSession(session)
-    queryClient.setQueryData(sessionKey, session)
-  }
+  return useQuery({
+    queryKey: ['sign-in', search],
+    queryFn: async () => {
+      const { tokens, returnTo } = await finishSignIn(search)
+      queryClient.setQueryData(sessionKey, open(queryClient, tokens))
+      return returnTo
+    },
+    retry: false,
+    staleTime: Infinity,
+  })
 }
 
-export function useEndSession() {
+export function useSignOut(tokens: Tokens) {
   const queryClient = useQueryClient()
   return () => {
-    storeSession(null)
-    queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== sessionKey[0] })
-    queryClient.setQueryData(sessionKey, null)
+    end(queryClient, signedOutNotice)
+    endKeycloakSession(tokens)
   }
+}
+
+export function useKeepFresh(tokens: Tokens) {
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    const timer = setTimeout(
+      () => {
+        refreshTokens(tokens).then(
+          (fresh) => queryClient.setQueryData(sessionKey, open(queryClient, fresh)),
+          () => {
+            end(queryClient, endedNotice)
+          },
+        )
+      },
+      Math.max(0, tokens.expiresAt - Date.now() - refreshAhead),
+    )
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [queryClient, tokens])
 }
 
 export function useMember() {

@@ -1,0 +1,16 @@
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+
+    location /realms/ {
+        return 404;
+    }
+
+    location /api/ {
+        return 404;
+    }
+
+    location / {
+        try_files $uri /index.html;
+    }
+}

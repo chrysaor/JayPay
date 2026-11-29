@@ -54,3 +54,9 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | 2026-11-28 | [A top-up handled during an outage was left out of the region total](2026-11-28-top-up-during-an-outage-left-out-of-the-region-total.md) | [#228](https://github.com/chrysaor/JayPay/issues/228) |
 | 2026-11-28 | [The other callers still read an outage as a refusal](2026-11-28-other-callers-read-an-outage-as-a-refusal.md) | [#229](https://github.com/chrysaor/JayPay/pull/229) |
 | 2026-11-28 | [A member who registered another bank account kept the first one](2026-11-28-account-lookup-kept-the-first-registered-account.md) | [#225](https://github.com/chrysaor/JayPay/issues/225) |
+| 2026-11-28 | [A changed configuration file did not reach the pods of the local cluster](2026-11-28-a-changed-config-file-did-not-reach-the-pods.md) | [#247](https://github.com/chrysaor/JayPay/pull/247) |
+| 2026-11-29 | [The event flow reversed the steps of a flow when a clock stepped back](2026-11-29-flow-steps-ordered-by-wall-clock.md) | [#263](https://github.com/chrysaor/JayPay/issues/263) |
+| 2026-11-29 | [A sign-up without a name or an email answered 500](2026-11-29-sign-up-without-a-name-or-an-email-answered-500.md) | [#257](https://github.com/chrysaor/JayPay/issues/257) |
+| 2026-11-29 | [The sign-up form trimmed the password and marked the email as verified](2026-11-29-sign-up-trimmed-the-password.md) | [#271](https://github.com/chrysaor/JayPay/issues/271) |
+| 2026-11-29 | [The smoke test failed when the settlement job ran before its history check](2026-11-29-smoke-expected-a-payment-not-yet-settled.md) | [#271](https://github.com/chrysaor/JayPay/issues/271) |
+| 2026-11-29 | [Compose reported Keycloak healthy before it had started](2026-11-29-keycloak-reported-healthy-before-it-started.md) | [#278](https://github.com/chrysaor/JayPay/issues/278) |

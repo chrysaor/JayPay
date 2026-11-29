@@ -1,9 +1,10 @@
 import { Link, Route, Routes } from 'react-router'
 import { MemberLayout } from './MemberLayout'
 import { BankAccount } from './screens/BankAccount'
+import { History } from './screens/History'
 import { Pay } from './screens/Pay'
 import { Send } from './screens/Send'
-import { SignIn } from './screens/SignIn'
+import { Callback, SignedOut, SignIn } from './screens/SignIn'
 import { SignUp } from './screens/SignUp'
 import { Wallet } from './screens/Wallet'
 
@@ -19,10 +20,13 @@ function NotFound() {
 export function App() {
   return (
     <Routes>
+      <Route path="/callback" element={<Callback />} />
+      <Route path="/signed-out" element={<SignedOut />} />
       <Route path="/sign-in" element={<SignIn />} />
       <Route path="/sign-up" element={<SignUp />} />
       <Route element={<MemberLayout />}>
         <Route index element={<Wallet />} />
+        <Route path="history" element={<History />} />
         <Route path="account" element={<BankAccount />} />
         <Route path="send" element={<Send />} />
         <Route path="pay" element={<Pay />} />

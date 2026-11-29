@@ -40,6 +40,10 @@ public class Membership {
         );
     }
 
+    public PublicMembership toPublic() {
+        return new PublicMembership(membershipId, name, isCorp);
+    }
+
     @Value
     public static class MembershipId {
         public MembershipId(String value) {

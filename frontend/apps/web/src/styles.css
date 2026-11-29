@@ -240,6 +240,16 @@ button:disabled {
   color: var(--danger);
 }
 
+.notice-info {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.hint {
+  margin: -8px 0 0;
+  font-size: 13px;
+}
+
 .details {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -272,6 +282,84 @@ button:disabled {
 .badge-warn {
   background: var(--warn-soft);
   color: var(--warn);
+}
+
+.badge-error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.history-entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.history-entry:last-child {
+  border-bottom: none;
+}
+
+.history-entry p {
+  margin: 0;
+}
+
+.history-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.history-time {
+  font-size: 13px;
+}
+
+.history-side {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.history-amount {
+  font-weight: 700;
+}
+
+.history-in {
+  color: var(--ok);
+}
+
+.recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.recent button[aria-pressed='true'] {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.recipient {
+  margin: -6px 0 0;
+  font-size: 14px;
+}
+
+select {
+  font: inherit;
+  font-weight: 400;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  background: var(--surface);
 }
 
 .receipt {

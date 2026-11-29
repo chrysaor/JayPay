@@ -4,8 +4,6 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { App } from '../App'
 
-export const storedSession = { membershipId: '1', jwtToken: 'jwt-1', refreshToken: 'refresh-1' }
-
 export const member = {
   membershipId: '1',
   name: 'Hong Gildong',
@@ -16,18 +14,50 @@ export const member = {
   refreshToken: 'refresh-1',
 }
 
+export const pendingKey = 'jaypay.web.sign-in'
+export const tokenRoute = 'POST /realms/customer/protocol/openid-connect/token'
+export const testState = 'state-from-this-tab'
+export const testVerifier = 'verifier-from-this-tab'
+export const testCode = 'code-from-keycloak'
+
+function base64url(value: unknown) {
+  return btoa(JSON.stringify(value)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+}
+
+export function accessToken(claims: object = { membership_id: '1' }) {
+  return [base64url({ alg: 'RS256' }), base64url(claims), 'signature'].join('.')
+}
+
+export const memberToken = accessToken()
+
+export function tokenReply(expiresIn = 120, claims?: object) {
+  return {
+    body: {
+      access_token: accessToken(claims),
+      refresh_token: 'refresh-1',
+      id_token: 'id-token-1',
+      expires_in: expiresIn,
+      token_type: 'Bearer',
+    },
+  }
+}
+
 export const signedInRoutes = {
-  'POST /api/membership/memberships/token-validate': { body: true },
+  [tokenRoute]: tokenReply(),
   'GET /api/membership/memberships/1': { body: member },
 }
 
+export function pendingSignIn(returnTo = '/', state = testState) {
+  sessionStorage.setItem(pendingKey, JSON.stringify({ state, verifier: testVerifier, returnTo }))
+}
+
 export function renderApp(path: string, { signedIn = false } = {}) {
-  if (signedIn) localStorage.setItem('jaypay.session', JSON.stringify(storedSession))
+  if (signedIn) pendingSignIn(path)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const user = userEvent.setup()
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[signedIn ? `/callback?code=${testCode}&state=${testState}` : path]}>
         <App />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -37,8 +67,4 @@ export function renderApp(path: string, { signedIn = false } = {}) {
 
 export async function region(name: string) {
   return within(await screen.findByRole('region', { name }))
-}
-
-export function storedSessionValue(): unknown {
-  return JSON.parse(localStorage.getItem('jaypay.session') ?? 'null')
 }

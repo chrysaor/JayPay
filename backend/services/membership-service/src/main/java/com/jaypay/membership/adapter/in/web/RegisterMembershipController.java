@@ -21,6 +21,7 @@ public class RegisterMembershipController {
         RegisterMembershipCommand command = RegisterMembershipCommand.builder()
                 .name(request.getName())
                 .email(request.getEmail())
+                .password(request.getPassword())
                 .address(request.getAddress())
                 .isValid(true)
                 .isCorp(request.isCorp())

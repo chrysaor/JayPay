@@ -1,5 +1,5 @@
-ingressController:
+gatewayProxy:
   namespace: ""
   podLabels: {}
-ingress: {}
+gateway: {}
 calls: {}

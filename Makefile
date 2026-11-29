@@ -1,5 +1,5 @@
 SERVICES := $(notdir $(wildcard backend/services/*))
-FRONTEND_APPS := web admin
+FRONTEND_APPS := web admin partner
 IMAGES ?= $(SERVICES) $(addprefix frontend-,$(FRONTEND_APPS))
 REGISTRY ?= ghcr.io/chrysaor
 TAG ?=
@@ -14,7 +14,7 @@ BACKEND_VERSION_FILE := backend/build-logic/src/main/kotlin/jaypay.java.gradle.k
 GIT_COMMON_DIR :=$(shell git rev-parse --path-format=absolute --git-common-dir)
 
 .DEFAULT_GOAL := help
-.PHONY: help build test coverage scorecard verify verify-selftest images scan scan-images push up smoke e2e down k8s-up k8s-smoke k8s-gitops-check k8s-policy-check k8s-down network-policy diagrams lock dependencies contract release-branch
+.PHONY: help build test coverage scorecard verify verify-selftest images scan scan-images push up seed smoke e2e down k8s-up k8s-smoke k8s-gitops-check k8s-policy-check k8s-down network-policy gateway-config diagrams lock dependencies contract release-branch
 
 help:
 	@echo "make build                     compile the backend and build the frontend"
@@ -28,13 +28,15 @@ help:
 	@echo "make scan-images [IMAGES=...]  trivy image scan, fails on HIGH or CRITICAL"
 	@echo "make push TAG=<tag>            push images to $(REGISTRY)/jaypay-<name>:<tag>"
 	@echo "make up | down                 start or stop the local stack in infra/docker"
+	@echo "make seed                      empty the databases of the stack, then fill it with the customers, accounts and transactions of scripts/seed.json"
 	@echo "make smoke                     drive the running stack end to end"
 	@echo "make e2e                       drive the web site and the admin console of the running stack in a browser"
 	@echo "make k8s-up | k8s-down         start or delete the local minikube cluster, profile jaypay"
-	@echo "make k8s-smoke                 drive the cluster end to end through its ingress"
+	@echo "make k8s-smoke                 drive the cluster end to end through its gateway"
 	@echo "make k8s-gitops-check          prove that Argo CD follows a commit and reverts a manual change"
 	@echo "make k8s-policy-check          prove that NetworkPolicy lets through the allowed calls and refuses the rest"
 	@echo "make network-policy            regenerate deploy/envs/*/network-policy/calls.yaml from the calls the workloads make"
+	@echo "make gateway-config            regenerate infra/docker/gateway/config/gateway.yaml from the gateway chart"
 	@echo "make diagrams                  redraw docs/diagrams/*.svg from the calls, compose.yaml and the code"
 	@echo "make lock                      refresh gradle.lockfile and package-lock.json"
 	@echo "make dependencies              download the backend dependencies, retrying when the repository refuses"
@@ -72,6 +74,7 @@ images:
 	@for app in $(FRONTEND_APPS); do \
 	  docker build --pull --build-arg APP=$$app --tag jaypay/frontend-$$app frontend || exit 1; \
 	done
+	docker build --pull --tag jaypay/gateway infra/docker/gateway
 
 scan:
 	docker run --rm $(TRIVY_CACHE) -v "$(CURDIR):/repo" -w /repo $(TRIVY_IMAGE) fs --scanners vuln,misconfig .
@@ -91,11 +94,19 @@ push:
 	  docker push $(REGISTRY)/jaypay-$$name:$(TAG) || exit 1; \
 	done
 
-infra/docker/.env:
+infra/docker/.env: infra/docker/.env.example
 	python3 scripts/init-env.py
 
 up: infra/docker/.env
 	cd infra/docker && docker compose up -d --wait
+	scripts/wait-for-gateway.sh
+
+SEED_VOLUMES := postgres-data axon-data axon-events axon-log axon-config kafka-data dynamodb-data clickhouse-data
+
+seed: infra/docker/.env
+	cd infra/docker && docker compose down && docker volume rm -f $(addprefix jaypay_,$(SEED_VOLUMES)) && docker compose up -d --wait
+	scripts/wait-for-gateway.sh
+	python3 scripts/seed.py
 
 smoke:
 	scripts/smoke.sh
@@ -124,6 +135,10 @@ k8s-down:
 network-policy:
 	scripts/verify.sh render
 	python3 scripts/check-deploy.py . build/charts --write-network-policy
+
+gateway-config:
+	scripts/verify.sh render
+	python3 scripts/check-deploy.py . build/charts --write-gateway-config
 
 diagrams:
 	python3 scripts/check-docs.py . --write-diagrams

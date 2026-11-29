@@ -1,5 +1,8 @@
 package com.jaypay.payment.adapter.in.web;
 
+import com.jaypay.common.customer.SignedInCustomer;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.bind.annotation.RequestHeader;
 import com.jaypay.common.WebAdapter;
 import com.jaypay.payment.application.port.in.FinishSettlementUseCase;
 import com.jaypay.payment.application.port.in.RequestPaymentUseCase;
@@ -24,7 +27,9 @@ public class RequestPaymentController {
     private final FinishSettlementUseCase finishSettlementUseCase;
 
     @PostMapping(path = "/payment/request", consumes = MediaType.APPLICATION_JSON_VALUE)
-    PaymentDetail requestPayment(@RequestBody PaymentRequest request) {
+    PaymentDetail requestPayment(@RequestBody PaymentRequest request,
+                                 @RequestHeader HttpHeaders headers) {
+        SignedInCustomer.mayActFor(headers, request.requestMembershipId());
         return PaymentDetail.of(requestPaymentUseCase.requestPayment(paymentCommands.parse(request)));
     }
 

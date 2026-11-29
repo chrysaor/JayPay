@@ -6,12 +6,12 @@ mkdir -p "$root/build"
 work=$(mktemp -d "$root/build/verify-selftest.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 failures=0
-export ARGOCD_CACHE=$root/build/argocd
+export INSTALL_CACHE=$root/build/install
 
 copy_repo() {
   local dest="$work/$1"
   mkdir -p "$dest"
-  git -C "$root" ls-files -co --exclude-standard -- scripts README.md CHANGELOG.md docs backend deploy infra/terraform infra/docker frontend/Dockerfile frontend/apps .github |
+  git -C "$root" ls-files -co --exclude-standard -- scripts README.md CHANGELOG.md docs backend deploy infra/terraform infra/docker frontend/Dockerfile frontend/site.conf.template frontend/apps .github |
     while IFS= read -r path; do
       [ -e "$root/$path" ] || continue
       mkdir -p "$dest/$(dirname "$path")"
@@ -72,7 +72,7 @@ echo '| banking-service | GET | /banking/not-in-code |' >>"$dir/docs/api-contrac
 expect contract fail "$dir" not-in-code
 
 dir=$(copy_repo docs-diagram)
-perl -pi -e 's/forwarded once auth-service allows it/forwarded at once/' "$dir/docs/diagrams/request-path.svg"
+perl -pi -e 's/forwarded when the staff token carries the role/forwarded at once/' "$dir/docs/diagrams/request-path.svg"
 expect docs fail "$dir" "request-path.svg differs from what scripts/check-docs.py draws"
 
 dir=$(copy_repo docs-call)
@@ -202,21 +202,41 @@ dir=$(copy_repo charts-env)
 perl -ni -e 'print unless /SERVICE_PAYMENT_URL/' "$dir/deploy/envs/local/spring-service/settlement-service.yaml"
 expect charts fail "$dir" "passes SERVICE_PAYMENT_URL but deploy/envs/local does not"
 
-dir=$(copy_repo charts-upstream)
-perl -pi -e 's/(JAYPAY_AUTH_URL:).*/$1 auth-svc/' "$dir/deploy/envs/local/frontend/frontend-admin.yaml"
-expect charts fail "$dir" "auth-svc.jaypay.svc.cluster.local:8080, which is no Service"
-
 dir=$(copy_repo charts-policy-extra)
-perl -0pi -e 's/(\n  auth-service:\n    http: \[)/$1frontend-web, /' "$dir/deploy/envs/local/network-policy/calls.yaml"
-expect charts fail "$dir" "lets frontend-web reach auth-service on port http, but nothing"
+perl -0pi -e 's/(\n  banking-service:\n    http: \[)/$1event-flow-service, /' "$dir/deploy/envs/local/network-policy/calls.yaml"
+expect charts fail "$dir" "lets event-flow-service reach banking-service on port http, but nothing"
 
 dir=$(copy_repo charts-policy-missing)
-perl -0pi -e 's/(\n  membership-service:\n    http: \[[^\]]*)frontend-admin, /$1/' "$dir/deploy/envs/local/network-policy/calls.yaml"
-expect charts fail "$dir" "frontend-admin calls membership-service on port http, but no NetworkPolicy allows it"
+perl -0pi -e 's/(\n  membership-service:\n    http: \[[^\]]*)money-service, /$1/' "$dir/deploy/envs/local/network-policy/calls.yaml"
+expect charts fail "$dir" "money-service calls membership-service on port http, but no NetworkPolicy allows it"
+
+dir=$(copy_repo charts-policy-gateway-missing)
+perl -ni -e 'print unless /^  payment-service: \[http\]$/' "$dir/deploy/envs/local/network-policy/calls.yaml"
+expect charts fail "$dir" "the gateway calls payment-service on port http, but no NetworkPolicy allows it"
+
+dir=$(copy_repo charts-policy-gateway-extra)
+perl -pi -e 's/^(  payment-service: \[http\])$/$1\n  settlement-service: [http]/' "$dir/deploy/envs/local/network-policy/calls.yaml"
+expect charts fail "$dir" "lets the gateway reach settlement-service on port http, but nothing"
+
+dir=$(copy_repo charts-gateway-config)
+perl -pi -e 's/^gatewayClassName: .*/$&\nconnectTimeout: 9s/' "$dir/infra/docker/gateway/values.yaml"
+expect charts fail "$dir" "infra/docker/gateway/config/gateway.yaml differs from deploy/charts/gateway"
+
+dir=$(copy_repo charts-gateway-role)
+perl -pi -e 's/role: operator/role: owner/' "$dir/deploy/charts/gateway/values.yaml"
+expect charts fail "$dir" "role"
+
+dir=$(copy_repo charts-gateway-limit)
+perl -pi -e 's/limit: signIn,/limit: signUp,/' "$dir/deploy/charts/gateway/values.yaml"
+expect charts fail "$dir" "names the limit signUp, which is not a limit of its own in customerSite.limits"
+
+dir=$(copy_repo charts-files-checksum)
+perl -0pi -e 's/      \{\{- with include "dependency.filesChecksum" \. \}\}\n      annotations:\n        checksum\/files: \{\{ \. \}\}\n      \{\{- end \}\}\n//' "$dir/deploy/charts/dependency/templates/_helpers.tpl"
+expect charts fail "$dir" "prometheus: mounts the ConfigMap prometheus-files without a checksum/files annotation"
 
 dir=$(copy_repo charts-policy-management)
-perl -0pi -e 's/(\n  auth-service:\n(?:    .*\n)*?    management: \[)prometheus/$1frontend-admin, prometheus/' "$dir/deploy/envs/local/network-policy/calls.yaml"
-expect charts fail "$dir" "lets frontend-admin reach the management port of auth-service, which only prometheus may reach"
+perl -0pi -e 's/(\n  banking-service:\n(?:    .*\n)*?    management: \[)prometheus/$1frontend-web, prometheus/' "$dir/deploy/envs/local/network-policy/calls.yaml"
+expect charts fail "$dir" "lets frontend-web reach the management port of banking-service, which only prometheus may reach"
 
 dir=$(copy_repo charts-policy-default)
 perl -pi -e 's/^  podSelector: \{\}$/  podSelector: {matchLabels: {app.kubernetes.io\/name: nothing}}/' "$dir/deploy/charts/network-policy/templates/network-policy.yaml"
@@ -252,11 +272,23 @@ expect charts fail "$dir" "additional properties 'selfHealing' not allowed"
 
 dir=$(copy_repo charts-argocd-version)
 perl -pi -e 's/^ARGOCD_INSTALL_SHA256=.*/ARGOCD_INSTALL_SHA256=0000000000000000000000000000000000000000000000000000000000000000/' "$dir/scripts/verify.sh"
-expect charts fail "$dir" "does not match ARGOCD_INSTALL_SHA256"
+expect charts fail "$dir" "argocd: core-install.yaml of"
 
 dir=$(copy_repo charts-argocd-patch)
 perl -pi -e 's/name: argocd-repo-server$/name: argocd-repo-servers/' "$dir/deploy/argocd/local/kustomization.yaml"
 expect charts fail "$dir" "argocd-repo-server does not mount jaypay-git"
+
+dir=$(copy_repo charts-envoy-gateway-version)
+perl -pi -e 's/^ENVOY_GATEWAY_INSTALL_SHA256=.*/ENVOY_GATEWAY_INSTALL_SHA256=0000000000000000000000000000000000000000000000000000000000000000/' "$dir/scripts/verify.sh"
+expect charts fail "$dir" "envoy-gateway: install.yaml of"
+
+dir=$(copy_repo charts-envoy-gateway-image)
+perl -pi -e 's{image: docker.io/envoyproxy/ratelimit:.*}{image: docker.io/envoyproxy/ratelimit:planted}' "$dir/deploy/envoy-gateway/local/envoy-gateway-config.yaml"
+expect charts fail "$dir" "does not run docker.io/envoyproxy/ratelimit"
+
+dir=$(copy_repo charts-gateway-field)
+perl -pi -e 's/^(\s*)protocol: HTTP/$1protocol: HTTP\n$1planted: true/' "$dir/deploy/charts/gateway/templates/gateway.yaml"
+expect charts fail "$dir" "additional properties 'planted' not allowed"
 
 [ "$failures" -eq 0 ] || { echo "$failures self-test case(s) failed"; exit 1; }
 echo "verify.sh catches every planted failure"

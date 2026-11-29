@@ -8,7 +8,6 @@ import sys
 INTERPOLATION = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)")
 PLACEHOLDER = re.compile(r"\$\{([A-Z][A-Z0-9_]*)(?::([^}]*))?\}")
 GETENV = re.compile(r"getenv\(\s*\"([A-Z][A-Z0-9_]*)\"")
-ENV_LINE = re.compile(r"^([A-Z][A-Z0-9_]*)=(\S*)$")
 SOURCE_SUFFIXES = (".yml", ".yaml", ".properties", ".java")
 
 FRAMEWORK_VARIABLES = {
@@ -81,22 +80,8 @@ def backend_service(root, name):
     return referenced, defaults, required
 
 
-def frontend_app(root, app):
-    template = read(os.path.join(root, "frontend", "apps", app, "nginx.conf.template"))
-    referenced = set(INTERPOLATION.findall(template))
-    defaults, stage = {}, None
-    for line in read(os.path.join(root, "frontend", "Dockerfile")).splitlines():
-        words = line.split()
-        if words[:1] == ["FROM"]:
-            stage = words[-1] if "AS" in words else None
-            continue
-        if stage in ("runtime", app):
-            for word in words:
-                match = ENV_LINE.match(word)
-                if match:
-                    defaults[match.group(1)] = match.group(2)
-    referenced |= set(defaults)
-    return referenced, defaults, set()
+def frontend_site(root):
+    return set(INTERPOLATION.findall(read(os.path.join(root, "frontend", "site.conf.template")))), {}, set()
 
 
 def main():
@@ -112,14 +97,16 @@ def main():
         example[line.split("=", 1)[0]] = line.split("=", 1)[1]
 
     used = set(INTERPOLATION.findall(read(os.path.join(docker_dir, "compose.yaml"))))
+    seed = read(os.path.join(root, "scripts", "seed.py"))
     problems += [f"compose.yaml uses ${{{name}}} but .env.example has no {name}" for name in sorted(used - set(example))]
-    problems += [f".env.example has {name} but compose.yaml never uses it" for name in sorted(set(example) - used)]
+    problems += [f".env.example has {name} but neither compose.yaml nor scripts/seed.py uses it"
+                 for name in sorted(set(example) - used) if not re.search(rf"\b{name}\b", seed)]
 
     for name, service in sorted(compose_config(docker_dir)["services"].items()):
         if os.path.isdir(os.path.join(root, "backend", "services", name)):
             referenced, defaults, required = backend_service(root, name)
         elif name.startswith("frontend-") and os.path.isdir(os.path.join(root, "frontend", "apps", name[9:])):
-            referenced, defaults, required = frontend_app(root, name[9:])
+            referenced, defaults, required = frontend_site(root)
         else:
             continue
         environment = service.get("environment") or {}

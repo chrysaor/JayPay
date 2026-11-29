@@ -6,6 +6,7 @@ compose_file="$root/infra/docker/compose.yaml"
 env_file="$root/infra/docker/.env"
 web=${SMOKE_WEB_URL:-http://localhost:8090}
 admin=${SMOKE_ADMIN_URL:-http://localhost:8091}
+partner=${SMOKE_PARTNER_URL:-http://localhost:8094}
 keycloak=${SMOKE_KEYCLOAK_URL:-http://localhost:8092}
 banking=${SMOKE_BANKING_URL:-http://localhost:8082}
 money=${SMOKE_MONEY_URL:-http://localhost:8083}
@@ -13,23 +14,30 @@ clickhouse=${SMOKE_CLICKHOUSE_URL:-http://localhost:8123}
 prometheus=${SMOKE_PROMETHEUS_URL:-http://localhost:9090}
 grafana=${SMOKE_GRAFANA_URL:-http://localhost:3030}
 vault=${SMOKE_VAULT_URL:-http://localhost:8200}
-read -r -a service_urls <<<"${SMOKE_SERVICE_URLS:-$(printf 'http://localhost:%s ' 8081 8082 8083 8084 8085 8086 8087 8088 8089 8093)}"
+read -r -a service_urls <<<"${SMOKE_SERVICE_URLS:-$(printf 'http://localhost:%s ' 8081 8082 8083 8084 8085 8086 8087 8088 8093)}"
 management_port=9080
 stack=${SMOKE_STACK:-compose}
 services=(
   membership-service banking-service money-service remittance-service payment-service
-  money-aggregation-service money-query-service settlement-service event-flow-service auth-service logging-consumer
+  money-aggregation-service money-query-service settlement-service event-flow-service logging-consumer
 )
 
 work=$(mktemp -d)
 smoke_users=()
+smoke_customers=()
 remove_smoke_users() {
-  local id
-  if [ ${#smoke_users[@]} -gt 0 ] && (keycloak_admin_sign_in) >/dev/null 2>&1; then
-    for id in "${smoke_users[@]}"; do
-      printf 'Authorization: Bearer %s\n' "$(cat "$work/keycloak-admin")" >"$work/bearer"
+  local id email
+  if [ $((${#smoke_users[@]} + ${#smoke_customers[@]})) -gt 0 ] && (keycloak_admin_sign_in) >/dev/null 2>&1; then
+    printf 'Authorization: Bearer %s\n' "$(cat "$work/keycloak-admin")" >"$work/bearer"
+    for id in ${smoke_users[@]+"${smoke_users[@]}"}; do
       curl -sS -o /dev/null --max-time 30 -X DELETE -H @"$work/bearer" \
         "$keycloak/admin/realms/staff/users/$id" || true
+    done
+    for email in ${smoke_customers[@]+"${smoke_customers[@]}"}; do
+      id=$(curl -sS --max-time 30 -G -H @"$work/bearer" --data-urlencode "email=$email" -d exact=true \
+        "$keycloak/admin/realms/customer/users" | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["id"])' 2>/dev/null) || continue
+      curl -sS -o /dev/null --max-time 30 -X DELETE -H @"$work/bearer" \
+        "$keycloak/admin/realms/customer/users/$id" || true
     done
   fi
   rm -rf "$work"
@@ -38,6 +46,7 @@ trap remove_smoke_users EXIT
 : >"$work/last"
 http_status=000
 bearer=""
+forged_member=""
 
 log() { echo "smoke: $*"; }
 fail() { echo "smoke: FAILED: $*" >&2; exit 1; }
@@ -57,6 +66,7 @@ call() {
     printf 'Authorization: Bearer %s\n' "$bearer" >"$work/bearer"
     args+=(-H @"$work/bearer")
   fi
+  [ -z "$forged_member" ] || args+=(-H "X-JayPay-Member-Id: $forged_member")
   printf 'url = "%s"\n' "$url" >"$work/request-url"
   : >"$work/body"
   http_status=$(curl "${args[@]}" --config "$work/request-url" 2>"$work/curl-error") || true
@@ -117,7 +127,7 @@ clickhouse_query() {
 
 wallet_balance_is() {
   local member=$1 expected=$2 balance=""
-  call POST "$web/api/money/money/member-money" "$(hex 16)" "{\"targetMembershipIds\":[\"$member\"]}"
+  call POST "$money/money/member-money" "$(hex 16)" "{\"targetMembershipIds\":[\"$member\"]}"
   [ "$http_status" != 200 ] || balance=$(json_field 0.balance)
   observed "HTTP $http_status, balance ${balance:-none}: $(response)"
   [ "$balance" = "$expected" ]
@@ -126,7 +136,7 @@ wallet_balance_is() {
 wallets_total_is() {
   local expected=$1 total=""
   shift
-  call POST "$web/api/money/money/member-money" "$(hex 16)" \
+  call POST "$money/money/member-money" "$(hex 16)" \
     "$(python3 -c 'import json, sys; print(json.dumps({"targetMembershipIds": sys.argv[1:]}))' "$@")"
   [ "$http_status" != 200 ] || total=$(python3 -c 'import json, sys; print(sum(w["balance"] for w in json.load(open(sys.argv[1]))))' "$work/body" 2>/dev/null)
   observed "HTTP $http_status, total ${total:-none} of $*: $(response)"
@@ -135,7 +145,7 @@ wallets_total_is() {
 
 bank_account_registered() {
   local aggregate=""
-  call GET "$web/api/banking/banking/account/$1" "$(hex 16)"
+  call GET "$banking/banking/account/$1" "$(hex 16)"
   [ "$http_status" != 200 ] || aggregate=$(json_field aggregateIdentifier)
   observed "HTTP $http_status, aggregate ${aggregate:-none}: $(response)"
   [ -n "$aggregate" ]
@@ -310,13 +320,44 @@ for site in "$web" "$admin"; do
   request "GET $site/" GET "$site/" "$(hex 16)"
 done
 
+customer_password="Smoke-$(hex 8)-Pass-1!"
+
 sign_up() {
   local name=$1 email=$2 corp=${3:-false}
+  smoke_customers+=("$email")
   request "sign up of $name" POST "$web/api/membership/memberships" "$(hex 16)" \
-    '{"name":"'"$name"'","email":"'"$email"'","address":"'"$region"'","corp":'"$corp"'}'
+    '{"name":"'"$name"'","email":"'"$email"'","password":"'"$customer_password"'","address":"'"$region"'","corp":'"$corp"'}'
   signed_up=$(json_field membershipId)
   [ -n "$signed_up" ] || fail "sign up of $name answered without a membershipId: $(response)"
   ! json_has refreshToken || fail "sign up of $name answered with a refresh token: $(response)"
+  ! grep -q -F "$customer_password" "$work/body" || fail "sign up of $name answered with the password"
+  printf '%s' "$email" >"$work/member-$signed_up.email"
+}
+
+sign_in_customer() {
+  python3 "$root/scripts/sign_in.py" "$web" customer jaypay-customer-site "$1" <<<"$2" >"$work/customer-tokens" 2>"$work/customer-refusal"
+}
+
+member_tokens() {
+  local id=$1 signed_at
+  signed_at=$(cat "$work/member-$id.at" 2>/dev/null || echo 0)
+  if [ $(($(date +%s) - signed_at)) -ge 60 ]; then
+    sign_in_customer "$(cat "$work/member-$id.email")" "$customer_password" ||
+      fail "sign in of member $id was refused: $(cat "$work/customer-refusal")"
+    mv "$work/customer-tokens" "$work/member-$id.tokens"
+    date +%s >"$work/member-$id.at"
+  fi
+}
+
+member_token() {
+  python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$work/member-$1.tokens" "${2:-access_token}"
+}
+
+as_member() {
+  local id=$1
+  shift
+  member_tokens "$id"
+  as "$(member_token "$id")" "$@"
 }
 
 open_wallet() {
@@ -351,21 +392,21 @@ eventually 90 "the second saga top-up never reached the wallet" wallet_balance_i
 
 log "top up 2000 directly, the way the wallet page does"
 direct_top_up='{"requestId":"smoke-direct-'$run'","targetMembershipId":"'$membership_id'","amount":2000}'
-request "direct top-up" POST "$web/api/money/money/increase" "$(hex 16)" "$direct_top_up"
+as_member "$membership_id" request "direct top-up" POST "$web/api/money/money/increase" "$(hex 16)" "$direct_top_up"
 [ "$(json_field moneyChangingResultStatus)" = 1 ] || fail "direct top-up returned $(response)"
 first_result=$(cat "$work/body")
 eventually 30 "the direct top-up never reached the wallet" wallet_balance_is "$membership_id" 17000
 
 log "a repeated top-up answers with the first result and changes nothing"
-request "repeated direct top-up" POST "$web/api/money/money/increase" "$(hex 16)" "$direct_top_up"
+as_member "$membership_id" request "repeated direct top-up" POST "$web/api/money/money/increase" "$(hex 16)" "$direct_top_up"
 [ "$(cat "$work/body")" = "$first_result" ] || fail "the repeated top-up answered $(response) instead of $first_result"
-expect "a reused request id for another amount" 409 POST "$web/api/money/money/increase" "$(hex 16)" \
+as_member "$membership_id" expect "a reused request id for another amount" 409 POST "$web/api/money/money/increase" "$(hex 16)" \
   '{"requestId":"smoke-direct-'$run'","targetMembershipId":"'$membership_id'","amount":3000}'
 wallet_balance_is "$membership_id" 17000 || fail "a repeated top-up changed the wallet: $(cat "$work/last")"
 
 log "money-service refuses amounts that are not positive or above the limit, and a decrease beyond the balance"
 for amount in -1000 0 10000001 1.5; do
-  expect "a top-up of $amount" 400 POST "$web/api/money/money/increase" "$(hex 16)" \
+  as_member "$membership_id" expect "a top-up of $amount" 400 POST "$web/api/money/money/increase" "$(hex 16)" \
     '{"requestId":"smoke-bad-'$(hex 8)'","targetMembershipId":"'$membership_id'","amount":'$amount'}'
   [ "$(json_field error)" = INVALID_AMOUNT ] || fail "a top-up of $amount answered $(response)"
 done
@@ -380,7 +421,7 @@ receiver=$signed_up
 open_wallet "$receiver"
 wallets_total_is 17000 "$membership_id" "$receiver" || fail "the two wallets did not hold 17000 before the remittance: $(cat "$work/last")"
 remit() {
-  call POST "$web/api/remittance/remittance/request" "$(hex 16)" \
+  as_member "$2" call POST "$web/api/remittance/remittance/request" "$(hex 16)" \
     '{"requestId":"'"$1"'","fromMembershipId":"'"$2"'","toMembershipId":"'"$3"'","remittanceType":0,"amount":'"$4"'}'
 }
 remit "smoke-remit-$run" "$membership_id" "$receiver" 5000
@@ -412,12 +453,12 @@ remit "smoke-self-$run" "$membership_id" "$membership_id" 1000
 wallet_balance_is "$membership_id" 12000 || fail "a refused remittance moved the sender's wallet: $(cat "$work/last")"
 
 log "the receiver sends 1000 to a bank account, and it leaves the receiver's wallet"
-request "bank remittance" POST "$web/api/remittance/remittance/request" "$(hex 16)" \
+as_member "$receiver" request "bank remittance" POST "$web/api/remittance/remittance/request" "$(hex 16)" \
   '{"requestId":"smoke-bank-remit-'$run'","fromMembershipId":"'$receiver'","toBankName":"Jay Bank","toBankAccountNumber":"4002-'$run'","remittanceType":1,"amount":1000}'
 [ "$(json_field remittanceStatus)" = COMPLETED ] || fail "the bank remittance returned $(response)"
 first_bank_remittance=$(cat "$work/body")
 wallet_balance_is "$receiver" 4000 || fail "the bank remittance did not leave the receiver's wallet: $(cat "$work/last")"
-request "repeated bank remittance" POST "$web/api/remittance/remittance/request" "$(hex 16)" \
+as_member "$receiver" request "repeated bank remittance" POST "$web/api/remittance/remittance/request" "$(hex 16)" \
   '{"requestId":"smoke-bank-remit-'$run'","fromMembershipId":"'$receiver'","toBankName":"Jay Bank","toBankAccountNumber":"4002-'$run'","remittanceType":1,"amount":1000}'
 [ "$(cat "$work/body")" = "$first_bank_remittance" ] || fail "the repeated bank remittance answered $(response) instead of $first_bank_remittance"
 wallet_balance_is "$receiver" 4000 || fail "a repeated bank remittance moved the receiver's wallet: $(cat "$work/last")"
@@ -441,7 +482,7 @@ request "transfer to an account the bank refuses" POST "$banking/banking/firmban
 log "register a second member's bank account synchronously, the way the web site does, and top it up through the saga"
 sign_up "Smoke Sync" "smoke-sync-$run@example.com"
 sync_member=$signed_up
-request "synchronous bank account registration" POST "$web/api/banking/banking/account/register" "$(hex 16)" \
+as_member "$sync_member" request "synchronous bank account registration" POST "$web/api/banking/banking/account/register" "$(hex 16)" \
   '{"membershipId":"'$sync_member'","bankName":"Jay Bank","bankAccountNumber":"2002-'$run'","valid":true}'
 [ -n "$(json_field aggregateIdentifier)" ] || fail "synchronous registration stored no aggregate: $(response)"
 open_wallet "$sync_member"
@@ -458,7 +499,7 @@ recharge_failed() {
 log "a saga top-up the bank refuses ends as FAILED and leaves the wallet and the region total alone"
 sign_up "Smoke Refused" "smoke-refused-$run@example.com"
 refused_member=$signed_up
-request "bank account registration the bank will refuse" POST "$web/api/banking/banking/account/register" "$(hex 16)" \
+as_member "$refused_member" request "bank account registration the bank will refuse" POST "$web/api/banking/banking/account/register" "$(hex 16)" \
   '{"membershipId":"'$refused_member'","bankName":"Jay Bank","bankAccountNumber":"5002-'$run'-refused","valid":true}'
 open_wallet "$refused_member"
 refused_top_up='{"requestId":"smoke-refused-'$run'","targetMembershipId":"'$refused_member'","amount":3000}'
@@ -479,11 +520,11 @@ wallet_balance_is "$unknown_member" 0 || fail "a saga top-up of an unknown membe
 log "pay a corporate merchant 3000 from the wallet of 12000, at the server's fee of 3%"
 sign_up "Smoke Merchant" "smoke-merchant-$run@example.com" true
 merchant=$signed_up
-request "merchant bank account registration" POST "$web/api/banking/banking/account/register" "$(hex 16)" \
+as_member "$merchant" request "merchant bank account registration" POST "$web/api/banking/banking/account/register" "$(hex 16)" \
   '{"membershipId":"'$merchant'","bankName":"Jay Bank","bankAccountNumber":"3002-'$run'","valid":true}'
 payment_trace=$(hex 16)
 payment='{"requestId":"smoke-pay-'$run'","requestMembershipId":"'$membership_id'","franchiseId":"'$merchant'","requestPrice":3000}'
-request "payment" POST "$web/api/payment/payment/request" "$payment_trace" "$payment"
+as_member "$membership_id" request "payment" POST "$web/api/payment/payment/request" "$payment_trace" "$payment"
 payment_id=$(json_field paymentId)
 [ -n "$payment_id" ] || fail "payment returned $(response)"
 [ "$(json_field paymentStatus)" = PAID ] || fail "payment was not paid: $(response)"
@@ -492,30 +533,30 @@ first_payment=$(cat "$work/body")
 eventually 30 "the payment never left the payer's wallet" wallet_balance_is "$membership_id" 9000
 
 log "a repeated payment answers with the first result and takes nothing more"
-request "repeated payment" POST "$web/api/payment/payment/request" "$(hex 16)" "$payment"
+as_member "$membership_id" request "repeated payment" POST "$web/api/payment/payment/request" "$(hex 16)" "$payment"
 [ "$(cat "$work/body")" = "$first_payment" ] || fail "the repeated payment answered $(response) instead of $first_payment"
-expect "a reused payment request id for another price" 409 POST "$web/api/payment/payment/request" "$(hex 16)" \
+as_member "$membership_id" expect "a reused payment request id for another price" 409 POST "$web/api/payment/payment/request" "$(hex 16)" \
   '{"requestId":"smoke-pay-'$run'","requestMembershipId":"'$membership_id'","franchiseId":"'$merchant'","requestPrice":3001}'
 wallet_balance_is "$membership_id" 9000 || fail "a repeated payment changed the wallet: $(cat "$work/last")"
 
 log "a payment above the balance fails and keeps the balance, and bad payments are refused"
-request "payment above the balance" POST "$web/api/payment/payment/request" "$(hex 16)" \
+as_member "$membership_id" request "payment above the balance" POST "$web/api/payment/payment/request" "$(hex 16)" \
   '{"requestId":"smoke-overpay-'$run'","requestMembershipId":"'$membership_id'","franchiseId":"'$merchant'","requestPrice":9001}'
 [ "$(json_field paymentStatus)" = FAILED ] || fail "a payment above the balance answered $(response)"
 wallet_balance_is "$membership_id" 9000 || fail "a failed payment moved the wallet: $(cat "$work/last")"
 for amount in -1000 0 10000001 1.5; do
-  expect "a payment of $amount" 400 POST "$web/api/payment/payment/request" "$(hex 16)" \
+  as_member "$membership_id" expect "a payment of $amount" 400 POST "$web/api/payment/payment/request" "$(hex 16)" \
     '{"requestId":"smoke-bad-'$(hex 8)'","requestMembershipId":"'$membership_id'","franchiseId":"'$merchant'","requestPrice":'$amount'}'
   [ "$(json_field error)" = INVALID_AMOUNT ] || fail "a payment of $amount answered $(response)"
 done
-expect "a payment to a member that is not corporate" 400 POST "$web/api/payment/payment/request" "$(hex 16)" \
+as_member "$membership_id" expect "a payment to a member that is not corporate" 400 POST "$web/api/payment/payment/request" "$(hex 16)" \
   '{"requestId":"smoke-personal-'$run'","requestMembershipId":"'$membership_id'","franchiseId":"'$receiver'","requestPrice":1000}'
 [ "$(json_field error)" = INVALID_MERCHANT ] || fail "a payment to a personal member answered $(response)"
 
 staff_setting() { sed -n "s/^STAFF_$1=//p" "$env_file"; }
 
 sign_in_staff() {
-  python3 "$root/scripts/staff_sign_in.py" "$admin" "$1" <<<"$2" >"$work/staff-tokens" 2>"$work/staff-refusal"
+  python3 "$root/scripts/sign_in.py" "$admin" staff jaypay-admin-console "$1" <<<"$2" >"$work/staff-tokens" 2>"$work/staff-refusal"
 }
 
 staff_sign_in_refused() {
@@ -600,12 +641,149 @@ for refused in \
   "GET $web/api/money/v3/api-docs" \
   "GET $web/api/payment/swagger-ui/index.html" \
   "PUT $web/api/membership/memberships/$membership_id" \
-  "GET $web/api/membership/memberships/$membership_id/..%2F..%2Factuator/health" \
-  "GET $web/api/money/money/..%2Factuator/prometheus" \
   "GET $web/api/membership/memberships/$membership_id;jsessionid=x"; do
   read -r method url <<<"$refused"
   expect "$method ${url#"$web"} through the customer site" 404 "$method" "$url" "$(hex 16)" '{}'
 done
+for climbing in \
+  "$web/api/membership/memberships/$membership_id/..%2F..%2Factuator/health" \
+  "$web/api/money/money/..%2Factuator/prometheus"; do
+  expect "GET ${climbing#"$web"}, which the gateway redirects to the path without the climb, a path refused above," 307 GET "$climbing" "$(hex 16)"
+done
+
+log "a customer signs in through Keycloak on the customer site, and the token names the member"
+request "the customer realm through the customer site" GET "$web/realms/customer/.well-known/openid-configuration" "$(hex 16)"
+[ "$(json_field issuer)" = "$web/realms/customer" ] || fail "the customer realm names the issuer $(json_field issuer)"
+for realm in master staff; do
+  expect "the $realm realm through the customer site" 404 GET "$web/realms/$realm/.well-known/openid-configuration" "$(hex 16)"
+done
+member_tokens "$membership_id"
+customer_access=$(member_token "$membership_id")
+[ "$(token_claim "$customer_access" membership_id)" = "$membership_id" ] ||
+  fail "the token of member $membership_id names the member $(token_claim "$customer_access" membership_id)"
+[ "$(token_claim "$customer_access" iss)" = "$web/realms/customer" ] ||
+  fail "the token of member $membership_id was issued by $(token_claim "$customer_access" iss)"
+sign_in_status=0
+sign_in_customer "smoke-$run@example.com" "Wrong-$(hex 8)-Pass-1!" || sign_in_status=$?
+[ "$sign_in_status" = 3 ] || fail "a wrong customer password was not refused, the sign in exited $sign_in_status"
+for gone in login refresh-token token-validate auth; do
+  expect "the old customer $gone" 404 POST "$web/api/membership/memberships/$gone" "$(hex 16)" '{}'
+done
+
+log "the customer site turns away a request without a customer token"
+own_url="$web/api/membership/memberships/$membership_id"
+expect "member lookup without a token" 401 GET "$own_url" "$(hex 16)"
+[ "$(json_field error)" = UNAUTHENTICATED ] || fail "member lookup without a token answered $(response)"
+as "not-a-token" expect "member lookup with a text that is no token" 401 GET "$own_url" "$(hex 16)"
+forged_member=$membership_id
+expect "member lookup without a token that names the member itself" 401 GET "$own_url" "$(hex 16)"
+forged_member=""
+as "$(member_token "$membership_id" id_token)" call GET "$own_url" "$(hex 16)"
+case "$http_status" in
+  401 | 403) ;;
+  *) fail "member lookup with an ID token returned HTTP $http_status: $(response)" ;;
+esac
+printf '%s' "$customer_password" >"$work/other-client-password"
+other_client_status=$(curl -sS -o "$work/body" -w '%{http_code}' --max-time 20 "$web/realms/customer/protocol/openid-connect/token" \
+  --data-urlencode grant_type=password --data-urlencode client_id=admin-cli \
+  --data-urlencode "username=$(cat "$work/member-$membership_id.email")" \
+  --data-urlencode "password@$work/other-client-password" 2>"$work/curl-error") || true
+rm -f "$work/other-client-password"
+[ -z "$(json_field access_token)" ] || fail "the customer realm gave the client admin-cli a token for a password"
+[ "$other_client_status" = 400 ] && [ "$(json_field error)" = unauthorized_client ] ||
+  fail "a password grant for the client admin-cli of the customer realm returned HTTP $other_client_status instead of 400 unauthorized_client: $(response)"
+log "the customer realm gives no token to another client for a password"
+request "the partner test site" GET "$partner/" "$(hex 16)"
+request "the discovery document of the partner realm" GET "$partner/realms/partner/.well-known/openid-configuration" "$(hex 16)"
+[ "$(json_field issuer)" = "$partner/realms/partner" ] || fail "the partner realm names the issuer $(json_field issuer) instead of $partner/realms/partner"
+expect "a member lookup through the partner site" 404 GET "$partner/api/membership/memberships/$membership_id" "$(hex 16)"
+expect "the customer realm through the partner site" 404 GET "$partner/realms/customer/.well-known/openid-configuration" "$(hex 16)"
+request "the SAML descriptor of the customer realm" GET "$web/realms/customer/protocol/saml/descriptor" "$(hex 16)"
+log "the partner test site serves its own realm and reaches no JayPay service"
+as_member "$membership_id" request "member lookup of the member itself" GET "$own_url" "$(hex 16)"
+[ "$(json_field membershipId)" = "$membership_id" ] || fail "member lookup of the member itself answered $(response)"
+
+log "a customer reads and changes only their own data"
+not_yours() {
+  local what=$1
+  shift
+  as_member "$membership_id" expect "$what" 403 "$@"
+  [ "$(json_field error)" = NOT_YOUR_MEMBERSHIP ] || fail "$what answered $(response)"
+}
+not_yours "member lookup of another member" GET "$web/api/membership/memberships/$receiver" "$(hex 16)"
+not_yours "the bank account of another member" GET "$web/api/banking/banking/account/$receiver" "$(hex 16)"
+not_yours "a bank account for another member" POST "$web/api/banking/banking/account/register" "$(hex 16)" \
+  '{"membershipId":"'$receiver'","bankName":"Jay Bank","bankAccountNumber":"7002-'$run'","valid":true}'
+not_yours "the balance of another member" POST "$web/api/money/money/member-money" "$(hex 16)" '{"targetMembershipIds":["'$receiver'"]}'
+not_yours "the balances of the member and another" POST "$web/api/money/money/member-money" "$(hex 16)" \
+  '{"targetMembershipIds":["'$membership_id'","'$receiver'"]}'
+not_yours "a top-up of another member" POST "$web/api/money/money/increase" "$(hex 16)" \
+  '{"requestId":"smoke-not-yours-'$run'","targetMembershipId":"'$receiver'","amount":1000}'
+not_yours "a remittance out of the wallet of another member" POST "$web/api/remittance/remittance/request" "$(hex 16)" \
+  '{"requestId":"smoke-not-yours-remit-'$run'","fromMembershipId":"'$receiver'","toMembershipId":"'$membership_id'","remittanceType":0,"amount":1000}'
+not_yours "a payment out of the wallet of another member" POST "$web/api/payment/payment/request" "$(hex 16)" \
+  '{"requestId":"smoke-not-yours-pay-'$run'","requestMembershipId":"'$receiver'","franchiseId":"'$merchant'","requestPrice":1000}'
+forged_member=$receiver
+not_yours "member lookup of another member with a header that names that member" GET "$web/api/membership/memberships/$receiver" "$(hex 16)"
+forged_member=""
+wallet_balance_is "$receiver" 4000 || fail "a refused request moved the wallet of another member: $(cat "$work/last")"
+wallet_balance_is "$membership_id" 9000 || fail "a refused request moved the wallet of the member: $(cat "$work/last")"
+
+log "a customer reads their own history and the names of other members, and no other member's history"
+lists() {
+  python3 - "$work/body" "$@" <<'PY' 2>/dev/null
+import json, sys
+entries = json.load(open(sys.argv[1]))
+wanted = dict(pair.split("=", 1) for pair in sys.argv[2:])
+sys.exit(0 if any(all(str(entry.get(key)) == value for key, value in wanted.items()) for entry in entries) else 1)
+PY
+}
+names_only() {
+  python3 - "$work/body" <<'PY' 2>/dev/null
+import json, sys
+entries = json.load(open(sys.argv[1]))
+sys.exit(0 if entries and all(set(entry) == {"membershipId", "name", "corp"} for entry in entries) else 1)
+PY
+}
+as_member "$membership_id" request "the top-ups of the member" GET "$web/api/money/money/top-ups/$membership_id" "$(hex 16)"
+lists "requestId=smoke-direct-$run" amount=2000 status=SUCCEEDED || fail "the top-ups of the member lack the direct top-up: $(response)"
+lists "requestId=smoke-saga-$run" amount=10000 status=SUCCEEDED || fail "the top-ups of the member lack the saga top-up: $(response)"
+! lists "requestId=smoke-overdraw-$run" || fail "the top-ups of the member list a decrease: $(response)"
+as_member "$membership_id" request "the remittances of the member" GET "$web/api/remittance/remittance/$membership_id" "$(hex 16)"
+lists "requestId=smoke-remit-$run" "toMembershipId=$receiver" remittanceStatus=COMPLETED || fail "the remittances of the member lack the one sent: $(response)"
+as_member "$receiver" request "the remittances of the receiver" GET "$web/api/remittance/remittance/$receiver" "$(hex 16)"
+lists "requestId=smoke-remit-$run" "fromMembershipId=$membership_id" remittanceStatus=COMPLETED || fail "the remittances of the receiver lack the one received: $(response)"
+lists "requestId=smoke-bank-remit-$run" toBankName="Jay Bank" || fail "the remittances of the receiver lack the bank remittance: $(response)"
+as_member "$membership_id" request "the payments of the member" GET "$web/api/payment/payment/history/$membership_id" "$(hex 16)"
+lists "requestId=smoke-pay-$run" "franchiseId=$merchant" paymentStatus=PAID || lists "requestId=smoke-pay-$run" "franchiseId=$merchant" paymentStatus=SETTLED ||
+  fail "the payments of the member lack the payment: $(response)"
+not_yours "the top-ups of another member" GET "$web/api/money/money/top-ups/$receiver" "$(hex 16)"
+not_yours "the remittances of another member" GET "$web/api/remittance/remittance/$receiver" "$(hex 16)"
+not_yours "the payments of another member" GET "$web/api/payment/payment/history/$receiver" "$(hex 16)"
+as_member "$membership_id" request "the merchants" GET "$web/api/membership/memberships/merchants" "$(hex 16)"
+lists "membershipId=$merchant" "name=Smoke Merchant" corp=True || fail "the merchants lack the smoke merchant: $(response)"
+! lists "membershipId=$receiver" || fail "the merchants list a member that is not corporate: $(response)"
+names_only || fail "the merchants answer more than an ID, a name and a corporate flag: $(response)"
+as_member "$membership_id" request "the name of another member" GET "$web/api/membership/memberships/$receiver/name" "$(hex 16)"
+[ "$(json_field name)/$(json_field corp)" = "Smoke Receiver/False" ] || fail "the name of another member answered $(response)"
+! json_has email && ! json_has address || fail "the name of another member answered more than the name: $(response)"
+as_member "$membership_id" expect "the name of a member that does not exist" 404 GET "$web/api/membership/memberships/9$(date +%s)/name" "$(hex 16)"
+[ "$(json_field error)" = MEMBERSHIP_NOT_FOUND ] || fail "the name of a member that does not exist answered $(response)"
+
+log "a sign-up is refused for an email that has an account, for a weak password and without one"
+refused_sign_up() {
+  local what=$1 status=$2 error=$3 email=$4 password=$5
+  smoke_customers+=("$email")
+  expect "$what" "$status" POST "$web/api/membership/memberships" "$(hex 16)" \
+    '{"name":"Smoke Twice","email":"'"$email"'"'"$password"',"address":"'"$region"'","corp":false}'
+  [ "$(json_field error)" = "$error" ] || fail "$what answered $(response)"
+}
+refused_sign_up "a sign-up with the email of a member" 409 EMAIL_TAKEN "smoke-$run@example.com" ',"password":"'"$customer_password"'"'
+refused_sign_up "a sign-up with a weak password" 400 PASSWORD_REFUSED "smoke-weak-$run@example.com" ',"password":"password"'
+refused_sign_up "a sign-up without a password" 400 PASSWORD_REQUIRED "smoke-none-$run@example.com" ''
+sign_in_status=0
+sign_in_customer "smoke-weak-$run@example.com" "password" || sign_in_status=$?
+[ "$sign_in_status" = 3 ] || fail "a refused sign-up left an account that signs in, the sign in exited $sign_in_status"
 
 log "staff sign in through Keycloak with the authorization code flow and PKCE"
 sign_in_default_staff ADMIN
@@ -622,10 +800,7 @@ log "the admin console turns away a request without a staff token"
 member_url="$admin/api/membership/memberships/$membership_id"
 expect "admin member lookup without a token" 401 GET "$member_url" "$(hex 16)"
 [ "$(json_field error)" = UNAUTHENTICATED ] || fail "admin member lookup without a token answered $(response)"
-request "customer sign in" POST "$web/api/membership/memberships/login" "$(hex 16)" '{"membershipId":"'$membership_id'"}'
-customer_token=$(json_field jwtToken)
-[ -n "$customer_token" ] || fail "customer sign in returned no token: $(response)"
-as "$customer_token" expect "admin member lookup with a customer token" 401 GET "$member_url" "$(hex 16)"
+as_member "$membership_id" expect "admin member lookup with a customer token" 401 GET "$member_url" "$(hex 16)"
 
 log "a viewer reads every screen but writes nothing"
 gate_trace=$(hex 16)
@@ -637,15 +812,49 @@ as_staff VIEWER request "settlement list for a viewer" GET "$admin/api/payment/p
 as_staff VIEWER expect "member edit by a viewer" 403 PUT "$member_url" "$(hex 16)" "$member"
 [ "$(json_field error)" = FORBIDDEN ] || fail "member edit by a viewer answered $(response)"
 for role in VIEWER OPERATOR; do
-  as_staff "$role" expect "settling a payment by hand as $role" 403 POST "$admin/api/payment/payment/finish-settlement" "$(hex 16)" \
+  as_staff "$role" expect "settling a payment by hand as $role" 404 POST "$admin/api/payment/payment/finish-settlement" "$(hex 16)" \
     '{"paymentId":"'$payment_id'"}'
 done
+
+log "a viewer finds a member in the member list and reads the wallet, the bank account and the history of the member"
+staff_members="$admin/api/membership/memberships"
+member_page_holds() {
+  python3 - "$work/body" "$@" <<'PY' 2>/dev/null
+import json, sys
+page = json.load(open(sys.argv[1]))
+members = page["members"]
+wanted = {"membershipId": sys.argv[2], "name": sys.argv[3]}
+fields_only = all(set(member) == {"membershipId", "name", "corp", "valid"} for member in members)
+first = len(sys.argv) > 4 and sys.argv[4] == "first"
+found = members[:1] if first else members
+sys.exit(0 if fields_only and any(all(member.get(k) == v for k, v in wanted.items()) for member in found) else 1)
+PY
+}
+as_staff VIEWER request "the member list searched by member id" GET "$staff_members?search=$membership_id" "$(hex 16)"
+member_page_holds "$membership_id" "Smoke Tester" || fail "the member list searched by member id answered $(response)"
+as_staff VIEWER request "the member list searched by name" GET "$staff_members?search=smoke+tester&size=5" "$(hex 16)"
+member_page_holds "$membership_id" "Smoke Tester" first || fail "the member list searched by name does not start with member $membership_id: $(response)"
+[ "$(json_field size)" = 5 ] || fail "the member list searched by name answered the page size $(json_field size)"
+! grep -q -e "smoke-$run@" -e "$region" "$work/body" || fail "the member list shows an email or an address: $(response)"
+as_staff VIEWER request "the balance of the member for a viewer" POST "$admin/api/money/money/member-money" "$(hex 16)" '{"targetMembershipIds":["'$membership_id'"]}'
+[ "$(json_field 0.membershipId)" = "$membership_id" ] || fail "the balance of the member for a viewer answered $(response)"
+as_staff VIEWER request "the bank account of the member for a viewer" GET "$admin/api/banking/banking/account/$membership_id" "$(hex 16)"
+[ "$(json_field bankAccountNumber)" = "1002-$run" ] || fail "the bank account of the member for a viewer answered $(response)"
+as_staff VIEWER request "the top-ups of the member for a viewer" GET "$admin/api/money/money/top-ups/$membership_id" "$(hex 16)"
+lists "requestId=smoke-saga-$run" amount=10000 || fail "the top-ups of the member for a viewer lack the saga top-up: $(response)"
+as_staff VIEWER request "the remittances of the member for a viewer" GET "$admin/api/remittance/remittance/$membership_id" "$(hex 16)"
+lists "requestId=smoke-remit-$run" "toMembershipId=$receiver" || fail "the remittances of the member for a viewer lack the one sent: $(response)"
+as_staff VIEWER request "the payments of the member for a viewer" GET "$admin/api/payment/payment/history/$membership_id" "$(hex 16)"
+lists "requestId=smoke-pay-$run" "franchiseId=$merchant" || fail "the payments of the member for a viewer lack the payment: $(response)"
+expect "the member list without a token" 401 GET "$staff_members" "$(hex 16)"
+as_member "$membership_id" expect "the member list on the admin console with a customer token" 401 GET "$staff_members" "$(hex 16)"
+as_member "$membership_id" expect "the member list on the customer site" 404 GET "$web/api/membership/memberships?search=$membership_id" "$(hex 16)"
 
 log "a viewer follows each saga top-up step by step in the event flow"
 flows="$admin/api/event-flow/flows"
 expect "the event flows without a token" 401 GET "$flows" "$(hex 16)"
 [ "$(json_field error)" = UNAUTHENTICATED ] || fail "the event flows without a token answered $(response)"
-as "$customer_token" expect "the event flows with a customer token" 401 GET "$flows" "$(hex 16)"
+as_member "$membership_id" expect "the event flows with a customer token" 401 GET "$flows" "$(hex 16)"
 as_staff VIEWER eventually 60 "the saga top-up smoke-saga-$run never showed every step as SUCCEEDED" flow_is RECHARGE "smoke-saga-$run" SUCCEEDED "" \
   "RECHARGE_REQUESTED MEMBERSHIP_CHECKED BANK_ACCOUNT_CHECKED BANK_CHARGED WALLET_INCREASED"
 [ "$(json_field membershipId)" = "$membership_id" ] && [ "$(json_field amount)" = 10000 ] || fail "the flow smoke-saga-$run names $(response)"
@@ -719,10 +928,9 @@ for service_url in "${service_urls[@]}"; do
     expect "$path on $service_url" "$unmapped" GET "$service_url$path" "$(hex 16)"
   done
 done
-expect "the actuator of a service behind the console without a token" 401 GET "$admin/api/membership/actuator/health" "$(hex 16)"
-as_staff ADMIN expect "the actuator of a service behind the console" 403 GET "$admin/api/membership/actuator/health" "$(hex 16)"
-as_staff ADMIN expect "the API docs of a service behind the console" 403 GET "$admin/api/payment/v3/api-docs" "$(hex 16)"
-expect "the actuator of the auth service through the console" 404 GET "$admin/api/auth/actuator/health" "$(hex 16)"
+expect "the actuator of a service behind the console without a token" 404 GET "$admin/api/membership/actuator/health" "$(hex 16)"
+as_staff ADMIN expect "the actuator of a service behind the console" 404 GET "$admin/api/membership/actuator/health" "$(hex 16)"
+as_staff ADMIN expect "the API docs of a service behind the console" 404 GET "$admin/api/payment/v3/api-docs" "$(hex 16)"
 eventually 60 "Prometheus does not scrape every service on port $management_port" targets_up
 log "$(cat "$work/last")"
 
@@ -761,15 +969,16 @@ as_keycloak_admin request "brute force status of $locked_staff" GET "$keycloak/a
 [ "$(json_field disabled)" = True ] || fail "Keycloak does not report $locked_staff as locked: $(response)"
 [ "$(json_field numFailures)" -ge 5 ] || fail "Keycloak counted fewer than five failures: $(response)"
 
-log "the gate refuses what the admin console never asks for"
-as_staff ADMIN expect "payment request through the admin console" 403 POST "$admin/api/payment/payment/request" "$(hex 16)" \
+log "the gateway has no route for what the admin console never asks for"
+as_staff ADMIN expect "payment request through the admin console" 404 POST "$admin/api/payment/payment/request" "$(hex 16)" \
   '{"requestId":"smoke-admin-'$run'","requestMembershipId":"'$membership_id'","franchiseId":"'$merchant'","requestPrice":1}'
-as_staff ADMIN expect "a path that climbs out of its segment" 403 GET "$member_url/..%2F..%2Fregister" "$(hex 16)"
+as_staff ADMIN expect "a path that climbs out of its segment" 307 GET "$member_url/..%2F..%2Fregister" "$(hex 16)"
+as_staff ADMIN expect "the path it is redirected to" 404 GET "$admin/api/membership/register" "$(hex 16)"
 
 log "a staff token means nothing to the customer site"
 sign_in_default_staff ADMIN
-expect "token validation of a staff token on the web site" 200 POST "$web/api/membership/memberships/token-validate" "$(hex 16)" '{"jwtToken":"'$signed_in'"}'
-[ "$(cat "$work/body")" = false ] || fail "the web site did not reject a staff token: $(response)"
+as "$signed_in" expect "member lookup with a staff token on the web site" 401 GET "$web/api/membership/memberships/$membership_id" "$(hex 16)"
+[ "$(json_field error)" = UNAUTHENTICATED ] || fail "member lookup with a staff token on the web site answered $(response)"
 
 log "every service shipped its logs to ClickHouse"
 for service in "${services[@]}"; do
@@ -779,7 +988,7 @@ done
 log "traces cross the service boundaries and lead to their logs"
 for check in \
   "HTTP:$payment_trace:payment-service,membership-service,money-service" \
-  "Gate:$gate_trace:auth-service,membership-service" \
+  "Gate:$gate_trace:membership-service" \
   "Kafka:$kafka_trace:money-service,logging-consumer" \
   "Axon:$saga_trace:money-service,banking-service"; do
   IFS=: read -r boundary trace required <<<"$check"
@@ -833,5 +1042,30 @@ running_as_root=$(root_containers)
 [ -z "$running_as_root" ] || fail "these containers run as root: $(echo $running_as_root)"
 wide=$(wide_ports)
 [ -z "$wide" ] || fail "these ports are reachable beyond the loopback address: $(echo $wide)"
+
+sign_in_limit=$(sed -n 's/^    signIn: { requests: \([0-9]*\), unit: Minute }$/\1/p' "$root/deploy/charts/gateway/values.yaml")
+[ -n "$sign_in_limit" ] || fail "deploy/charts/gateway/values.yaml has no signIn limit a minute"
+limited_after=
+for attempt in $(seq 1 $((sign_in_limit + 5))); do
+  call POST "$web/api/membership/memberships" "$(hex 16)" '{"name":"Smoke Limit","email":"smoke-limit-'$run'@example.com","address":"'$region'","corp":false}'
+  case "$http_status" in
+    400) ;;
+    429) limited_after=$((attempt - 1)) && break ;;
+    *) fail "sign up number $attempt without a password returned HTTP $http_status: $(response)" ;;
+  esac
+done
+case "$stack" in
+  kubernetes)
+    log "the gateway answers 429 once one address signs up more than $sign_in_limit times a minute, and still serves the other requests"
+    [ -n "$limited_after" ] || fail "$((sign_in_limit + 5)) sign-ups in a row were all let through"
+    [ "$limited_after" -le "$sign_in_limit" ] || fail "the gateway let $limited_after sign-ups through, more than $sign_in_limit"
+    as_member "$membership_id" request "member lookup while sign-up is limited" GET "$web/api/membership/memberships/$membership_id" "$(hex 16)"
+    log "the gateway let $limited_after sign-ups through and refused the next"
+    ;;
+  *)
+    log "the gateway of the Compose stack has no rate limit"
+    [ -z "$limited_after" ] || fail "the gateway refused a sign-up after $limited_after, but Compose has no rate limit"
+    ;;
+esac
 
 log "PASSED"

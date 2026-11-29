@@ -1,5 +1,6 @@
 package com.jaypay.remittance.adapter.out.persistence;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -14,7 +15,12 @@ public interface SpringDataRemittanceRepository extends JpaRepository<Remittance
 
     Optional<RemittanceJpaEntity> findByRequestId(String requestId);
 
-    List<RemittanceJpaEntity> findByFromMembershipIdOrToMembershipIdOrderByRequestedAtDesc(Long fromMembershipId, Long toMembershipId);
+    @Query("""
+            SELECT r FROM RemittanceJpaEntity r
+            WHERE r.fromMembershipId = :membershipId
+               OR (r.toMembershipId = :membershipId AND r.remittanceStatus = com.jaypay.remittance.domain.RemittanceStatus.COMPLETED)
+            ORDER BY r.requestedAt DESC, r.remittanceId""")
+    List<RemittanceJpaEntity> findSentOrReceived(@Param("membershipId") long membershipId, Limit limit);
 
     @Transactional
     @Modifying(clearAutomatically = true)

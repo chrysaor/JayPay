@@ -12,8 +12,10 @@ dependencies {
     api(libs.jackson2.datatype.jsr310)
     api(libs.axon.spring.boot.starter)
     compileOnly(libs.spring.boot.starter.data.jpa)
+    compileOnly(libs.spring.boot.starter.webmvc)
     implementation(libs.micrometer.java11)
     implementation(libs.opentelemetry.logback.appender)
+    testImplementation(libs.spring.boot.starter.webmvc)
 
     testFixturesImplementation(platform(libs.spring.boot.dependencies))
     testFixturesImplementation(platform(libs.axon.bom))

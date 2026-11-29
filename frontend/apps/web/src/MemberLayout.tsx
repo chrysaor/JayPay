@@ -1,10 +1,12 @@
 import { findMembership } from '@jaypay/api/membership'
 import { useQuery } from '@tanstack/react-query'
-import { Link, Navigate, NavLink, Outlet } from 'react-router'
-import { useEndSession, useSession } from './session'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import { SignInCard, SignInRedirect } from './screens/SignIn'
+import { isReturning, useKeepFresh, useSession, useSignOut, type Session } from './session'
 
 const menu = [
   { to: '/', label: 'Wallet' },
+  { to: '/history', label: 'History' },
   { to: '/account', label: 'Bank account' },
   { to: '/send', label: 'Send' },
   { to: '/pay', label: 'Pay' },
@@ -15,11 +17,9 @@ function MemberName({ membershipId }: { membershipId: string }) {
   return <span className="member-name">{membership.data?.name ?? `Member ${membershipId}`}</span>
 }
 
-export function MemberLayout() {
-  const session = useSession()
-  const endSession = useEndSession()
-  if (session.isPending) return <p className="centered muted">Loading...</p>
-  if (!session.data) return <Navigate to="/sign-in" replace />
+function Shell({ session }: { session: Session }) {
+  const signOut = useSignOut(session.tokens)
+  useKeepFresh(session.tokens)
   return (
     <div className="shell">
       <header className="topbar">
@@ -34,15 +34,24 @@ export function MemberLayout() {
           ))}
         </nav>
         <div className="member">
-          <MemberName membershipId={session.data.membershipId} />
-          <button type="button" className="link-button" onClick={endSession}>
+          <MemberName membershipId={session.membershipId} />
+          <button type="button" className="link-button" onClick={signOut}>
             Sign out
           </button>
         </div>
       </header>
       <main className="content">
-        <Outlet context={session.data} />
+        <Outlet context={session} />
       </main>
     </div>
   )
+}
+
+export function MemberLayout() {
+  const state = useSession()
+  const location = useLocation()
+  const returnTo = location.pathname + location.search
+  if (state.status === 'signed-in') return <Shell session={state.session} />
+  if (!state.notice && isReturning()) return <SignInRedirect returnTo={returnTo} />
+  return <SignInCard notice={state.notice} returnTo={returnTo} />
 }

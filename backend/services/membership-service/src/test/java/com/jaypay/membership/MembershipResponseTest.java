@@ -1,7 +1,9 @@
 package com.jaypay.membership;
 
 import com.jayway.jsonpath.JsonPath;
+import com.jaypay.membership.application.port.out.CustomerAccountPort;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +31,9 @@ class MembershipResponseTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private CustomerAccountPort customerAccountPort;
 
     @Test
     void findByIdReturnsOnlyThePublicFields() throws Exception {
@@ -73,34 +78,11 @@ class MembershipResponseTest {
                 .andExpect(onlyPublicFields("$"));
     }
 
-    @Test
-    void authReturnsOnlyThePublicFields() throws Exception {
-        String membershipId = register(uniqueAddress());
-        String login = mockMvc.perform(post("/memberships/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"membershipId": "%s"}
-                                """.formatted(membershipId)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
-                .andReturn().getResponse().getContentAsString();
-        String refreshToken = JsonPath.read(login, "$.refreshToken");
-
-        mockMvc.perform(post("/memberships/auth")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"jwtToken": "%s"}
-                                """.formatted(refreshToken)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.membershipId").value(membershipId))
-                .andExpect(onlyPublicFields("$"));
-    }
-
     private String register(String address) throws Exception {
         String body = mockMvc.perform(post("/memberships")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "kim", "email": "kim@example.com", "address": "%s", "corp": false}
+                                {"name": "kim", "email": "kim@example.com", "password": "a-password", "address": "%s", "corp": false}
                                 """.formatted(address)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();

@@ -1,6 +1,7 @@
 package com.jaypay.payment.application.service;
 
 import com.jaypay.common.UseCase;
+import com.jaypay.payment.application.port.in.FindPaymentHistoryUseCase;
 import com.jaypay.payment.application.port.in.FinishSettlementUseCase;
 import com.jaypay.payment.application.port.in.RequestPaymentCommand;
 import com.jaypay.payment.application.port.in.RequestPaymentUseCase;
@@ -27,7 +28,9 @@ import java.util.Optional;
 
 @UseCase
 @Slf4j
-public class PaymentService implements RequestPaymentUseCase, FinishSettlementUseCase, ResumeUnconfirmedPaymentsUseCase {
+public class PaymentService implements RequestPaymentUseCase, FinishSettlementUseCase, ResumeUnconfirmedPaymentsUseCase, FindPaymentHistoryUseCase {
+
+    private static final int HISTORY_SIZE = 50;
 
     private final PaymentPort paymentPort;
     private final GetMembershipPort getMembershipPort;
@@ -51,6 +54,11 @@ public class PaymentService implements RequestPaymentUseCase, FinishSettlementUs
         this.feeRate = new FeeRate(feeRateBasisPoints);
         this.sweepRetryAfter = sweepRetryAfter;
         this.sweepAttempts = sweepAttempts;
+    }
+
+    @Override
+    public List<Payment> findPaymentHistory(String membershipId) {
+        return paymentPort.findPaidBy(membershipId, HISTORY_SIZE);
     }
 
     @Override

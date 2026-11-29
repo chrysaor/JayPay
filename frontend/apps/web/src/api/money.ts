@@ -1,4 +1,5 @@
 import { call, postJson } from '@jaypay/api/client'
+import { memberMoneySchema, topUpSchema } from '@jaypay/api/money'
 import { z } from 'zod'
 
 const moneyChangingResultSchema = z.object({
@@ -8,11 +9,9 @@ const moneyChangingResultSchema = z.object({
   amount: z.number(),
 })
 
-const memberMoneySchema = z.object({
-  memberMoneyId: z.string(),
-  membershipId: z.string(),
-  balance: z.number(),
-})
+export function findTopUps(membershipId: string) {
+  return call('money', `/money/top-ups/${encodeURIComponent(membershipId)}`, z.array(topUpSchema))
+}
 
 export function increaseMoney(input: { requestId: string; targetMembershipId: string; amount: number }) {
   return call('money', '/money/increase', moneyChangingResultSchema, postJson(input))

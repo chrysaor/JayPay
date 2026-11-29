@@ -1,5 +1,8 @@
 package com.jaypay.remittance.adapter.in.web;
 
+import com.jaypay.common.customer.SignedInCustomer;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.bind.annotation.RequestHeader;
 import com.jaypay.common.WebAdapter;
 import com.jaypay.remittance.application.port.in.FindRemittanceUseCase;
 import com.jaypay.remittance.application.port.in.RequestRemittanceUseCase;
@@ -23,12 +26,16 @@ public class RemittanceController {
     private final FindRemittanceUseCase findRemittanceUseCase;
 
     @PostMapping(path = "/remittance/request", consumes = MediaType.APPLICATION_JSON_VALUE)
-    RemittanceDetail requestRemittance(@RequestBody RemittanceRequest request) {
+    RemittanceDetail requestRemittance(@RequestBody RemittanceRequest request,
+                                       @RequestHeader HttpHeaders headers) {
+        SignedInCustomer.mayActFor(headers, request.fromMembershipId());
         return RemittanceDetail.of(requestRemittanceUseCase.requestRemittance(remittanceCommands.parse(request)));
     }
 
     @GetMapping(path = "/remittance/{membershipId}")
-    List<RemittanceDetail> findRemittanceHistory(@PathVariable String membershipId) {
+    List<RemittanceDetail> findRemittanceHistory(@PathVariable String membershipId,
+                                                 @RequestHeader HttpHeaders headers) {
+        SignedInCustomer.mayActFor(headers, membershipId);
         return findRemittanceUseCase.findRemittanceHistory(remittanceCommands.membershipId(membershipId)).stream()
                 .map(RemittanceDetail::of)
                 .toList();

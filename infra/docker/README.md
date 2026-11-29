@@ -67,9 +67,9 @@ membership-service encrypts member emails with AES-GCM and cannot read rows writ
 | PostgreSQL, user `jaypay` | localhost:5432 |
 | Kafka | localhost:9092 |
 | OTLP gRPC and HTTP | localhost:4317, localhost:4318 |
-| Services | membership 8081, banking 8082, money 8083, remittance 8084, payment 8085, money-aggregation 8086, money-query 8087, settlement 8088, auth 8089 |
+| Services | membership 8081, banking 8082, money 8083, remittance 8084, payment 8085, money-aggregation 8086, money-query 8087, settlement 8088, event-flow 8093 |
 
-The front ends use 8090 and 8091 because 3000 and 3001 are common development server ports. The front ends proxy `/api/<service>/...` to the services by their Compose names, so they need no environment. The admin console sends every `/api/<service>/` request to auth-service first through nginx `auth_request` and forwards it only on a 204, and it proxies `/realms/staff/` and `/resources/` to Keycloak for the sign-in pages.
+The sites use 8090 and 8091 because 3000 and 3001 are common development server ports. Both are ports of the `gateway` container, Envoy Gateway in its standalone mode. On 8090 it serves the customer site from `frontend-web` and forwards the `/api/<service>/` requests of its screens. On 8091 it serves the admin console from `frontend-admin`, passes `/realms/staff/` and `/resources/` to Keycloak for the sign-in pages, and forwards an `/api/<service>/` request only when its staff token carries the role of the route. Its routes are `gateway/config/gateway.yaml`, which `make gateway-config` renders from the chart `deploy/charts/gateway` with `gateway/values.yaml`, so Compose and the cluster run the same routes. `make images` builds `jaypay/gateway` from the Envoy Gateway image and the Envoy binary of the matching Envoy image, because the standalone mode would otherwise download Envoy when it starts. `gateway-certificates` runs once before the gateway and writes the certificates between the controller and Envoy into the volume `gateway-state`. The gateway has no rate limit in Compose.
 
 ## Staff accounts
 
@@ -85,7 +85,23 @@ Sign in to http://localhost:8091 with the `STAFF_*` values. Manage accounts, rol
 
 The password policy asks for 12 to 128 characters, an uppercase letter, a lowercase letter, a digit and a symbol, not the username or email, not one of the last 5 passwords, and not a password from `keycloak/password-blacklists/common-passwords.txt`. Five wrong passwords lock an account for a minute, longer with each further failure up to 15 minutes, and two failures within a second lock it at once. Staff change their own password and add an authenticator app at http://localhost:8091/realms/staff/account. The app is optional. An access token lasts 2 minutes and the console refreshes it, and a session ends after 30 idle minutes or 8 hours.
 
-Keycloak runs `start` with `KC_HTTP_ENABLED`, because the local stack has no TLS. `KC_HOSTNAME` is the admin site's URL, so every token carries the issuer `http://localhost:8091/realms/staff`, which auth-service expects. [docs/architecture.md](../../docs/architecture.md#one-origin-for-the-browser-and-the-containers) explains why.
+Keycloak runs `start` with `KC_HTTP_ENABLED`, because the local stack has no TLS. `KC_HOSTNAME` is the admin site's URL, so every token carries the issuer `http://localhost:8091/realms/staff`, which the gateway expects. [docs/architecture.md](../../docs/architecture.md#one-origin-for-the-browser-and-the-containers) explains why.
+
+## Customer accounts
+
+Keycloak keeps the customer accounts in the realm `customer`, which `--import-realm` reads from `keycloak/import/customer.json` when the realm does not exist yet. A sign-up on http://localhost:8090 creates the account: membership-service calls the Admin API with the client `jaypay-membership-service` and `CUSTOMER_ACCOUNTS_CLIENT_SECRET`. The username is the email address, and the password follows the policy of the staff realm.
+
+The realm's `frontendUrl` is http://localhost:8090, so its sign-in page and the issuer of its tokens, `http://localhost:8090/realms/customer`, are on the customer site.
+
+Both realms use the login theme in `keycloak/themes/jaypay`. Keycloak imports a realm only when it does not exist, so a `keycloak` database from before the theme keeps the default sign-in page of the staff realm until the realm's login theme is set to `jaypay` in the admin console. After a change to the theme's CSS, recreate the container with `docker compose up -d --force-recreate keycloak`, because Keycloak keeps a compressed copy of the old file.
+
+## Seed data
+
+`make seed` stops the stack, deletes the volumes of PostgreSQL, Axon Server, Kafka, DynamoDB and ClickHouse, starts the stack again and fills it with the data of `scripts/seed.json`: three customers, the corporate merchant `cafe@example.com`, a bank account linked to each, top-ups, remittances between members and to a bank account, and payments to the merchant. `scripts/seed.py` sends every request through the customer site at `SEED_WEB_URL`, http://localhost:8090 unless set, the way the screens of the site do, so the data comes from the real flows and shows up in the event flows of the admin console. It writes to no database.
+
+Every seeded account has the password `SEED_CUSTOMER_PASSWORD` from `infra/docker/.env`, which `scripts/init-env.py` generates on the machine, so no seeded credential is committed. The seed never prints it. The data file holds made-up values only: addresses at `example.com` and bank account numbers shaped like `SEED-0000-0001`, and the seed refuses a file that breaks either rule or spends more than a wallet holds at that point. Decision [0043](../../docs/decisions/0043-seed-data-in-plain-files-with-generated-credentials.md) explains why.
+
+Every member, account and transaction that the stack held before is gone, the Keycloak accounts of customers with them, and the staff accounts are created again from `infra/docker/.env`. The metrics and the dashboards stay. `python3 scripts/seed.py` alone fills a running stack without deleting anything, and a second run of it leaves the same state. A sign-up whose address is taken signs in instead, a member with a bank account gets no second one, and each top-up, remittance and payment carries the request id `seed-<member id>-<id in the file>`, which the services answer with the first result. An account that exists with another password stops the seed before any money moves. Delete it in the Keycloak realm `customer` or give it `SEED_CUSTOMER_PASSWORD`, then run the seed again. `python3 -m unittest discover -s scripts -p 'test_*.py'` runs the tests of the seed against a fake stack.
 
 ## Observability
 
@@ -109,7 +125,7 @@ Grafana provisions both data sources and three dashboards in the JayPay folder: 
 | `VAULT_TOKEN` | Root token of the Vault dev server, used only by `vault/encryption-key.sh` inside the Vault container | yes | 48 hex characters |
 | `VAULT_MEMBERSHIP_TOKEN` | Vault token of membership-service, which may only read `kv-v1/data/encrypt/dbkey`. `vault/encryption-key.sh` creates it when Vault starts | yes | 48 hex characters |
 | `ENCRYPTION_KEY` | AES key written to Vault at `kv-v1/data/encrypt/dbkey` when Vault starts; membership-service encrypts member data with it and refuses to start without it | yes | 32 hex characters |
-| `JWT_SECRET` | Signing key for the tokens membership-service issues | yes | 128 hex characters |
+| `CUSTOMER_ACCOUNTS_CLIENT_SECRET` | Secret of the Keycloak client `jaypay-membership-service`, with which membership-service creates the account of a new member in the realm `customer`. The realm import sets it | yes | 48 hex characters |
 | `CLICKHOUSE_PASSWORD` | Password of the ClickHouse user `otel`, used by the Collector and `make smoke` | yes | 48 hex characters |
 | `CLICKHOUSE_GRAFANA_PASSWORD` | Password of the ClickHouse user `grafana`, which may only read the `otel` database, used by the Grafana datasource | yes | 48 hex characters |
 | `GRAFANA_ADMIN_PASSWORD` | Password of the Grafana `admin` account, the only one that may change dashboards or datasources; anonymous visitors are viewers | yes | 48 hex characters |
@@ -117,5 +133,6 @@ Grafana provisions both data sources and three dashboards in the JayPay folder: 
 | `STAFF_ADMIN_USERNAME`, `STAFF_ADMIN_PASSWORD` | The admin account the realm import creates in Keycloak | yes | `admin-` and 6 hex characters, 24 random characters |
 | `STAFF_OPERATOR_USERNAME`, `STAFF_OPERATOR_PASSWORD` | The operator account the realm import creates in Keycloak | yes | `operator-` and 6 hex characters, 24 random characters |
 | `STAFF_VIEWER_USERNAME`, `STAFF_VIEWER_PASSWORD` | The viewer account the realm import creates in Keycloak | yes | `viewer-` and 6 hex characters, 24 random characters |
+| `SEED_CUSTOMER_PASSWORD` | Password of every customer account that `make seed` signs up in the realm `customer`. Only `scripts/seed.py` reads it | for `make seed` | 24 random characters |
 
-`python3 scripts/check-env.py .` checks that `compose.yaml` and `.env.example` name the same keys, and that every variable a service receives is one the service reads without repeating its default. `make verify` runs it as the `env` step.
+`python3 scripts/check-env.py .` checks that `compose.yaml` and `.env.example` name the same keys, apart from the keys that only `scripts/seed.py` reads, and that every variable a service receives is one the service reads without repeating its default. `make verify` runs it as the `env` step.

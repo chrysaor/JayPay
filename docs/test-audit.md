@@ -14,14 +14,12 @@ The cases:
 
 | Use case | Normal | Refused | Repeated | Lost answer | Outage |
 | --- | --- | --- | --- | --- | --- |
-| Register a member | RegisterMembershipControllerTest | RegisterMembershipControllerTest (blank address) | - | - | VaultAdapterTest (Vault at start) |
+| Register a member | RegisterMembershipControllerTest, KeycloakAccountAdapterTest | RegisterMembershipControllerTest (no or blank name, email, password or address, malformed email, email taken, password refused), KeycloakAccountAdapterTest | - | - | VaultAdapterTest (Vault at start), RegisterMembershipControllerTest and KeycloakAccountAdapterTest (Keycloak) |
 | Modify a member | MembershipResponseTest | ModifyMembershipControllerTest | - | - | - |
-| Find a member by id or address | MembershipResponseTest, MembershipPersistenceTest | none (unknown id) | - | - | - |
-| Sign in | AuthMembershipControllerTest | AuthMembershipControllerTest (unknown member, member that is not valid) | - | - | - |
-| Refresh a token | AuthMembershipControllerTest | AuthMembershipControllerTest | - | - | - |
-| Validate a token | AuthMembershipControllerTest, JwtTokenProviderTest | JwtTokenProviderTest | - | - | - |
-| Member of a token | MembershipResponseTest | AuthMembershipControllerTest | - | - | - |
+| Find a member by id or address | MembershipResponseTest, MembershipPersistenceTest | SignedInCustomerOfMembershipTest (another member), none (unknown id) | - | - | - |
+| List the members for staff, by name or member id | MembershipListTest | MembershipListTest (request of the customer site, page size over 100, page below 0) | - | - | - |
 | Check a member for a recharge (Axon) | CheckMembershipTest | CheckMembershipTest | - | - | - |
+| Name of another member, list of merchants | PublicMembershipTest | PublicMembershipTest (unknown id, member that is not valid) | - | - | - |
 
 ## banking-service
 
@@ -43,6 +41,7 @@ The cases:
 | Refund | WalletInvariantsTest | WalletInvariantsTest | WalletInvariantsTest | - | - |
 | Recharge through the saga | RechargeSagaTest, RechargeSagaFirstStartTest | RechargeSagaTest | RechargeSagaTest | RechargeSagaTest | RechargeSagaTest |
 | Balances of members | MoneyPersistenceTest | - | - | - | - |
+| Top-ups of a member | TopUpHistoryTest | TopUpHistoryTest (another member) | - | - | - |
 
 ## payment-service
 
@@ -51,6 +50,7 @@ The cases:
 | Request a payment | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest (money-service, membership-service) |
 | Resume unconfirmed payments | PaymentInvariantsTest, SchemaUpgradeTest | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest |
 | List paid payments and finish a settlement | PaymentInvariantsTest, PaymentPersistenceTest | PaymentPersistenceTest | PaymentPersistenceTest | - | - |
+| Payments of a member | PaymentHistoryTest | PaymentHistoryTest (another member) | - | - | - |
 
 ## remittance-service
 
@@ -58,7 +58,7 @@ The cases:
 | --- | --- | --- | --- | --- | --- |
 | Request a remittance | RemittanceInvariantsTest | RemittanceInvariantsTest, RemittancePersistenceTest | RemittanceInvariantsTest | RemittanceInvariantsTest | RemittanceInvariantsTest (money-service, banking-service, membership-service) |
 | Resume unfinished remittances | RemittanceInvariantsTest, SchemaUpgradeTest | - | RemittanceInvariantsTest | RemittanceInvariantsTest | RemittanceInvariantsTest |
-| Remittances of a member | RemittanceInvariantsTest | - | - | - | - |
+| Remittances of a member | RemittanceInvariantsTest, RemittanceHistoryTest | RemittanceHistoryTest (another member) | - | - | - |
 
 ## settlement-service
 
@@ -74,7 +74,7 @@ The cases:
 | Read the region total | MoneySumByAddressServicesTest | - | - | - | DynamoDBAdapterTest |
 | Sum the balances at an address | GetMoneySumByAggregationServiceTest, GetMoneySumControllerTest | - | - | - | GetMoneySumControllerTest |
 
-## event-flow-service, logging-consumer and auth-service
+## event-flow-service and logging-consumer
 
 | Use case | Normal | Refused | Repeated | Lost answer | Outage |
 | --- | --- | --- | --- | --- | --- |
@@ -82,19 +82,18 @@ The cases:
 | Find flows | EventFlowKafkaTest | EventFlowKafkaTest | - | - | - |
 | Forget old flows | EventFlowKafkaTest | - | - | - | - |
 | Log every message of the logging topic | LoggingConsumerKafkaTest | - | - | - | - |
-| Admit a staff request | AdminConsoleGateTest, AdminConsoleGateOverTomcatTest | AdminConsoleGateTest | - | - | - |
 
 ## Code no test reaches
 
-From the JaCoCo report of all modules, 293 classes with code.
+From the JaCoCo report of all modules at the time of the audit, 293 classes with code. auth-service, which the audit counted, is gone since the gateway checks the staff token, and `make smoke` checks that table on a running stack.
 
 | Class | Not reached | What it means |
 | --- | --- | --- |
 | `GetMoneySumByAggregationService`, `GetMoneySumController` | every line | Closed here by GetMoneySumByAggregationServiceTest. The controller is covered by GetMoneySumControllerTest |
-| `AuthMembershipService` | 9 of 12 branches | Closed here by AuthMembershipControllerTest, and by the answers decision [0037](decisions/0037-sign-in-refusals-answer-401.md) fixed |
+| `AuthMembershipService` | 9 of 12 branches | Closed at the time by AuthMembershipControllerTest. The class is gone since customers sign in through Keycloak, decision [0044](decisions/0044-customers-sign-in-through-keycloak.md), and NoSignInOfItsOwnTest checks that its endpoints are |
 | `RegisterBankAccountService`, `BankAccountAdapter` | 3 of 6 and 4 of 4 branches | The refusals of a registration are closed by [#225](https://github.com/chrysaor/JayPay/issues/225). The branches of `BankAccountAdapter` are the fake bank's refusal of a transfer, which `BankTransferTest` replaces with its own bank |
 | `FlowRetentionScheduler`, `SettlementBatchScheduler` | every line, 5 each | Each only calls its use case on a schedule. The use cases are tested, the schedule is not |
-| `DummyDataGenerator`, `DummyMoneyDataSimulator` in `tools/utility` | every line, 130 | Developer tools that fill a running stack. Not part of a service |
+| `DummyDataGenerator`, `DummyMoneyDataSimulator` in `tools/utility` | every line, 130 | Developer tools that filled a running stack. They are gone since `make seed` fills it through the gateway, [#251](https://github.com/chrysaor/JayPay/issues/251), and `scripts/test_seed.py` tests it |
 | `FlowEventListener` | 7 of 22 branches | The checks that a step names its flow, service, outcome and time. The tests send two kinds of malformed step |
 | `ChangeMoneyService`, `MoneyRechargeSaga` | 7 of 40 and 5 of 25 branches | Not read branch by branch in this audit |
 | `BankingServiceAdapter` in settlement-service and remittance-service | 6 of 16 and 5 of 16 branches | Not read branch by branch in this audit |

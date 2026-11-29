@@ -15,6 +15,10 @@ export const paymentSchema = z.object({
 
 export type Payment = z.output<typeof paymentSchema>
 
+export const madePaymentSchema = paymentSchema.extend({ requestedAt: z.union([z.string(), z.number()]) })
+
+export type MadePayment = z.output<typeof madePaymentSchema>
+
 export function formatFeeRate(basisPoints: number) {
   return `${String(basisPoints / 100)}%`
 }

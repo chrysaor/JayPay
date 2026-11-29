@@ -1,15 +1,16 @@
 package com.jaypay.remittance.domain;
 
+import java.time.Instant;
 import java.util.UUID;
 
-public record Remittance(UUID remittanceId, NewRemittance request, RemittanceStatus status) {
+public record Remittance(UUID remittanceId, NewRemittance request, RemittanceStatus status, Instant requestedAt) {
 
     public boolean sameRequestAs(NewRemittance other) {
         return request.equals(other);
     }
 
     public Remittance in(RemittanceStatus next) {
-        return new Remittance(remittanceId, request, next);
+        return new Remittance(remittanceId, request, next, requestedAt);
     }
 
     public String debitRequestId() {

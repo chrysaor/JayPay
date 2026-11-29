@@ -1,6 +1,6 @@
 # Services
 
-This page describes each of the eleven Spring Boot services in `backend/services` and the two nginx sites in `frontend/apps`. The values in each table come from `infra/docker/compose.yaml`, `deploy/envs/local/network-policy/calls.yaml`, the service's `application.yml` and its code. `make verify` compares the host port, the memory limit and the HTTP calls of every table with those files. Every service also listens on the management port 9080, set once in `backend/libs/common/src/main/resources/jaypay-common.yml`, for health, the liveness and readiness probes and the Prometheus metrics. No host port publishes it, and in the cluster only Prometheus reaches it. The host port serves neither Actuator nor the OpenAPI pages, which springdoc serves only under the Spring profile `local`.
+This page describes each of the ten Spring Boot services in `backend/services` the three nginx sites in `frontend/apps` and the gateway. The values in each table come from `infra/docker/compose.yaml`, `deploy/envs/local/network-policy/calls.yaml`, the service's `application.yml` and its code. `make verify` compares the host port, the memory limit and the HTTP calls of every table with those files. Every service also listens on the management port 9080, set once in `backend/libs/common/src/main/resources/jaypay-common.yml`, for health, the liveness and readiness probes and the Prometheus metrics. No host port publishes it, and in the cluster only Prometheus reaches it. The host port serves neither Actuator nor the OpenAPI pages, which springdoc serves only under the Spring profile `local`.
 
 The services that use PostgreSQL let Hibernate create and update their tables with `SPRING_JPA_HIBERNATE_DDL_AUTO`, `update` in both local stacks. Hibernate adds a check constraint that lists the values of each enum column, and `update` never changes it, so on every start each service drops the checks that cover a single enum column, on a new database and on one that an older version created. The database then takes any status value, and only the code checks it. Checks named on an entity, such as the `wallet` balance and the `payment` fee, stay.
 
@@ -31,40 +31,46 @@ Members of the customer site: sign up, look-up, edits and the customer tokens.
 | Memory limit | `512m` |
 | Database | PostgreSQL `membership`, table `membership` |
 | Calls | none |
-| Called by | `banking-service`, `money-service`, `remittance-service`, `payment-service`, `money-aggregation-service`, `money-query-service`, `frontend-web`, `frontend-admin` |
+| Called by | `banking-service`, `money-service`, `remittance-service`, `payment-service`, `money-aggregation-service`, `money-query-service`, `gateway` |
 | Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a saga top-up |
 | Axon | Command handler `CheckMembershipHandler` for `CheckMembershipCommand`, publishing `CheckedMembershipEvent` |
 | Other stores | Vault, KV version 2 mount `kv-v1/data/encrypt`, secret `dbkey`, field `key`, read once at startup |
-| Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_JPA_HIBERNATE_DDL_AUTO`, `SPRING_CLOUD_VAULT_TOKEN`, `SPRING_CLOUD_VAULT_SCHEME`, `SPRING_CLOUD_VAULT_HOST`, `SPRING_CLOUD_VAULT_PORT`, `JWT_SECRET`. Secrets are `SPRING_DATASOURCE_PASSWORD`, `SPRING_CLOUD_VAULT_TOKEN`, which is `VAULT_MEMBERSHIP_TOKEN` and may only read `dbkey`, and `JWT_SECRET`. |
+| Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_JPA_HIBERNATE_DDL_AUTO`, `SPRING_CLOUD_VAULT_TOKEN`, `SPRING_CLOUD_VAULT_SCHEME`, `SPRING_CLOUD_VAULT_HOST`, `SPRING_CLOUD_VAULT_PORT`, `CUSTOMER_ACCOUNTS_URL`, `CUSTOMER_ACCOUNTS_REALM`, `CUSTOMER_ACCOUNTS_CLIENT_ID`, `CUSTOMER_ACCOUNTS_CLIENT_SECRET`. Secrets are `SPRING_DATASOURCE_PASSWORD`, `SPRING_CLOUD_VAULT_TOKEN`, which is `VAULT_MEMBERSHIP_TOKEN` and may only read `dbkey`, and `CUSTOMER_ACCOUNTS_CLIENT_SECRET`. |
 
 The other services call `GET /memberships/{membershipId}` to check that a member exists and is valid. money-query-service uses the same call to read the member's address. money-aggregation-service calls `GET /memberships/address/{addressName}` to list the members at one address.
 
 ### What it does
 
-- Sign-up stores a member with a name, an email, an address and a corporate flag. A new member is always valid.
+- Sign-up stores a member with a name, an email, an address and a corporate flag, and creates the member's account in the Keycloak realm `customer` with the email as the username, the password of the request and the member id as the attribute `membership_id`. Both happen in one transaction: when Keycloak refuses the account or does not answer, no member is stored. A new member is always valid. Decision [0044](decisions/0044-customers-sign-in-through-keycloak.md).
+- The service gets a token for the Admin API with the client `jaypay-membership-service` and its secret, whose service account may manage the users of the realm and nothing else. It neither stores nor logs the password.
 - The email is encrypted with AES-GCM before it is stored and decrypted on every read. The key comes from Vault. When Vault does not answer, refuses the token or holds no `key` field at startup, the service fails to start.
-- Login takes a member id and returns an access token and a refresh token, both HS512 JWTs signed with `JWT_SECRET`. The access token lives 20 seconds and the refresh token 60 seconds. The service stores the refresh token on the member.
-- An edit replaces the name, email, address, valid flag and corporate flag, and clears the stored refresh token.
+- The service issues and checks no tokens. Customers sign in at Keycloak, and the gateway checks the token.
+- `GET /memberships/{membershipId}` answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site, which the gateway marks with `X-JayPay-Customer-Site`, names another member in `X-JayPay-Member-Id` or no member. A request without the mark, which is how the other services and the admin console call, is answered as before.
+- `GET /memberships/{membershipId}/name` answers any caller with `membershipId`, `name` and `corp` of a valid member, so the customer site can show whom money goes to. A member that does not exist or is not valid answers 404 `MEMBERSHIP_NOT_FOUND`. It carries neither the email nor the address and decrypts nothing. Decision [0046](decisions/0046-another-member-is-shown-only-the-name.md).
+- `GET /memberships/merchants` lists the valid corporate members, the ones payment-service accepts as a merchant, with the same three fields, ordered by name.
+- `GET /memberships` lists the members for the admin console, newest first, one page at a time. Each member carries `membershipId`, `name`, `corp` and `valid`, and neither the email nor the address, which only `GET /memberships/{membershipId}` shows. `search` of digits only finds the member with that id, and any other `search` finds the members whose name holds it, without regard to case and with `%` and `_` taken as they are. The email is stored encrypted, so it cannot be searched. `page` counts from 0, and `size` is 20 unless given and at most 100. The answer adds `page`, `size` and `total`, the number of members that match. A request of the customer site answers 403 `NOT_YOUR_MEMBERSHIP`, whatever member it names, and the customer site has no route to it.
+- An edit replaces the name, email, address, valid flag and corporate flag.
 - For the first step of a saga top-up, `CheckMembershipCommand` asks whether a member exists and is valid. The answer is `CheckedMembershipEvent` with `valid` false for a member that does not exist or is not valid.
 
 ### Endpoints
 
-- `POST /memberships` signs a member up.
+- `POST /memberships` signs a member up. It answers 400 `NAME_REQUIRED`, `EMAIL_REQUIRED`, `PASSWORD_REQUIRED` or `ADDRESS_REQUIRED` when that field is missing or blank, 400 `EMAIL_MALFORMED` for an email that is not of the form `name@domain.tld`, 400 `PASSWORD_REFUSED` with the rule the password breaks, 409 `EMAIL_TAKEN` for an email that has an account, and 503 `ACCOUNTS_NOT_AVAILABLE` when Keycloak does not answer.
+- `GET /memberships` returns one page of the members, searched by name or member id, without their email or address.
 - `GET /memberships/{membershipId}` returns one member, or answers 404 when the id names no member.
+- `GET /memberships/{membershipId}/name` returns the name and the corporate flag of a valid member.
+- `GET /memberships/merchants` returns the id, the name and the corporate flag of every valid corporate member.
 - `GET /memberships/address/{addressName}` returns the members at one address.
-- `PUT /memberships/{membershipId}` edits a member.
-- `POST /memberships/login` issues the two tokens for a valid member. It answers 404 `MEMBERSHIP_NOT_FOUND` for an id that names no member and 401 `MEMBERSHIP_NOT_VALID` for a member that is not valid.
-- `POST /memberships/token-validate` answers whether a token has a valid signature and has not expired.
-- `POST /memberships/refresh-token` issues a new access token for the refresh token of the last sign-in. It answers 401 `TOKEN_REFUSED` for any other token and 401 `MEMBERSHIP_NOT_VALID` for a member that is not valid.
-- `POST /memberships/auth` returns the member of an access token or a refresh token that validates, and answers 401 `TOKEN_REFUSED` otherwise.
+- `PUT /memberships/{membershipId}` edits a member. It answers 400 `MEMBERSHIP_ID_REQUIRED`, `NAME_REQUIRED`, `EMAIL_REQUIRED` or `ADDRESS_REQUIRED` when that field is missing or blank, and 400 `MEMBERSHIP_MUST_STAY_VALID` for `valid: false`.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
 
 ### Known limitations
 
-- Login takes a member id only, with no password or other credential.
 - `PUT /memberships/{membershipId}` edits the member named by `membershipId` in the request body and ignores the id in the path.
-- An access token and a refresh token differ only in how long they live, 20 and 60 seconds.
+- An edit of the email does not change the username of the Keycloak account.
+- When the account was created and the commit of the member then fails, the account stays in Keycloak without a member.
+- The column `refresh_token` is no longer written and is not removed yet, decision [0041](decisions/0041-schema-changes-only-go-forward.md).
+- A search of `GET /memberships` by name reads the whole table, because no index covers a part of the name.
 
 ## banking-service
 
@@ -76,7 +82,7 @@ Registered bank accounts and firm banking requests against a fake bank.
 | Memory limit | `512m` |
 | Database | PostgreSQL `banking`, tables `registered_bank_account` and `bank_transfer` |
 | Calls | `membership-service` |
-| Called by | `money-service`, `remittance-service`, `settlement-service`, `frontend-web` |
+| Called by | `money-service`, `remittance-service`, `settlement-service`, `gateway` |
 | Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a saga top-up |
 | Axon | Aggregates `RegisteredBankAccountAggregate` and `FirmBankingRequestAggregate`. Command handlers for `CreateRegisteredBankAccountCommand`, `CheckRegisteredBankAccountCommand`, `RequestFirmBankingCommand` and `RollbackFirmBankingRequestCommand`. Applies `CreateRegisteredBankAccountEvent`, `CheckedRegisteredBankAccountEvent`, `RequestFirmBankingFinishedEvent`, `RollbackFirmBankingFinishedEvent`, `RollbackFirmBankingUnconfirmedEvent` and `RollbackFirmBankingRefusedEvent`. |
 | Other stores | none |
@@ -122,7 +128,7 @@ Wallet balances and the two ways to top a wallet up.
 | Memory limit | `512m` |
 | Database | PostgreSQL `money`, tables `wallet` and `wallet_change` |
 | Calls | `membership-service`, `banking-service` |
-| Called by | `remittance-service`, `payment-service`, `money-aggregation-service`, `frontend-web` |
+| Called by | `remittance-service`, `payment-service`, `money-aggregation-service`, `gateway` |
 | Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a saga top-up |
 | Axon | Aggregate `MemberMoneyAggregate`, with command handlers for `MemberMoneyCreatedCommand` and `RechargingMoneyRequestCreateCommand`, applying `MemberMoneyCreatedEvent` and `RechargingRequestCreatedEvent`. Saga `MoneyRechargeSaga`, which handles `RechargingRequestCreatedEvent`, `CheckedMembershipEvent`, `CheckedRegisteredBankAccountEvent`, `RequestFirmBankingFinishedEvent`, `RollbackFirmBankingFinishedEvent`, `RollbackFirmBankingUnconfirmedEvent` and `RollbackFirmBankingRefusedEvent`, sends `CheckMembershipCommand`, `CheckRegisteredBankAccountCommand`, `RequestFirmBankingCommand` and `RollbackFirmBankingRequestCommand`, and publishes `WalletRechargedEvent`. |
 | Other stores | none |
@@ -148,6 +154,7 @@ Every change of a balance takes a JSON body with `requestId`, `targetMembershipI
 - At start and every `money.recharge.sweep.every`, 30 seconds, money-service publishes `RechargeSweptEvent` for each top-up saga that is still running. A saga whose deadline or rollback deadline is due by more than that period runs the deadline itself, so a top-up still settles after every money-service instance restarted. A saga that is not due ignores the event, and the saga event processor handles one event at a time, so instances that sweep at once settle a top-up once.
 - `POST /money/create-member-money` creates a `MemberMoneyAggregate` and a wallet with the balance 0, or links the aggregate to the wallet that a top-up already created. It waits for the command, so a failure answers as an error. A wallet keeps the first aggregate it was linked to. A saga top-up for a member without an aggregate creates one first.
 - `POST /money/member-money` returns the wallets of a list of member ids. money-aggregation-service uses it to read balances.
+- `GET /money/top-ups/{membershipId}` returns the newest 50 top-ups of the member, newest first, each with `requestId`, `amount`, `status` (`PENDING`, `SUCCEEDED`, `FAILED` or `ROLLBACK_UNCONFIRMED`) and `requestedAt`. A top-up is an increase that is no refund and whose request id does not start with `remittance-`, the prefix of the credit of a remittance. It answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site names another member or no member, and a request without the mark of the site passes.
 
 ### Endpoints
 
@@ -157,6 +164,7 @@ Every change of a balance takes a JSON body with `requestId`, `targetMembershipI
 - `POST /money/refund` gives a decrease back to its member.
 - `POST /money/create-member-money` creates a wallet.
 - `POST /money/member-money` returns the wallets of the given members.
+- `GET /money/top-ups/{membershipId}` returns the newest top-ups of a member.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
 
@@ -165,6 +173,7 @@ Every change of a balance takes a JSON body with `requestId`, `targetMembershipI
 - `POST /money/increase` is open to the customer site and tops up any member's wallet without a bank withdrawal. Moving the wallet page to the saga needs the member from the token ([#91](https://github.com/chrysaor/JayPay/issues/91)) first.
 - The saga deadline and the rollback retries live in the memory of the money-service instance. When that instance stops, the sweep runs a lost deadline on any instance that runs, but only once the deadline is `money.recharge.sweep.every` past due, so a top-up settles up to two sweep periods, about a minute, late. A crash between a rollback send and the save of the saga can send one rollback more than `money.recharge.rollback.attempts`. A saga that 0.4.0 started has no due time, so the first sweep after the upgrade runs its deadline at once.
 - Two concurrent first top-ups of a member without an aggregate can each create an aggregate. The wallet keeps one, and the other stays unused.
+- `GET /money/top-ups/{membershipId}` does not tell a direct top-up from a saga top-up, because a `wallet_change` row does not record which one it was. A top-up whose caller chose a request id that starts with `remittance-` is not listed.
 - Wallets from before the `wallet` table stay in the old `member_money` table, which money-service no longer reads.
 
 ## remittance-service
@@ -177,7 +186,7 @@ Sends money from one member's wallet to another member or to a bank account.
 | Memory limit | `512m` |
 | Database | PostgreSQL `remittance`, table `remittance` |
 | Calls | `membership-service`, `banking-service`, `money-service` |
-| Called by | `frontend-web` |
+| Called by | `gateway` |
 | Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a remittance |
 | Axon | none |
 | Other stores | none |
@@ -221,20 +230,20 @@ A bank remittance sends its transfer with the request id `remittance-<remittance
 
 At start and every `remittance.sweep.every`, 30 seconds, remittance-service sweeps the remittances that are still `REQUESTED`, `DEBITED`, `TRANSFERRING` or `REFUNDING` after `remittance.sweep.retry-after`, 60 seconds, and carries each on through the same code as a repeated request, with the same request ids. A remittance is swept again each further `remittance.sweep.retry-after` after its request, up to `remittance.sweep.attempts`, five sweeps. The sweep counts each one in `sweep_attempts` in the same `UPDATE ... FOR UPDATE SKIP LOCKED` that picks the remittance, so instances that sweep at once do not pick it twice in one wait, and a sweep and a repeated request at once send the same request ids, which money-service and banking-service apply once. A remittance the sweep finishes is logged at `INFO`. When the last sweep still gets no confirmation, remittance-service logs an error with the remittance id and the status it stays in, and the remittance keeps that status with `sweep_attempts` at the limit. The status names the call that was not confirmed: `REQUESTED` the debit, `DEBITED` the credit, `TRANSFERRING` the transfer and `REFUNDING` the refund, each under `remittance-<remittanceId>-<move>`. The same request sent again still finishes it.
 
-- `GET /remittance/{membershipId}` returns the remittances the member sent or received, newest first.
+- `GET /remittance/{membershipId}` returns the newest 50 remittances of the member, newest first by the time of the request: every one the member sent, and the ones the member received that are `COMPLETED`, because the others never reached the receiver's wallet. It answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site names another member or no member, and a request without the mark of the site passes.
 
-Every answer with a remittance carries `remittanceId`, `requestId`, `fromMembershipId`, `remittanceType`, `toMembershipId`, `toBankName`, `toBankAccountNumber`, `amount` and `remittanceStatus`. `make smoke` sends money between two members, repeats the remittance, reuses its id for another amount, sends more than the balance, a bad amount and a remittance to the sender, sends money to a bank account and repeats it, and checks that the two wallets always hold the same total.
+Every answer with a remittance carries `remittanceId`, `requestId`, `fromMembershipId`, `remittanceType`, `toMembershipId`, `toBankName`, `toBankAccountNumber`, `amount`, `remittanceStatus` and `requestedAt`. `make smoke` sends money between two members, repeats the remittance, reuses its id for another amount, sends more than the balance, a bad amount and a remittance to the sender, sends money to a bank account and repeats it, and checks that the two wallets always hold the same total.
 
 ### Endpoints
 
 - `POST /remittance/request` sends money to a member or to a bank account. It reads a JSON body and answers 415 to a form.
-- `GET /remittance/{membershipId}` returns the remittances of a member.
+- `GET /remittance/{membershipId}` returns the newest remittances a member sent or received.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
 
 ### Known limitations
 
-- The sender comes from the request body, not from a token, so a caller can send money from any member's wallet ([#91](https://github.com/chrysaor/JayPay/issues/91)). `GET /remittance/{membershipId}` answers for any member.
+- The sender comes from the request body, not from a token, so a caller can send money from any member's wallet ([#91](https://github.com/chrysaor/JayPay/issues/91)).
 - A remittance that money-service or banking-service did not confirm within its sweeps waits for an operator or a repeated request. The admin console does not show it. An operator finds it in the error log, or in the `remittance` table by a status other than `COMPLETED`, `FAILED` or `REFUNDED` and `sweep_attempts` at `remittance.sweep.attempts`. A remittance that a version before the sweep left unfinished has waited longer than every sweep, so its sweeps come one per `remittance.sweep.every`, all five within about two minutes of the start.
 - A refund that money-service refuses with `NOT_REFUNDABLE` is swept like an unanswered one and ends at the error log.
 - remittance-service trusts any caller and calls money-service and banking-service without service-to-service authentication ([#100](https://github.com/chrysaor/JayPay/issues/100)).
@@ -250,7 +259,7 @@ Takes payments from member wallets to merchants and tracks which ones are settle
 | Memory limit | `512m` |
 | Database | PostgreSQL `payment`, table `payment` |
 | Calls | `membership-service`, `money-service` |
-| Called by | `settlement-service`, `frontend-web`, `frontend-admin` |
+| Called by | `settlement-service`, `gateway` |
 | Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a payment |
 | Axon | none |
 | Other stores | none |
@@ -275,14 +284,16 @@ payment-service calls `GET /memberships/{membershipId}` on membership-service to
 The statuses move only this way: `REQUESTED` to `PAID` or `FAILED`, and `PAID` to `SETTLED`.
 
 - `GET /payment/normal-status` returns the `PAID` payments, the ones that wait for settlement.
+- `GET /payment/history/{membershipId}` returns the newest 50 payments the member made, newest first by the time of the request. It answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site names another member or no member, and a request without the mark of the site passes.
 - `POST /payment/finish-settlement` takes `{"paymentId":"<id>"}` and runs one `UPDATE ... SET payment_status = 'SETTLED' WHERE payment_id = ? AND payment_status = 'PAID'`. The call that changes the row answers `{"paymentId":<id>,"paymentStatus":"SETTLED","alreadySettled":false}`. A payment that is already settled answers the same with `"alreadySettled":true` and changes nothing. A `REQUESTED` or `FAILED` payment answers 409 with `{"error":"PAYMENT_NOT_PAID"}`, and an unknown id answers 404 with `{"error":"PAYMENT_NOT_FOUND"}`. settlement-service calls it after the bank confirmed the payout. The admin console has no button for it, and auth-service refuses it to every staff role.
 
-Every answer with a payment carries `paymentId`, `requestId`, `requestMembershipId`, `franchiseId`, `requestPrice`, `feeRateBasisPoints`, `fee`, `payout`, `paymentStatus` and `approvedAt`. `make smoke` pays a merchant, repeats the payment, pays above the balance, checks that no staff role may settle a payment by hand, and checks that the settlement job settles the payment once the bank holds its payout.
+Every answer with a payment carries `paymentId`, `requestId`, `requestMembershipId`, `franchiseId`, `requestPrice`, `feeRateBasisPoints`, `fee`, `payout`, `paymentStatus` and `approvedAt`, and the history adds `requestedAt`. `make smoke` pays a merchant, repeats the payment, pays above the balance, checks that no staff role may settle a payment by hand, and checks that the settlement job settles the payment once the bank holds its payout.
 
 ### Endpoints
 
 - `POST /payment/request` takes a payment from the paying member's wallet. It reads a JSON body and answers 415 to a form.
 - `GET /payment/normal-status` returns the paid payments that wait for settlement.
+- `GET /payment/history/{membershipId}` returns the newest payments a member made.
 - `POST /payment/finish-settlement` marks one paid payment as settled. Only settlement-service calls it.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
@@ -304,7 +315,7 @@ Sums the wallet balances of the members at one address.
 | Memory limit | `512m` |
 | Database | PostgreSQL `money_aggregation`, no JPA entities |
 | Calls | `membership-service`, `money-service` |
-| Called by | `frontend-admin` |
+| Called by | `gateway` |
 | Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call |
 | Axon | none |
 | Other stores | none |
@@ -332,7 +343,7 @@ Read model of the money that saga top-ups added per address, kept in DynamoDB.
 | Memory limit | `512m` |
 | Database | PostgreSQL `money_query`, no JPA entities |
 | Calls | `membership-service` |
-| Called by | `frontend-admin` |
+| Called by | `gateway` |
 | Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call |
 | Axon | Event handler `MoneyIncreaseEventHandler` for `WalletRechargedEvent`, in the processing group `com.jaypay.money.query.adapter.axon`. No query handler. |
 | Other stores | DynamoDB table named by `DYNAMODB_TABLE_NAME`, `MoneyIncreaseEventByRegion` in Compose, defined in `infra/terraform/modules/dynamodb-money-sum/table.json` |
@@ -406,7 +417,7 @@ Read model of the flows that move money: it collects the step records of each sa
 | Memory limit | `512m` |
 | Database | PostgreSQL `event_flow`, tables `flow_step` and `flow` |
 | Calls | none |
-| Called by | `frontend-admin` |
+| Called by | `gateway` |
 | Kafka | Consumes `jaypay.flow.events` in the group `event-flow-service`. Produces `jaypay.logging.out.stdout`, one record for each controller call |
 | Axon | none |
 | Other stores | none |
@@ -449,12 +460,14 @@ remittance-service publishes every remittance step, payment-service every paymen
 
 The service stores each step once per flow and step. A record that Kafka delivers again keeps the first copy, and a record that is not a well formed step is logged and skipped. A record whose step belongs to another type of flow is skipped too. After each new step it recomputes the flow: failed once any step failed, succeeded once its last step succeeded (`WALLET_INCREASED`, `RECEIVER_CREDITED`, `BANK_TRANSFERRED`, `PAYER_DEBITED` or `PAYMENT_SETTLED`), in progress otherwise.
 
+The steps of a flow are in the order their flow type defines, the order `FlowStep` in `backend/libs/common` declares them, and not in the order of `occurredAt`. Each `occurredAt` comes from the clock of the service that reported the step, and a clock can step back, so the times of two steps can run backwards. The last step and the first failed step follow the same order. The start time of a flow is its earliest `occurredAt` and its last time the latest.
+
 Every hour it deletes each flow, with its steps, whose newest step is older than `flow.retention.period`. The period is `FLOW_RETENTION_PERIOD` and defaults to `30d`. The test profile turns the schedule off with `flow.retention.schedule.enabled: false`.
 
 ### Endpoints
 
 - `GET /flows` returns the 50 newest flows by start time, each with its status, member id, amount, start and last time, last step, failed step and step count. `?flowType=RECHARGE`, `REMITTANCE`, `PAYMENT` or `SETTLEMENT` keeps one type, and any other type answers 400 `INVALID_FLOW_TYPE`. `?status=IN_PROGRESS`, `SUCCEEDED` or `FAILED` keeps one status, and any other status answers 400 `INVALID_STATUS`. The two filters combine.
-- `GET /flows/{flowType}/{flowId}` returns one flow with its steps in the order they happened, or 404 `FLOW_NOT_FOUND`.
+- `GET /flows/{flowType}/{flowId}` returns one flow with its steps in the order of its flow type, or 404 `FLOW_NOT_FOUND`.
 
 The admin console reaches both through `/api/event-flow/` for every staff role.
 
@@ -466,43 +479,6 @@ The admin console reaches both through `/api/event-flow/` for every staff role.
 - A request that is refused and then sent again under the same request id keeps the first, failed copy of its first step.
 - A flow whose records were lost while Kafka was down shows fewer steps or stays in progress.
 - A settlement waiting for a merchant account sends its first step again on every run until the account appears. The service keeps the first copy, so the flow shows when the wait began.
-
-## auth-service
-
-The decision on every admin console request, made from the staff token Keycloak issued. Keycloak holds the staff accounts and signs them in.
-
-| | |
-| --- | --- |
-| Host port | `8089` |
-| Memory limit | `512m` |
-| Database | none |
-| Calls | none |
-| Called by | `frontend-admin` |
-| Kafka | none |
-| Axon | none |
-| Other stores | none |
-| Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `STAFF_ISSUER_URI`, `STAFF_JWK_SET_URI`. No secrets. |
-
-nginx in frontend-admin sends an `auth_request` to `/authorize` followed by the original path before it forwards an `/api/` request. auth-service fetches the public keys of the realm `staff` from Keycloak at `STAFF_JWK_SET_URI` and caches them.
-
-### What it does
-
-- `/authorize/**` answers 204 when the decision table in `StaffSecurityConfig` lets the token's role make the original request, 401 without a valid token, and 403 otherwise.
-- A valid token is signed by a key of the realm, has the issuer `STAFF_ISSUER_URI` and the audience `jaypay-admin-console`, and has not expired, with 60 seconds of clock skew.
-- The realm roles `viewer`, `operator` and `admin` in `realm_access.roles` are the roles. They form the hierarchy viewer, operator, admin, and the highest one counts.
-- A disabled account or a removed role stops new sign-ins and refreshes at once. An access token issued before keeps working until it expires, at most 3 minutes later.
-
-[docs/architecture.md](architecture.md) shows the sign-in and an admin console request step by step.
-
-### Endpoints
-
-- `/authorize/**`, any method, is the decision for nginx `auth_request`.
-
-[docs/api-contract.md](api-contract.md) lists every endpoint of every service.
-
-### Known limitations
-
-- auth-service does not ask Keycloak about each token, so revoking an account takes up to the lifetime of its access token plus the clock skew.
 
 ## logging-consumer
 
@@ -526,68 +502,175 @@ The record value is logged at level INFO, so it reaches ClickHouse like any othe
 
 ## frontend-web
 
-The customer site, served by nginx, with a proxy to five services.
+The customer site, a React app that nginx serves as static files. The browser reaches it and the services through the [gateway](#gateway).
 
 | | |
 | --- | --- |
-| Host port | `8090` |
+| Host port | none |
 | Memory limit | `64m` |
 | Database | none |
-| Calls | `membership-service`, `banking-service`, `money-service`, `remittance-service`, `payment-service` |
-| Called by | the browser, through the nginx server on port 8080 of the container |
+| Calls | none |
+| Called by | `gateway` |
 | Kafka | none |
 | Axon | none |
 | Other stores | The session in the browser's `localStorage` under `jaypay.session` |
-| Configuration | `JAYPAY_MEMBERSHIP_URL`, `JAYPAY_BANKING_URL`, `JAYPAY_MONEY_URL`, `JAYPAY_REMITTANCE_URL`, `JAYPAY_PAYMENT_URL`, `NGINX_ENTRYPOINT_LOCAL_RESOLVERS` |
+| Configuration | none |
 
 ### What it does
 
-`frontend/apps/web/nginx.conf.template` forwards only the method and path pairs that the screens send, each to a fixed path on the matching `JAYPAY_*_URL` with `/api/<service>` stripped. nginx matches the path after it decodes and normalizes it, a member id must be digits, and the forwarded path is built from the table, not copied from the request. Any other `/api/` request answers 404, internal endpoints, Actuator and the OpenAPI pages included, and every other path serves the single-page app. `src/api/nginx.test.ts` runs every API call of the screens and fails when one has no entry in the table, when an entry forwards to another path, or when an entry is not used. `frontend/Dockerfile` sets the `JAYPAY_*_URL` defaults to the Compose service names. `deploy/envs/local/frontend/frontend-web.yaml` sets them for the local cluster.
+`frontend/site.conf.template`, which the three sites share, serves the single-page app and answers 404 under `/api/`, which is what a request gets when the gateway has no route for its method and path, internal endpoints, Actuator and the OpenAPI pages included. The routes are `customerSite.routes` of the gateway. `src/api/gateway-routes.test.ts` runs every API call of the screens and fails when one has no route, when more than one route matches it, or when a route is not used.
 
 The site has these pages:
 
-- `/sign-up` signs a member up and signs the member in.
-- `/sign-in` signs a member in by member id.
+- `/sign-up` signs a member up with a password and then offers to sign in.
+- `/sign-in` has the button that sends the visitor to the sign-in page of Keycloak, realm `customer`, with the Authorization Code flow and PKCE. `/callback` trades the code for tokens, and `/signed-out` is where Keycloak returns after a sign-out.
 - `/` shows the wallet balance and tops it up through `POST /money/increase`. It keeps the request id of a failed top-up and sends it again when the member retries the same amount, so a retry never charges twice.
+- `/history` lists the top-ups, the remittances sent and received and the payments of the member, newest first, the newest 50 of them, each with its amount, time and outcome. It reads `GET /money/top-ups/{id}`, `GET /remittance/{id}` and `GET /payment/history/{id}`, and names the other members through `GET /memberships/{id}/name`. A list that does not answer shows an error, and the others are still listed.
 - `/account` shows or registers the bank account.
-- `/send` sends money to a member or to a bank account.
-- `/pay` pays a merchant.
+- `/send` sends money to a member or to a bank account. It offers the last five members the member sent to as buttons, and shows the name of a typed member id before the money goes. The send button waits until the name is confirmed, and an unknown id or the member's own id says so.
+- `/pay` pays a merchant picked from `GET /memberships/merchants`, which lists the corporate members other than the member itself. When there is none, the page says so and shows no form.
 
-The site checks the stored access token on load with `POST /memberships/token-validate` and renews it with `POST /memberships/refresh-token`.
+The sign-in code is `frontend/packages/api/src/oidc.ts`, which the admin console uses too. The tokens live in memory only. The site reads the member id from the claim `membership_id` of the access token, sends the token with every `/api` request, and refreshes the tokens 30 seconds before the access token expires. After a reload a member who was signed in goes through Keycloak again without a click, and Keycloak's session cookie signs the tab in without the form while the session lasts. A failed refresh or a 401 ends the session in the tab and shows the sign-in button.
 
 ### Known limitations
 
-- nginx forwards the screens' requests without checking a token. A member id is enough to sign in, and the top-up, remittance and payment requests name the member in the body.
+- A customer cannot reset a forgotten password or change the email address of the account, and the email address is not verified.
+- `/history` does not show what a merchant received or what settlement paid out, and does not tell a direct top-up from a saga top-up. A member who is no longer valid is named `member <id>`.
 
 ## frontend-admin
 
-The admin console, served by nginx, with a proxy to Keycloak for the staff sign-in and to five services behind the auth-service gate.
+The admin console, a React app that nginx serves as static files. The browser reaches it, Keycloak and the services through the [gateway](#gateway).
 
 | | |
 | --- | --- |
-| Host port | `8091` |
+| Host port | none |
 | Memory limit | `64m` |
 | Database | none |
-| Calls | `auth-service`, `membership-service`, `payment-service`, `money-aggregation-service`, `money-query-service`, `event-flow-service` |
-| Called by | the browser, through the nginx server on port 8080 of the container |
+| Calls | none |
+| Called by | `gateway` |
 | Kafka | none |
 | Axon | none |
 | Other stores | The staff tokens in memory only. The state, PKCE verifier and return path of a sign-in in progress in the tab's `sessionStorage` under `jaypay.admin.sign-in` |
-| Configuration | `JAYPAY_AUTH_URL`, `JAYPAY_KEYCLOAK_URL`, `JAYPAY_MEMBERSHIP_URL`, `JAYPAY_PAYMENT_URL`, `JAYPAY_MONEY_AGGREGATION_URL`, `JAYPAY_MONEY_QUERY_URL`, `JAYPAY_EVENT_FLOW_URL`, `NGINX_ENTRYPOINT_LOCAL_RESOLVERS` |
+| Configuration | none |
 
 ### What it does
 
-`frontend/apps/admin/nginx.conf.template` proxies `/realms/staff/` and `/resources/` to Keycloak at `JAYPAY_KEYCLOAK_URL`, so the browser signs in on the admin site's own origin, and answers 404 to any other `/realms/` path. It proxies `/api/membership/`, `/api/payment/`, `/api/money-aggregation/`, `/api/money-query/` and `/api/event-flow/` to the matching `JAYPAY_*_URL`. Before it forwards one of them, it sends an `auth_request` to `/authorize` followed by the original path on auth-service with the method and headers and without the body. A 401 or 403 from auth-service becomes a JSON error for the browser. Any other `/api/` path answers 404, including the old `/api/auth/staff/` sign-in. `frontend/Dockerfile` sets the `JAYPAY_*_URL` defaults to the Compose service names. `deploy/envs/local/frontend/frontend-admin.yaml` sets them for the local cluster.
+`frontend/site.conf.template` serves the app and answers 404 to `/api/` and `/realms/`, which is what a request gets when the gateway has no route for its path and method, including the old `/api/auth/staff/` sign-in.
+
+The menu is Members, Event flow, Settlement, Regional money and My account, and each page opens with a line that says what it shows. A member id on the event flow timeline, on the settlement list and in a member's history links to that member's page, and each request in a member's history links to its flow. `src/api/gateway-routes.test.ts` runs every API call of the screens and fails when one has no route in `adminConsole.routes` of the gateway, when more than one route matches it, when a route is not used, or when a route other than the member edit needs more than the viewer role.
 
 The console has these pages:
 
 - `/callback` finishes a Keycloak sign-in. It refuses a `state` that this tab did not start, trades the code and the PKCE verifier for tokens, and opens the page the visitor asked for.
 - `/signed-out` is where Keycloak returns after sign-out.
-- `/members` finds members by id or by address.
-- `/members/:membershipId` shows a member and lets an operator or admin edit it.
+- `/members` lists the members from `GET /memberships`, newest first, 20 to a page, with the id, the name, personal or corporate, and active or inactive. The search field takes a name or a member id, and the search and the page stay in the address. A click on a row opens the member.
+- `/members/:membershipId` shows the profile, which an operator or admin may edit, the wallet balance from `POST /money/member-money`, the bank account from `GET /banking/account/{id}`, and the history: the top-ups, the remittances sent and received and the payments from `GET /money/top-ups/{id}`, `GET /remittance/{id}` and `GET /payment/history/{id}`, the newest 50 of them, newest first, each with its time, amount, status, the other member and its request id. A list that does not answer shows an error, and the others are still listed. Every staff role sees all of it, and only the profile edit changes data.
 - `/money` shows the sum of balances at an address from money-aggregation-service and the total from money-query-service.
 - `/event-flow` lists the 50 newest flows, newest first, filtered by type and status, with a column that names each type, and refreshes the list every 5 seconds. Selecting a flow shows its steps in order with the service, the outcome, the time since the previous step and the reason of a failure. The timeline refreshes every 2 seconds while the flow is in progress and stops once it succeeded or failed. On a screen narrower than 1500 pixels the timeline shows above the list. Members appear by id only. Every staff role may open it.
 - `/settlement` lists the paid payments with their fee and payout, and lets an operator or admin mark one settled. Marking a payment that is settled already says so and changes nothing.
 - `/account` shows the username and role and links to the Keycloak account console at `/realms/staff/account`, where staff change their password and set up an authenticator app.
 
 Staff accounts are managed in the Keycloak admin console, which replaced the staff accounts page. [infra/docker/README.md](../infra/docker/README.md#staff-accounts) describes how to open it.
+
+## frontend-partner
+
+A test site of a partner company, a React app that nginx serves as static files. It shows that a JayPay account signs a member in on another site, over OpenID Connect and over SAML. The browser reaches it and the partner realm of Keycloak through the [gateway](#gateway).
+
+| | |
+| --- | --- |
+| Host port | none |
+| Memory limit | `64m` |
+| Database | none |
+| Calls | none |
+| Called by | `gateway` |
+| Kafka | none |
+| Axon | none |
+| Other stores | The tokens in memory only. The state, PKCE verifier and return path of a sign-in in progress in the tab's `sessionStorage` under `jaypay.partner.sign-in.oidc` and `jaypay.partner.sign-in.saml` |
+| Configuration | none |
+
+### What it does
+
+The site calls no JayPay service. It signs the visitor in and shows the claims of the ID token it received: the member id, the name and the email address.
+
+- OIDC: the site sends the browser to the realm `customer` on the customer site, `http://localhost:8090`, as the public client `jaypay-partner-site` with PKCE, and trades the code at `/callback/oidc`.
+- SAML: the site sends the browser to the realm `partner` on its own origin as the public client `partner-site`. That realm holds no passwords. Its identity provider `jaypay` sends a SAML request to the realm `customer`, checks the signature of the answer against the keys the realm `customer` publishes, creates or updates the partner account from the name, the email address and the member id of the assertion, and the site trades the code at `/callback/saml`.
+- `/signed-out` is where Keycloak returns after sign-out.
+
+## gateway
+
+Envoy Gateway, the one entry of the three sites. It holds the route tables, checks the customer token on the customer API, checks the staff token and the role each route of the admin console needs, limits the request rate of the customer API in the cluster, and forwards. Decision [0040](decisions/0040-gateway-api-with-envoy-gateway.md).
+
+| | |
+| --- | --- |
+| Host port | `8090`, `8091`, `8094` |
+| Memory limit | `384m` |
+| Database | none |
+| Calls | `frontend-web`, `frontend-admin`, `frontend-partner`, `membership-service`, `banking-service`, `money-service`, `remittance-service`, `payment-service`, `money-aggregation-service`, `money-query-service`, `event-flow-service`, and Keycloak |
+| Called by | the browser |
+| Kafka | none |
+| Axon | none |
+| Other stores | Its own certificates in the volume `gateway-state`, written by `gateway-certificates` before it starts |
+| Configuration | `infra/docker/gateway/envoy-gateway.yaml` and the resources in `infra/docker/gateway/config/gateway.yaml`, both copied into the image `jaypay/gateway` |
+
+### What it does
+
+The routes, the rate limits, the staff realm and the roles are values of the chart `deploy/charts/gateway`. `make gateway-config` renders them into `infra/docker/gateway/config/gateway.yaml` for Compose, where Envoy Gateway runs in its standalone mode and reads that file, and Argo CD applies the same chart to the cluster. `make verify` fails when the file and the chart differ.
+
+On the listener `web`, port 8090:
+
+- A method and path of the table below go to the service, without the `/api/<service>` prefix. A member id is digits only.
+- Before it routes a request, the gateway removes a header `X-JayPay-Member-Id` that the client sent and sets `X-JayPay-Customer-Site`, on every request of this listener. The client can neither send the member id nor drop the mark.
+- Every route of the table except the sign-up needs an access token of the realm `customer` for the client `jaypay-customer-site`, signed with a key of the realm. The gateway answers 401 `UNAUTHENTICATED` without one and refuses an ID token. It writes the claim `membership_id` of the token into the header `X-JayPay-Member-Id`. A service answers 403 `NOT_YOUR_MEMBERSHIP` to a request with `X-JayPay-Customer-Site` that names another member or carries no member id, so a token without the claim opens nothing. Decisions [0044](decisions/0044-customers-sign-in-through-keycloak.md) and [0045](decisions/0045-customer-requests-marked-by-the-gateway.md).
+- `/realms/customer/` and `/resources/` go to Keycloak, which serves the sign-in page, the tokens and the theme. The master and the staff realm have no route on this listener. The client `admin-cli` of the realm gives no token for a password.
+- Everything else goes to frontend-web.
+- In the cluster, one client address may send 300 requests a minute to these routes together, and 30 a minute to the route marked sign-in, which is the sign-up. The Keycloak route counts 300 a minute of its own. The gateway answers 429 above a limit. The counts live in Valkey, so the limit holds across proxies, and a request passes when Valkey does not answer. The Compose stack has no rate limit. Decision [0042](decisions/0042-rate-limits-of-the-customer-api.md).
+
+| Method and path | Limit |
+| --- | --- |
+| `POST /api/membership/memberships`, without a token | sign-in |
+| `GET /api/membership/memberships/{id}` | |
+| `GET /api/membership/memberships/{id}/name` | |
+| `GET /api/membership/memberships/merchants` | |
+| `GET /api/banking/banking/account/{id}` | |
+| `POST /api/banking/banking/account/register` | |
+| `POST /api/money/money/member-money` | |
+| `POST /api/money/money/increase` | |
+| `GET /api/money/money/top-ups/{id}` | |
+| `POST /api/remittance/remittance/request` | |
+| `GET /api/remittance/remittance/{id}` | |
+| `POST /api/payment/payment/request` | |
+| `GET /api/payment/payment/history/{id}` | |
+
+On the listener `admin`, port 8091:
+
+- `/realms/staff/` and `/resources/` go to Keycloak, so the browser signs in on the origin of the console.
+- A method and path of the table below go to the service, without the `/api/<service>` prefix, when the request carries a staff token with the role. A valid token is signed by a key of the realm, has the issuer `http://localhost:8091/realms/staff` and the audience `jaypay-admin-console`, and has not expired. The gateway fetches the keys from Keycloak.
+- Without a valid token the answer is 401 `UNAUTHENTICATED`, and with a token that lacks the role or names another audience 403 `FORBIDDEN`, both as JSON.
+- This listener sets no `X-JayPay-Customer-Site`, so the services answer staff as they answer each other, for any member.
+- Everything else goes to frontend-admin.
+
+| Method and path | Role |
+| --- | --- |
+| `GET /api/membership/memberships` | viewer |
+| `GET /api/membership/memberships/{id}` | viewer |
+| `PUT /api/membership/memberships/{id}` | operator |
+| `GET /api/banking/banking/account/{id}` | viewer |
+| `POST /api/money/money/member-money` | viewer |
+| `GET /api/money/money/top-ups/{id}` | viewer |
+| `GET /api/remittance/remittance/{id}` | viewer |
+| `GET /api/payment/payment/history/{id}` | viewer |
+| `POST /api/money-aggregation/money/aggregation/get-money-sum-by-address` | viewer |
+| `GET /api/money-query/money/query/get-money-sum-by-address/{address}` | viewer |
+| `GET /api/payment/payment/normal-status` | viewer |
+| `GET /api/event-flow/flows` | viewer |
+| `GET /api/event-flow/flows/{type}/{id}` | viewer |
+
+The realm roles `viewer`, `operator` and `admin` in `realm_access.roles` are the roles. A route for viewer admits all three, a route for operator admits operator and admin. A disabled account or a removed role stops new sign-ins and refreshes at once, and an access token issued before keeps working until it expires, at most 3 minutes later.
+
+The image `jaypay/gateway` is the Envoy Gateway image with the Envoy binary of the matching release copied in, because the standalone mode would otherwise download Envoy when it starts.
+
+On the listener `partner`, port 8094:
+
+- `/realms/partner/` and `/resources/` go to Keycloak, so the SAML sign-in runs on the origin of the partner site.
+- Everything else goes to frontend-partner.
+- No JayPay service is reachable, and the gateway checks no token here.

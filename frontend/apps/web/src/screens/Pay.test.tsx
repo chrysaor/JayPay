@@ -4,6 +4,15 @@ import { describe, expect, test } from 'vitest'
 import { region, renderApp, signedInRoutes } from '../test/render'
 
 const payRoute = 'POST /api/payment/payment/request'
+const merchantsRoute = 'GET /api/membership/memberships/merchants'
+
+const merchants = [
+  { membershipId: '7', name: 'Jay Coffee', corp: true },
+  { membershipId: '1', name: 'Hong Gildong Trading', corp: true },
+  { membershipId: '8', name: 'Seoul Books', corp: true },
+]
+
+const payRoutes = { ...signedInRoutes, [merchantsRoute]: { body: merchants } }
 
 const payment = {
   paymentId: 10,
@@ -20,8 +29,8 @@ const payment = {
 
 async function pay(user: ReturnType<typeof renderApp>, amount = '12000') {
   const form = await region('Pay a merchant')
-  await user.clear(form.getByLabelText('Merchant ID'))
-  await user.type(form.getByLabelText('Merchant ID'), '7')
+  await form.findByRole('option', { name: 'Jay Coffee' })
+  await user.selectOptions(form.getByLabelText('Merchant'), '7')
   await user.clear(form.getByLabelText('Amount'))
   await user.type(form.getByLabelText('Amount'), amount)
   await user.click(form.getByRole('button', { name: 'Pay' }))
@@ -34,7 +43,7 @@ function paymentRequests(requests: ReceivedRequest[]) {
 
 describe('pay', () => {
   test('pays a merchant as the signed-in member with a JSON body and shows the receipt', async () => {
-    const requests = fakeRoutes({ ...signedInRoutes, [payRoute]: { body: payment } })
+    const requests = fakeRoutes({ ...payRoutes, [payRoute]: { body: payment } })
     const user = renderApp('/pay', { signedIn: true })
 
     const form = await pay(user)
@@ -42,7 +51,7 @@ describe('pay', () => {
     const receipt = await form.findByRole('status')
     expect(receipt).toHaveTextContent('Payment #10 approved')
     expect(receipt).toHaveTextContent('₩12,000')
-    expect(receipt).toHaveTextContent('7')
+    expect(receipt).toHaveTextContent('Jay Coffee')
     const [sent] = paymentRequests(requests)
     expect(sent?.contentType).toBe('application/json')
     const { requestId, ...body } = jsonBody(sent) as Record<string, unknown>
@@ -50,8 +59,26 @@ describe('pay', () => {
     expect(body).toEqual({ requestMembershipId: '1', franchiseId: '7', requestPrice: 12000 })
   })
 
+  test('offers the merchants by name and not the member itself', async () => {
+    fakeRoutes(payRoutes)
+    renderApp('/pay', { signedIn: true })
+
+    const form = await region('Pay a merchant')
+    await form.findByRole('option', { name: 'Jay Coffee' })
+    expect(form.getAllByRole('option').map((option) => option.textContent)).toEqual(['Choose a merchant', 'Jay Coffee', 'Seoul Books'])
+  })
+
+  test('says so when there is no merchant to pay', async () => {
+    fakeRoutes({ ...signedInRoutes, [merchantsRoute]: { body: [] } })
+    renderApp('/pay', { signedIn: true })
+
+    const form = await region('Pay a merchant')
+    expect(await form.findByText(/No merchant takes JayPay yet/)).toBeInTheDocument()
+    expect(form.queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument()
+  })
+
   test('asks for no fee rate, because the server sets it', async () => {
-    fakeRoutes({ ...signedInRoutes })
+    fakeRoutes({ ...payRoutes })
     renderApp('/pay', { signedIn: true })
 
     const form = await region('Pay a merchant')
@@ -59,7 +86,7 @@ describe('pay', () => {
   })
 
   test('a payment above the balance shows that it was declined', async () => {
-    fakeRoutes({ ...signedInRoutes, [payRoute]: { body: { ...payment, paymentStatus: 'FAILED', approvedAt: null } } })
+    fakeRoutes({ ...payRoutes, [payRoute]: { body: { ...payment, paymentStatus: 'FAILED', approvedAt: null } } })
     const user = renderApp('/pay', { signedIn: true })
 
     const form = await pay(user)
@@ -70,7 +97,7 @@ describe('pay', () => {
 
   test('an amount the server refuses shows its message', async () => {
     fakeRoutes({
-      ...signedInRoutes,
+      ...payRoutes,
       [payRoute]: {
         status: 400,
         body: { error: 'INVALID_AMOUNT', message: 'Send a requestPrice that is a whole number from 1 to 10000000.' },
@@ -84,7 +111,7 @@ describe('pay', () => {
   })
 
   test('retrying a payment that got no answer reuses its request id so the wallet is charged once', async () => {
-    const requests = fakeRoutes({ ...signedInRoutes, [payRoute]: { status: 503 } })
+    const requests = fakeRoutes({ ...payRoutes, [payRoute]: { status: 503 } })
     const user = renderApp('/pay', { signedIn: true })
 
     for (let attempt = 0; attempt < 2; attempt++) {

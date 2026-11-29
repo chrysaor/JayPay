@@ -1,3 +1,0 @@
-env:
-  STAFF_ISSUER_URI: http://admin.jaypay.localhost:8480/realms/staff
-  STAFF_JWK_SET_URI: http://keycloak:8080/realms/staff/protocol/openid-connect/certs

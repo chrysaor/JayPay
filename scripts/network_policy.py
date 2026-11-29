@@ -1,7 +1,8 @@
 import json
 import re
 
-INGRESS = "the ingress controller"
+GATEWAY = "the gateway"
+GATEWAY_POD_LABEL = "gateway.envoyproxy.io/owning-gateway-name"
 NAME = "app.kubernetes.io/name"
 MANAGEMENT_PORT = "management"
 SCRAPER = "prometheus"
@@ -79,14 +80,16 @@ def derived_calls(manifests, config_files, namespace):
                     for callee, port in targets(text, known, namespace, bare=False):
                         add(caller, callee, port, f"{key} of the ConfigMap {config_map}")
     for manifest in manifests:
-        if manifest.get("kind") != "Ingress":
+        source = f"the {manifest.get('kind')} {manifest.get('metadata', {}).get('name')}"
+        if manifest.get("kind") == "Backend":
+            addresses = [f"{endpoint['fqdn']['hostname']}:{endpoint['fqdn']['port']}" for endpoint in manifest["spec"].get("endpoints", []) if "fqdn" in endpoint]
+        elif manifest.get("kind") == "SecurityPolicy":
+            addresses = [provider["remoteJWKS"]["uri"] for provider in manifest["spec"].get("jwt", {}).get("providers", []) if "remoteJWKS" in provider]
+        else:
             continue
-        for rule in manifest["spec"].get("rules", []):
-            for path in rule.get("http", {}).get("paths", []):
-                backend = path["backend"]["service"]
-                if backend["name"] in known:
-                    port = backend["port"].get("name", backend["port"].get("number"))
-                    add(INGRESS, backend["name"], port, f"the Ingress {manifest['metadata']['name']}")
+        for address in addresses:
+            for callee, port in targets(address, known, namespace, bare=False):
+                add(GATEWAY, callee, port, source)
     return edges, problems
 
 
@@ -122,10 +125,10 @@ def allowed_calls(manifests):
                 continue
             for peer in rule["from"]:
                 caller = peer.get("podSelector", {}).get("matchLabels", {}).get(NAME)
-                if "namespaceSelector" in peer and "podSelector" in peer:
-                    caller = INGRESS
+                if set(peer) == {"namespaceSelector", "podSelector"} and GATEWAY_POD_LABEL in peer["podSelector"].get("matchLabels", {}):
+                    caller = GATEWAY
                 elif set(peer) != {"podSelector"} or not caller:
-                    problems.append(f"NetworkPolicy {name}: the peer {peer} is neither a workload nor the ingress controller")
+                    problems.append(f"NetworkPolicy {name}: the peer {peer} is neither a workload nor the gateway")
                     continue
                 for port in rule["ports"]:
                     if port["port"] == MANAGEMENT_PORT and caller != SCRAPER:
@@ -137,15 +140,14 @@ def allowed_calls(manifests):
 
 
 def values_yaml(edges):
-    lines = ["ingress:"]
-    ingress = {}
-    calls = {}
+    gateway, calls = {}, {}
     for callee, port, caller in sorted(edges, key=str):
-        if caller == INGRESS:
-            ingress.setdefault(callee, []).append(port)
+        if caller == GATEWAY:
+            gateway.setdefault(callee, []).append(port)
         else:
             calls.setdefault(callee, {}).setdefault(port, []).append(caller)
-    lines += [f"  {callee}: [{', '.join(str(port) for port in sorted(ports, key=str))}]" for callee, ports in sorted(ingress.items())]
+    lines = ["gateway:" if gateway else "gateway: {}"]
+    lines += [f"  {callee}: [{', '.join(str(port) for port in sorted(ports, key=str))}]" for callee, ports in sorted(gateway.items())]
     lines.append("calls:")
     for callee, ports in sorted(calls.items()):
         lines.append(f"  {callee}:")

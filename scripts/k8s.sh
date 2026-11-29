@@ -12,7 +12,6 @@ repo_path=$(setting repoURL)
 repo_path=${repo_path#file://}
 rendered=build/charts/local
 kubernetes_version=v1.32.0
-ingress_port=${K8S_INGRESS_PORT:-8480}
 timeout=${K8S_TIMEOUT:-1200}
 host_git=$root/build/k8s/git
 mirror=$host_git/$(basename "$repo_path")
@@ -127,7 +126,7 @@ start_cluster() {
     minikube update-context --profile "$profile" >/dev/null
   else
     minikube start --profile "$profile" --driver docker --container-runtime docker \
-      --kubernetes-version "$kubernetes_version" --cpus "${K8S_CPUS:-max}" --memory "${K8S_MEMORY:-14g}" --cni kindnet --addons ingress \
+      --kubernetes-version "$kubernetes_version" --cpus "${K8S_CPUS:-max}" --memory "${K8S_MEMORY:-14g}" --cni kindnet \
       --mount --mount-string "$host_git:$(dirname "$repo_path")"
   fi
 }
@@ -172,6 +171,15 @@ install_argocd() {
   cluster apply --server-side --force-conflicts --filename build/charts/argocd/local.yaml >/dev/null
 }
 
+install_envoy_gateway() {
+  cluster apply --server-side --force-conflicts --filename build/charts/envoy-gateway/local.yaml >/dev/null
+}
+
+gateway_service() {
+  cluster --namespace envoy-gateway-system get service --output name \
+    --selector "gateway.envoyproxy.io/owning-gateway-namespace=$namespace,gateway.envoyproxy.io/owning-gateway-name=gateway"
+}
+
 up() {
   local started=$SECONDS deployed name workload_files dependency_files
   scripts/verify.sh charts
@@ -181,6 +189,8 @@ up() {
     kube apply --server-side --filename - >/dev/null
   log "installing Argo CD"
   with_retries install_argocd
+  log "installing Envoy Gateway"
+  with_retries install_envoy_gateway
   trap stop_pulls EXIT
   pull_dependency_images
   publish_working_tree
@@ -192,13 +202,17 @@ up() {
     argocd rollout status "deployment/$name" --timeout=600s >/dev/null
   done
   log "Argo CD ready after $((SECONDS - started))s"
+  cluster wait --for=condition=Established crd/gateways.gateway.networking.k8s.io crd/envoyproxies.gateway.envoyproxy.io --timeout=60s >/dev/null
+  for name in envoy-gateway valkey; do
+    cluster --namespace envoy-gateway-system rollout status "deployment/$name" --timeout=600s >/dev/null
+  done
+  log "Envoy Gateway ready after $((SECONDS - started))s"
   cluster apply --server-side --filename "$rendered/gitops.yaml" >/dev/null
   for name in ${changed_images[@]+"${changed_images[@]}"}; do
     if grep -qx "deployment.apps/$name" <<<"$deployed"; then
       kube rollout restart deployment "$name"
     fi
   done
-  cluster --namespace ingress-nginx wait --for=condition=Available deployment/ingress-nginx-controller --timeout=300s >/dev/null
   dependency_files=$(ls "$env_dir"/dependency/*.yaml | wc -l | tr -d ' ')
   workload_files=$(ls "$env_dir"/*/*.yaml | wc -l | tr -d ' ')
   until_true "the dependencies are synced and healthy" applications_converged dependency "$dependency_files"
@@ -232,11 +246,11 @@ forward() {
 }
 
 smoke() {
-  local web admin clickhouse prometheus banking money
-  web=$(kube get ingress frontend-web --output jsonpath='{.spec.rules[0].host}')
-  admin=$(kube get ingress frontend-admin --output jsonpath='{.spec.rules[0].host}')
+  local web_port admin_port partner_port clickhouse prometheus banking money grafana vault
+  web_port=$(kube get gateway gateway --output jsonpath='{.spec.listeners[?(@.name=="web")].port}')
+  admin_port=$(kube get gateway gateway --output jsonpath='{.spec.listeners[?(@.name=="admin")].port}')
+  partner_port=$(kube get gateway gateway --output jsonpath='{.spec.listeners[?(@.name=="partner")].port}')
   trap stop_forwards EXIT
-  forward ingress ingress-nginx service/ingress-nginx-controller "$ingress_port:80"
   forward clickhouse "$namespace" service/clickhouse :8123
   clickhouse=$forwarded_port
   forward prometheus "$namespace" service/prometheus :9090
@@ -250,8 +264,13 @@ smoke() {
   grafana=$forwarded_port
   forward vault "$namespace" service/vault :8200
   vault=$forwarded_port
-  until_true "the ingress answers through the port-forward" curl -s -o /dev/null "http://$web:$ingress_port/"
-  SMOKE_STACK=kubernetes SMOKE_NAMESPACE=$namespace SMOKE_WEB_URL="http://$web:$ingress_port" SMOKE_ADMIN_URL="http://$admin:$ingress_port" \
+  forward gateway envoy-gateway-system "$(gateway_service)" "$admin_port:$admin_port"
+  forward gateway-web envoy-gateway-system "$(gateway_service)" "$web_port:$web_port"
+  forward gateway-partner envoy-gateway-system "$(gateway_service)" "$partner_port:$partner_port"
+  until_true "the gateway answers through the port-forward" curl -s -o /dev/null "http://localhost:$admin_port/"
+  until_true "the partner site answers through the port-forward" curl -s -o /dev/null "http://localhost:$partner_port/"
+  until_true "the gateway answers for the customer site" curl -s -o /dev/null "http://localhost:$web_port/"
+  SMOKE_STACK=kubernetes SMOKE_NAMESPACE=$namespace SMOKE_WEB_URL="http://localhost:$web_port" SMOKE_ADMIN_URL="http://localhost:$admin_port" SMOKE_PARTNER_URL="http://localhost:$partner_port" \
     SMOKE_CLICKHOUSE_URL="http://127.0.0.1:$clickhouse" SMOKE_PROMETHEUS_URL="http://127.0.0.1:$prometheus" \
     SMOKE_BANKING_URL="http://127.0.0.1:$banking" SMOKE_KEYCLOAK_URL=http://localhost:8092 SMOKE_MONEY_URL="http://127.0.0.1:$money" \
     SMOKE_GRAFANA_URL="http://127.0.0.1:$grafana" SMOKE_VAULT_URL="http://127.0.0.1:$vault" \
