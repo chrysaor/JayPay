@@ -90,8 +90,8 @@ perl -pi -e 's/ On port 8094 it serves the partner test site from frontend-partn
 expect docs fail "$dir" "README.md: the text of docs/diagrams/request-path.svg differs from its description"
 
 dir=$(copy_repo docs-call)
-perl -0pi -e 's/(\n  payment-service:\n    http: \[)/$1money-query-service, /' "$dir/deploy/envs/local/network-policy/calls.yaml"
-expect docs fail "$dir" "money-query-service calls payment-service"
+perl -0pi -e 's/(\n  banking-service:\n    http: \[)/$1money-query-service, /' "$dir/deploy/envs/local/network-policy/calls.yaml"
+expect docs fail "$dir" "money-query-service calls banking-service"
 
 dir=$(copy_repo docs-port)
 perl -pi -e 's/127\.0\.0\.1:8085:8080/127.0.0.1:8095:8080/' "$dir/infra/docker/compose.yaml"
