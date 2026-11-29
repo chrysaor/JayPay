@@ -9,8 +9,8 @@ import com.jaypay.money.domain.LedgerEntry;
 import com.jaypay.money.domain.LedgerReconciliation;
 import com.jaypay.money.domain.PayoutRecordedOtherwiseException;
 import lombok.RequiredArgsConstructor;
-
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 @UseCase
 @RequiredArgsConstructor
@@ -34,6 +34,7 @@ public class LedgerService implements LedgerUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LedgerReconciliation reconcile() {
         return ledgerPort.reconcile(MISMATCHES_SHOWN);
     }
