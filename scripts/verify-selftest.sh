@@ -235,6 +235,18 @@ dir=$(copy_repo charts-gateway-limit)
 perl -pi -e 's/limit: signIn,/limit: signUp,/' "$dir/deploy/charts/gateway/values.yaml"
 expect charts fail "$dir" "names the limit signUp, which is not a limit of its own in customerSite.limits"
 
+dir=$(copy_repo charts-site-url)
+perl -pi -e "s{'http://localhost:8090'}{'http://localhost:8095'}" "$dir/frontend/apps/partner/src/keycloak.ts"
+expect charts fail "$dir" "jayPayUrl is http://localhost:8095, but the gateway listener web is http://localhost:8090"
+
+dir=$(copy_repo charts-site-port)
+perl -pi -e 's/"127\.0\.0\.1:8094:8094"/"127.0.0.1:8096:8094"/' "$dir/infra/docker/compose.yaml"
+expect charts fail "$dir" "the listener partner of deploy/charts/gateway is on port 8094, but compose.yaml does not publish 8094:8094"
+
+dir=$(copy_repo charts-site-realm)
+perl -pi -e 's{PARTNER_SITE_URL: http://localhost:8094}{PARTNER_SITE_URL: http://localhost:8095}' "$dir/deploy/envs/local/dependency/keycloak.yaml"
+expect charts fail "$dir" "deploy/envs/local: keycloak PARTNER_SITE_URL is http://localhost:8095"
+
 dir=$(copy_repo charts-files-checksum)
 perl -0pi -e 's/      \{\{- with include "dependency.filesChecksum" \. \}\}\n      annotations:\n        checksum\/files: \{\{ \. \}\}\n      \{\{- end \}\}\n//' "$dir/deploy/charts/dependency/templates/_helpers.tpl"
 expect charts fail "$dir" "prometheus: mounts the ConfigMap prometheus-files without a checksum/files annotation"
