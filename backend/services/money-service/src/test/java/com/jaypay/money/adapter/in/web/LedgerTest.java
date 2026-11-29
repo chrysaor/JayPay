@@ -97,26 +97,57 @@ class LedgerTest {
     @Test
     void aPayoutMovesMoneyFromThePayablesOfTheMerchantOutOfTheBankOnce() throws Exception {
         String merchant = member();
-        pay(UUID.randomUUID().toString(), memberWithBalance(10000), merchant, 3000, "90");
+        String debit = UUID.randomUUID().toString();
+        pay(debit, memberWithBalance(10000), merchant, 3000, "90");
         String paymentId = String.valueOf(PAYMENTS.incrementAndGet());
         JsonNode before = reconciliation();
 
-        JsonNode recorded = payout(paymentId, merchant, 2910);
-        assertThat(payout(paymentId, merchant, 2910)).isEqualTo(recorded);
+        JsonNode recorded = payout(paymentId, debit, merchant, 2910);
+        assertThat(payout(paymentId, debit, merchant, 2910)).isEqualTo(recorded);
 
         assertThat(recorded.get("paymentId").asText()).isEqualTo(paymentId);
         assertThat(changeSince(before)).isEqualTo(Map.of("bank", -2910L, "wallets", 0L, "merchantPayables", -2910L,
                 "feeRevenue", 0L, "walletBalances", 0L, "difference", 0L));
+        assertThat(payablesOf(merchant)).isZero();
+    }
+
+    @Test
+    void aPayoutOfAPaymentTakenBeforeTheLedgerFirstOpensItsPayablesFromTheBankOnce() throws Exception {
+        String merchant = member();
+        String paymentId = String.valueOf(PAYMENTS.incrementAndGet());
+        JsonNode before = reconciliation();
+
+        JsonNode recorded = payout(paymentId, "payment-" + paymentId + "-decrease", merchant, 2910);
+        long linesOfTheFirstPayout = payablesLinesOf(merchant);
+        assertThat(payout(paymentId, "payment-" + paymentId + "-decrease", merchant, 2910)).isEqualTo(recorded);
+
+        assertThat(changeSince(before)).allSatisfy((account, change) -> assertThat(change).as(account).isZero());
+        assertThat(payablesOf(merchant)).isZero();
+        assertThat(payablesLinesOf(merchant)).isEqualTo(linesOfTheFirstPayout).isEqualTo(2);
+    }
+
+    @Test
+    void aPayoutOfAPaymentWhoseDebitNamedNoMerchantOpensItsPayablesFromTheBank() throws Exception {
+        String merchant = member();
+        String debit = UUID.randomUUID().toString();
+        change("/money/decrease", debit, memberWithBalance(5000), 3000);
+        JsonNode before = reconciliation();
+
+        payout(String.valueOf(PAYMENTS.incrementAndGet()), debit, merchant, 2910);
+
+        assertThat(changeSince(before)).allSatisfy((account, change) -> assertThat(change).as(account).isZero());
+        assertThat(payablesOf(merchant)).isZero();
     }
 
     @Test
     void refusesAPayoutThatReusesAPaymentForAnotherMerchantOrAmount() throws Exception {
         String merchant = member();
         String paymentId = String.valueOf(PAYMENTS.incrementAndGet());
-        payout(paymentId, merchant, 2910);
+        String debit = "payment-" + paymentId + "-decrease";
+        payout(paymentId, debit, merchant, 2910);
         JsonNode before = reconciliation();
 
-        for (String body : List.of(payoutBody(paymentId, merchant, "2911"), payoutBody(paymentId, member(), "2910"))) {
+        for (String body : List.of(payoutBody(paymentId, debit, merchant, "2911"), payoutBody(paymentId, debit, member(), "2910"))) {
             HttpResponse<String> refused = post("/ledger/payouts", body);
 
             assertThat(refused.statusCode()).isEqualTo(409);
@@ -126,13 +157,16 @@ class LedgerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"\"paymentId\":\"x1\",\"merchantId\":\"5\",\"amount\":10", "\"paymentId\":\"1\",\"merchantId\":\"m\",\"amount\":10",
-            "\"paymentId\":\"1\",\"merchantId\":\"5\",\"amount\":0"})
-    void refusesAPayoutWithoutAPaymentAMerchantAndAnAmount(String fields) throws Exception {
+    @ValueSource(strings = {"\"paymentId\":\"x1\",\"debitRequestId\":\"d-1\",\"merchantId\":\"5\",\"amount\":10",
+            "\"paymentId\":\"1\",\"merchantId\":\"5\",\"amount\":10", "\"paymentId\":\"1\",\"debitRequestId\":\"d:1\",\"merchantId\":\"5\",\"amount\":10",
+            "\"paymentId\":\"1\",\"debitRequestId\":\"d-1\",\"merchantId\":\"m\",\"amount\":10",
+            "\"paymentId\":\"1\",\"debitRequestId\":\"d-1\",\"merchantId\":\"5\",\"amount\":0"})
+    void refusesAPayoutWithoutAPaymentItsDebitAMerchantAndAnAmount(String fields) throws Exception {
         HttpResponse<String> refused = post("/ledger/payouts", "{" + fields + "}");
 
         assertThat(refused.statusCode()).isEqualTo(400);
-        assertThat(JSON.readTree(refused.body()).get("error").asText()).isIn("INVALID_PAYMENT_ID", "INVALID_MEMBERSHIP_ID", "INVALID_AMOUNT");
+        assertThat(JSON.readTree(refused.body()).get("error").asText())
+                .isIn("INVALID_PAYMENT_ID", "INVALID_REQUEST_ID", "INVALID_MEMBERSHIP_ID", "INVALID_AMOUNT");
     }
 
     @ParameterizedTest
@@ -199,13 +233,29 @@ class LedgerTest {
     @RepeatedTest(5)
     void concurrentCopiesOfOnePayoutRecordItOnce() throws Exception {
         String merchant = member();
+        String debit = UUID.randomUUID().toString();
+        pay(debit, memberWithBalance(10000), merchant, 3000, "90");
         String paymentId = String.valueOf(PAYMENTS.incrementAndGet());
         JsonNode before = reconciliation();
 
-        concurrently(() -> payout(paymentId, merchant, 2910));
+        concurrently(() -> payout(paymentId, debit, merchant, 2910));
 
         assertThat(changeSince(before)).isEqualTo(Map.of("bank", -2910L, "wallets", 0L, "merchantPayables", -2910L,
                 "feeRevenue", 0L, "walletBalances", 0L, "difference", 0L));
+        assertThat(payablesOf(merchant)).isZero();
+    }
+
+    @RepeatedTest(5)
+    void concurrentCopiesOfOnePayoutOfAPaymentTakenBeforeTheLedgerOpenItsPayablesOnce() throws Exception {
+        String merchant = member();
+        String paymentId = String.valueOf(PAYMENTS.incrementAndGet());
+        JsonNode before = reconciliation();
+
+        concurrently(() -> payout(paymentId, "payment-" + paymentId + "-decrease", merchant, 2910));
+
+        assertThat(changeSince(before)).allSatisfy((account, change) -> assertThat(change).as(account).isZero());
+        assertThat(payablesOf(merchant)).isZero();
+        assertThat(payablesLinesOf(merchant)).isEqualTo(2);
     }
 
     @Test
@@ -295,14 +345,25 @@ class LedgerTest {
                 + ",\"merchantId\":\"" + merchant + "\",\"fee\":" + fee + "}";
     }
 
-    private JsonNode payout(String paymentId, String merchant, long amount) throws Exception {
-        HttpResponse<String> response = post("/ledger/payouts", payoutBody(paymentId, merchant, String.valueOf(amount)));
+    private JsonNode payout(String paymentId, String debitRequestId, String merchant, long amount) throws Exception {
+        HttpResponse<String> response = post("/ledger/payouts", payoutBody(paymentId, debitRequestId, merchant, String.valueOf(amount)));
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         return JSON.readTree(response.body());
     }
 
-    private static String payoutBody(String paymentId, String merchant, String amount) {
-        return "{\"paymentId\":\"" + paymentId + "\",\"merchantId\":\"" + merchant + "\",\"amount\":" + amount + "}";
+    private static String payoutBody(String paymentId, String debitRequestId, String merchant, String amount) {
+        return "{\"paymentId\":\"" + paymentId + "\",\"debitRequestId\":\"" + debitRequestId + "\",\"merchantId\":\"" + merchant
+                + "\",\"amount\":" + amount + "}";
+    }
+
+    private long payablesOf(String merchant) {
+        return database.queryForObject("SELECT coalesce(-sum(amount), 0) FROM ledger_line WHERE account_type = 'MERCHANT_PAYABLES' AND account_owner = ?",
+                Long.class, merchant);
+    }
+
+    private long payablesLinesOf(String merchant) {
+        return database.queryForObject("SELECT count(*) FROM ledger_line WHERE account_type = 'MERCHANT_PAYABLES' AND account_owner = ?",
+                Long.class, merchant);
     }
 
     private void refund(String requestId, String refundedRequestId) throws Exception {

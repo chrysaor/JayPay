@@ -35,6 +35,14 @@ public record LedgerEntry(String key, List<LedgerLine> lines) {
         return of("payout:" + paymentId, debit(LedgerAccount.merchantPayables(merchantId), amount.value()), credit(LedgerAccount.BANK, amount.value()));
     }
 
+    public static LedgerEntry payablesOpening(String paymentId, String merchantId, MoneyAmount amount) {
+        return of("opening:payment:" + paymentId, debit(LedgerAccount.BANK, amount.value()), credit(LedgerAccount.merchantPayables(merchantId), amount.value()));
+    }
+
+    public boolean credits(LedgerAccount account) {
+        return lines.stream().anyMatch(line -> line.account().equals(account) && line.amount() < 0);
+    }
+
     public LedgerEntry reversedAs(RequestId requestId) {
         return new LedgerEntry(requestId.value(), lines.stream().map(LedgerLine::reversed).toList());
     }

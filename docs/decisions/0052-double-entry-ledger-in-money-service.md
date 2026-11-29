@@ -37,7 +37,7 @@ The smallest change of each pair:
 ## What we gave up
 
 - The bank account is what the ledger records, not a balance of the bank. A direct top-up records money that no transfer brought, and an unfinished remittance between members shows as money out of the bank. A consumer of the bank movements would see the real transfers but would not share a transaction with the wallet.
-- Payments, fees and payouts before `V2` are not in the ledger. A payment paid out after `V2` makes the payables of its merchant negative.
+- Payments, fees and payouts before `V2` are not in the ledger. A payment paid out after `V2` makes the payables of its merchant negative, until [0054](0054-payables-of-earlier-payments-opened-at-their-payout.md) opens them with its payout.
 - A wallet change made by a money-service of 0.7.0 on the new schema has no entry. The reconciliation shows it as a `difference` and a mismatched wallet, and nothing corrects it. A payout settled by a payment-service of 0.7.0 is missing as well, and the `difference` does not show it.
 - While money-service runs 0.7.0 next to a payment-service of this release, `POST /ledger/payouts` answers 404, so `POST /payment/finish-settlement` answers 503 and the paid payments stay `PAID` until money-service is upgraded. No payout is sent twice.
 - The admin console cannot read the reconciliation.
