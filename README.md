@@ -149,7 +149,7 @@ Every command runs from the repository root. Run `make` to list all of them.
 | Command | What it does |
 | --- | --- |
 | `make build`, `make test` | Compiles and tests the backend, with PostgreSQL through Testcontainers, and the frontend |
-| `make verify` | Runs the gate that CI runs: `changelog contract docs english env terraform actionlint charts frontend backend`. `make verify STEPS="contract backend"` runs only the named steps |
+| `make verify` | Runs the gate that CI runs: `changelog contract docs english env scripts terraform actionlint charts frontend backend`. `make verify STEPS="contract backend"` runs only the named steps |
 | `make verify-selftest` | Plants errors and proves that the gate fails on each of them |
 | `make e2e` | Drives the three sites of the running stack in a browser |
 | `make coverage`, `make scorecard` | Prints the line coverage, or writes [docs/scorecard.md](docs/scorecard.md) |
