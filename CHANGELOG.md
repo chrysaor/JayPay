@@ -20,6 +20,7 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 - Send reads a member ID typed with leading zeros, such as `01`, as the ID without them. Before, `01` was not taken as the member's own ID, and the name check and the remittance went out with the zeros ([#274](https://github.com/chrysaor/JayPay/issues/274))
 - The member list of the admin console says that it is loading, and a page past the last, such as an old link after members left a search, says where the list ends and leads to the last page. Before, the list showed nothing while it loaded and a page past the last said that no member had signed up ([#274](https://github.com/chrysaor/JayPay/issues/274))
 - After a container of the Compose stack is recreated, the gateway sends to the new container within seconds. It looked up the address of a backend again only after the 600 seconds that the DNS of Docker gives an answer, and until then a site port could serve another site whose container had taken the old address ([#284](https://github.com/chrysaor/JayPay/issues/284))
+- `make k8s-up` gets through a certificate Job of Envoy Gateway that fails right after the cluster starts: it creates the Job again and shows its log. Before, the run failed, and so did the next one ([#292](https://github.com/chrysaor/JayPay/issues/292))
 
 ### Security
 
