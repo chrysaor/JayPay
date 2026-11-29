@@ -33,7 +33,7 @@ The admin gateway forwarded no staff identity. This PR forwards it the way the c
 - money-service builds the reconciliation from several queries, so a write that commits between them can stop the payouts with a difference that is not there. An admin lifts it.
 - A money-service that does not answer during a restart stops the payouts when a payment is due in that time.
 - A run with nothing to pay reads no reconciliation, so a ledger that is off raises no stop and no alert until a payment waits for settlement.
-- The issue says an operator lifts the stop. This PR lets only an admin lift it, as its brief asked.
+- The issue says an operator lifts the stop. Only an admin lifts it, which the owner confirmed on 2026-11-30.
 - The alert has no value while the `payment` database does not answer, and no Alertmanager sends it anywhere.
 
 ## When to decide again
