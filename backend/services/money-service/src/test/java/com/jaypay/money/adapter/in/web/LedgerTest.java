@@ -3,7 +3,9 @@ package com.jaypay.money.adapter.in.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jaypay.common.kafka.KafkaTestBroker;
+import com.jaypay.money.application.port.in.ChangeMoneyCommand;
 import com.jaypay.money.application.port.in.ChangeMoneyUseCase;
+import com.jaypay.money.domain.MoneyAmount;
 import com.jaypay.money.domain.RequestId;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
@@ -18,6 +20,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -27,16 +31,20 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -52,6 +60,7 @@ class LedgerTest {
     private static final HttpServer MEMBERSHIP = startMembershipService();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Duration PATIENCE = Duration.ofSeconds(30);
 
     @LocalServerPort
     private int port;
@@ -61,6 +70,9 @@ class LedgerTest {
 
     @Autowired
     private ChangeMoneyUseCase changeMoneyUseCase;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @DynamicPropertySource
     static void membershipService(DynamicPropertyRegistry registry) {
@@ -380,6 +392,25 @@ class LedgerTest {
         assertThat(mismatchOf(reconciliation(), member)).isEmpty();
     }
 
+    @RepeatedTest(5)
+    void aTopUpThatCommitsWhileTheReconciliationIsReadShowsNoDifference() throws Exception {
+        String member = member();
+        JsonNode before = reconciliation();
+
+        CompletableFuture<JsonNode> reading = new TransactionTemplate(transactionManager).execute(topUp -> {
+            database.execute("LOCK TABLE wallet IN ACCESS EXCLUSIVE MODE");
+            CompletableFuture<JsonNode> read = CompletableFuture.supplyAsync(this::reconciliationOrFail);
+            waitUntilAReadOfTheWalletsWaits();
+            changeMoneyUseCase.increaseMoney(new ChangeMoneyCommand(new RequestId(UUID.randomUUID().toString()), member, new MoneyAmount(10000)));
+            return read;
+        });
+        JsonNode during = reading.get(PATIENCE.toSeconds(), TimeUnit.SECONDS);
+
+        assertThat(during.get("difference").asLong()).isEqualTo(before.get("difference").asLong());
+        assertThat(during.get("mismatchedWalletCount").asLong()).isEqualTo(before.get("mismatchedWalletCount").asLong());
+        assertThat(changeSince(before)).isEqualTo(changes("directTopUpClearing.balance", 10000L, "wallets", 10000L, "walletBalances", 10000L));
+    }
+
     @Test
     void everyEntryIsBalanced() throws Exception {
         pay(UUID.randomUUID().toString(), memberWithBalance(5000), member(), 3000, "90");
@@ -416,6 +447,22 @@ class LedgerTest {
             changes.put((String) accountsAndChanges[i], (Long) accountsAndChanges[i + 1]);
         }
         return changes;
+    }
+
+    private void waitUntilAReadOfTheWalletsWaits() {
+        long until = System.nanoTime() + PATIENCE.toNanos();
+        while (database.queryForObject("SELECT count(*) FROM pg_locks WHERE relation = 'wallet'::regclass AND NOT granted", Long.class) == 0) {
+            assertThat(System.nanoTime()).as("a read of the wallets waits for the lock").isLessThan(until);
+            LockSupport.parkNanos(Duration.ofMillis(10).toNanos());
+        }
+    }
+
+    private JsonNode reconciliationOrFail() {
+        try {
+            return reconciliation();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private JsonNode reconciliation() throws Exception {
