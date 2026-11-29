@@ -732,6 +732,13 @@ keycloak_admin_sign_in() {
 
 as_keycloak_admin() { as "$(cat "$work/keycloak-admin")" "$@"; }
 
+failures_counted() {
+  as_keycloak_admin call GET "$keycloak/admin/realms/staff/attack-detection/brute-force/users/$1" "$(hex 16)"
+  failures=$(json_field numFailures)
+  observed "Keycloak counted ${failures:-no} failures after $2 wrong passwords"
+  [ "${failures:-0}" -ge "$2" ]
+}
+
 create_staff() {
   local username=$1 password=$2 role=$3 id
   keycloak_admin_sign_in
@@ -1135,9 +1142,12 @@ locked_staff="smoke-lock-$run"
 locked_password=$(generated)
 create_staff "$locked_staff" "$locked_password" viewer
 locked_id=$created_staff
+keycloak_admin_sign_in
 for attempt in 1 2 3 4 5; do
-  sleep 2
   staff_sign_in_refused "$locked_staff" "Wrong-$(hex 8)-Pass-$attempt!" "a wrong password was not refused"
+  eventually 30 "Keycloak did not count wrong password $attempt of $locked_staff" failures_counted "$locked_id" "$attempt"
+  [ "$failures" = "$attempt" ] || fail "Keycloak counted $failures failures of $locked_staff after $attempt wrong passwords: $(response)"
+  sleep 2
 done
 staff_sign_in_refused "$locked_staff" "$locked_password" "the right password was not refused on a locked account"
 keycloak_admin_sign_in
