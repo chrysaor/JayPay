@@ -22,8 +22,8 @@ function signInFor({ method, label, route, realm, clientId, authParams, origin }
     origin,
     callbackPath,
     pendingKey: `jaypay.partner.sign-in.${method}`,
-    leave: (url) => {
-      leaveFor(url)
+    leave: (url, departure) => {
+      leaveFor(url, departure)
     },
   })
   return { method, label, route, callbackPath, ...client }

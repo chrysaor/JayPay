@@ -8,6 +8,16 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 - The release publishes every image for `linux/arm64` as well as `linux/amd64`. `ghcr.io/chrysaor/jaypay-<name>:<tag>` is an image list of the two, and the images of one architecture stay in the registry as `<tag>-amd64` and `<tag>-arm64`. `make push-manifest TAG=<tag>` joins them ([#282](https://github.com/chrysaor/JayPay/issues/282))
 
+### Fixed
+
+- The customer site and the admin console keep the session when a request goes out with the access token from before a refresh, or after the tab slept past the expiry of the token. The site refreshes the tokens once and sends the request again, and ends the session only when Keycloak refuses the refresh or the new token. A refresh that cannot reach Keycloak is tried three more times over seven seconds before the session ends, and a refresh that answers after the session ended or the visitor signed out no longer opens it again ([#274](https://github.com/chrysaor/JayPay/issues/274))
+- Pressing back on the Keycloak sign-in page that the customer site or the admin console opened by itself, after a reload or for a visitor who is not signed in, goes to the page before the site. Before, it returned to the site page, which opened the sign-in page again ([#274](https://github.com/chrysaor/JayPay/issues/274))
+- History asks for the name of another member only for the entries it shows, once for each member, and takes the names of merchants from the one list that Pay uses. Before, it asked for the name of every member and merchant in the whole history with a request each, which used up the limit of 300 requests a minute of the cluster quickly ([#274](https://github.com/chrysaor/JayPay/issues/274))
+- History shows a declined payment or remittance, a failed top-up and a remittance returned to the wallet without a plus or a minus, because no money moved, and says how many entries it leaves out when the history holds more than the 50 it lists. Before, a declined payment looked like money that left the wallet and the list was cut without a note ([#274](https://github.com/chrysaor/JayPay/issues/274))
+- Pay adds the member ID to the name of a merchant that shares its name with another merchant, in the list and on the receipt, so the two can be told apart ([#274](https://github.com/chrysaor/JayPay/issues/274))
+- Send reads a member ID typed with leading zeros, such as `01`, as the ID without them. Before, `01` was not taken as the member's own ID, and the name check and the remittance went out with the zeros ([#274](https://github.com/chrysaor/JayPay/issues/274))
+- The member list of the admin console says that it is loading, and a page past the last, such as an old link after members left a search, says where the list ends and leads to the last page. Before, the list showed nothing while it loaded and a page past the last said that no member had signed up ([#274](https://github.com/chrysaor/JayPay/issues/274))
+
 ## [0.7.0] - 2026-11-29
 
 ### Added

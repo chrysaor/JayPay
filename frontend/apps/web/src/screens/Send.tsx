@@ -18,6 +18,10 @@ type Transfer = { amount: number } & (
   | { remittanceType: typeof toBankAccount; toBankName: string; toBankAccountNumber: string }
 )
 
+function memberIdOf(typed: string) {
+  return typed.replace(/^0+(?=[0-9])/, '')
+}
+
 function useSettled(value: string) {
   const [settled, setSettled] = useState(value)
   useEffect(() => {
@@ -98,8 +102,9 @@ export function Send() {
   const [target, setTarget] = useState<typeof toMembership | typeof toBankAccount>(toMembership)
   const [recipient, setRecipient] = useState('')
   const settledRecipient = useSettled(recipient)
-  const own = recipient === membershipId
-  const recipientName = useMemberName(settledRecipient === recipient && memberNumber.test(recipient) && !own ? recipient : null)
+  const recipientId = memberIdOf(recipient)
+  const own = recipientId === membershipId
+  const recipientName = useMemberName(settledRecipient === recipient && memberNumber.test(recipient) && !own ? recipientId : null)
   const confirmed = target === toBankAccount || Boolean(recipientName.data)
   const sent = useQuery({ queryKey: ['remittances', membershipId], queryFn: () => findRemittances(membershipId) })
   const recent = recentRecipients(membershipId, sent.data ?? [])
@@ -131,7 +136,7 @@ export function Send() {
             const amount = form.number('amount')
             remit.mutate(
               target === toMembership
-                ? { amount, remittanceType: toMembership, toMembershipId: recipient }
+                ? { amount, remittanceType: toMembership, toMembershipId: recipientId }
                 : {
                     amount,
                     remittanceType: toBankAccount,
@@ -178,7 +183,7 @@ export function Send() {
                       <button
                         key={id}
                         type="button"
-                        aria-pressed={recipient === id}
+                        aria-pressed={recipientId === id}
                         onClick={() => {
                           setRecipient(id)
                         }}
@@ -202,7 +207,7 @@ export function Send() {
                   }}
                 />
               </label>
-              <Recipient recipient={recipient} own={own} name={recipientName} />
+              <Recipient recipient={recipientId} own={own} name={recipientName} />
             </>
           ) : (
             <>

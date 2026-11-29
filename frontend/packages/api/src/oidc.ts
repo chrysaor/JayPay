@@ -2,17 +2,21 @@ import { z } from 'zod'
 
 export type Tokens = { accessToken: string; refreshToken: string; idToken: string; expiresAt: number }
 
+export type Departure = 'push' | 'replace'
+
 type Client = {
   realm: string
   clientId: string
   pendingKey: string
-  leave: (url: string) => void
+  leave: (url: string, departure: Departure) => void
   callbackPath?: string
   authParams?: Record<string, string>
   origin?: string
 }
 
 const pendingSchema = z.object({ state: z.string(), verifier: z.string(), returnTo: z.string() })
+
+const refreshRetryDelays = [1_000, 2_000, 4_000]
 
 const tokenSchema = z.object({
   access_token: z.string(),
@@ -62,17 +66,24 @@ export function oidcClient({ realm, clientId, pendingKey, leave, callbackPath = 
     }
   }
 
-  async function requestTokens(grant: Record<string, string>): Promise<Tokens> {
-    let response: Response
+  async function post(grant: Record<string, string>, retryDelays: readonly number[]): Promise<Response> {
+    const [delay, ...later] = retryDelays
     try {
-      response = await fetch(`${endpoints}/token`, {
+      const response = await fetch(`${endpoints}/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ client_id: clientId, ...grant }),
       })
+      if (response.status < 500 || delay === undefined) return response
     } catch {
-      throw new Error('Could not reach the sign-in server.')
+      if (delay === undefined) throw new Error('Could not reach the sign-in server.')
     }
+    await new Promise((resolve) => setTimeout(resolve, delay))
+    return post(grant, later)
+  }
+
+  async function requestTokens(grant: Record<string, string>, retryDelays: readonly number[] = []): Promise<Tokens> {
+    const response = await post(grant, retryDelays)
     if (!response.ok) throw new Error('The sign-in server refused the request. Sign in again.')
     const parsed = tokenSchema.safeParse(await response.json())
     if (!parsed.success) throw new Error('The sign-in server answered in an unexpected format.')
@@ -84,7 +95,7 @@ export function oidcClient({ realm, clientId, pendingKey, leave, callbackPath = 
     }
   }
 
-  async function beginSignIn(returnTo: string) {
+  async function beginSignIn(returnTo: string, departure: Departure = 'push') {
     const state = randomValue()
     const verifier = randomValue()
     const challenge = await challengeOf(verifier)
@@ -99,7 +110,7 @@ export function oidcClient({ realm, clientId, pendingKey, leave, callbackPath = 
       code_challenge: challenge,
       code_challenge_method: 'S256',
     })
-    leave(`${endpoints}/auth?${query.toString()}`)
+    leave(`${endpoints}/auth?${query.toString()}`, departure)
   }
 
   async function finishSignIn(search: string) {
@@ -121,7 +132,7 @@ export function oidcClient({ realm, clientId, pendingKey, leave, callbackPath = 
   }
 
   function refreshTokens(tokens: Tokens) {
-    return requestTokens({ grant_type: 'refresh_token', refresh_token: tokens.refreshToken })
+    return requestTokens({ grant_type: 'refresh_token', refresh_token: tokens.refreshToken }, refreshRetryDelays)
   }
 
   function endSession(tokens: Tokens) {
@@ -130,7 +141,7 @@ export function oidcClient({ realm, clientId, pendingKey, leave, callbackPath = 
       id_token_hint: tokens.idToken,
       post_logout_redirect_uri: `${window.location.origin}/signed-out`,
     })
-    leave(`${endpoints}/logout?${query.toString()}`)
+    leave(`${endpoints}/logout?${query.toString()}`, 'push')
   }
 
   return { beginSignIn, finishSignIn, refreshTokens, endSession }

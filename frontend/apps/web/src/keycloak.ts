@@ -10,8 +10,8 @@ const keycloak = oidcClient({
   realm: 'customer',
   clientId: 'jaypay-customer-site',
   pendingKey: 'jaypay.web.sign-in',
-  leave: (url) => {
-    leaveFor(url)
+  leave: (url, departure) => {
+    leaveFor(url, departure)
   },
 })
 

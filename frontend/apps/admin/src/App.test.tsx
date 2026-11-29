@@ -1,4 +1,4 @@
-import { fakeRoutes, type Reply } from '@jaypay/api/testing'
+import { fakeRoutes, fakeServer, heldReply, type ReceivedRequest, type Reply } from '@jaypay/api/testing'
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import { leaveFor } from './leave'
@@ -48,6 +48,19 @@ async function challengeOf(verifier: string) {
 function formOf(body: string | null | undefined) {
   return Object.fromEntries(new URLSearchParams(body ?? ''))
 }
+
+function tokenRequests(requests: ReceivedRequest[]) {
+  return requests.filter((r) => r.url === `${endpoints}/token`)
+}
+
+function settle() {
+  return new Promise((resolve) => setTimeout(resolve, 100))
+}
+
+const listRoute = 'GET /api/membership/memberships?page=0&size=20'
+const listed = { body: { members: [{ membershipId: '1', name: 'Hong Gildong', corp: false, valid: true }], page: 0, size: 20, total: 1 } }
+const refused = { status: 401, body: { error: 'UNAUTHENTICATED', message: 'Sign in again.' } }
+const refreshed = tokenReply(['operator', 'offline_access', 'uma_authorization'])
 
 describe('signing in', () => {
   test('a visitor who is not signed in is sent to Keycloak with a PKCE challenge and nothing else is called', async () => {
@@ -277,6 +290,103 @@ describe('the end of a session', () => {
       refresh_token: 'refresh-operator-offline_access',
     })
     expect(screen.getByRole('heading', { name: 'Members' })).toBeInTheDocument()
+  })
+
+  test('the sign-in that opens by itself takes the place of the page in the tab history, so back does not open it again', async () => {
+    fakeRoutes({})
+    renderApp('/members')
+
+    await waitFor(() => {
+      expect(lastExit().path).toBe(`${endpoints}/auth`)
+    })
+    expect(vi.mocked(leaveFor).mock.lastCall?.[1]).toBe('replace')
+  })
+
+  test('a request refused for the token from before a refresh is sent again with the new token and the session stays open', async () => {
+    const stale = heldReply()
+    const routes: Record<string, Reply> = { ...signedInAs('OPERATOR', 31) }
+    const requests = fakeServer((request) => {
+      const route = `${request.method} ${request.url}`
+      if (route !== listRoute) return routes[route] ?? { status: 404 }
+      return request.authorization === `Bearer ${staffToken}` ? stale.reply : listed
+    })
+    renderApp('/members')
+    await screen.findByRole('heading', { name: 'Members' })
+    routes[tokenRoute] = refreshed
+    await waitFor(
+      () => {
+        expect(tokenRequests(requests)).toHaveLength(2)
+      },
+      { timeout: 3000 },
+    )
+    await settle()
+
+    stale.release(refused)
+
+    expect(await screen.findByRole('row', { name: /Hong Gildong/ })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Admin menu' })).toBeInTheDocument()
+    expect(tokenRequests(requests)).toHaveLength(2)
+  })
+
+  test('a request refused because the access token ran out while the tab slept refreshes the tokens and is sent again', async () => {
+    const signIn = signedInAs()[tokenRoute]
+    const requests = fakeServer((request) => {
+      const route = `${request.method} ${request.url}`
+      if (route === tokenRoute) return formOf(request.body).grant_type === 'refresh_token' ? refreshed : signIn
+      if (route !== listRoute) return { status: 404 }
+      return request.authorization === `Bearer ${staffToken}` ? refused : listed
+    })
+    renderApp('/members')
+
+    expect(await screen.findByRole('row', { name: /Hong Gildong/ })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Admin menu' })).toBeInTheDocument()
+    expect(tokenRequests(requests).map((r) => formOf(r.body).grant_type)).toEqual(['authorization_code', 'refresh_token'])
+  })
+
+  test('a refresh that answers after the staff member signed out does not open the session again', async () => {
+    const refresh = heldReply()
+    const routes: Record<string, Reply | Promise<Reply>> = { ...signedInAs('OPERATOR', 31), [listRoute]: listed }
+    const requests = fakeRoutes(routes)
+    const user = renderApp('/members')
+    await screen.findByRole('heading', { name: 'Members' })
+    routes[tokenRoute] = refresh.reply
+    await waitFor(
+      () => {
+        expect(tokenRequests(requests)).toHaveLength(2)
+      },
+      { timeout: 3000 },
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    refresh.release(refreshed)
+    await settle()
+
+    expect(screen.getByText('You signed out.')).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Admin menu' })).not.toBeInTheDocument()
+  })
+
+  test('a refresh that cannot reach Keycloak for a moment is tried again and the session stays open', async () => {
+    let refreshes = 0
+    const routes: Record<string, Reply> = { ...signedInAs('OPERATOR', 31), [listRoute]: listed }
+    const requests = fakeServer((request) => {
+      const route = `${request.method} ${request.url}`
+      if (route !== tokenRoute || formOf(request.body).grant_type !== 'refresh_token') return routes[route] ?? { status: 404 }
+      refreshes += 1
+      return refreshes === 1 ? 'unreachable' : refreshed
+    })
+    renderApp('/members')
+    await screen.findByRole('heading', { name: 'Members' })
+
+    await waitFor(
+      () => {
+        expect(tokenRequests(requests)).toHaveLength(3)
+      },
+      { timeout: 4000 },
+    )
+    await settle()
+
+    expect(screen.getByRole('navigation', { name: 'Admin menu' })).toBeInTheDocument()
+    expect(screen.queryByText('Your session has ended. Sign in again.')).not.toBeInTheDocument()
   })
 
   test('a refresh Keycloak refuses ends the session', async () => {

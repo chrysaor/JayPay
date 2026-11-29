@@ -1,4 +1,4 @@
-import { fakeRoutes, type ReceivedRequest } from '@jaypay/api/testing'
+import { fakeRoutes, heldReply, type ReceivedRequest } from '@jaypay/api/testing'
 import { screen, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import { member, renderApp, signedInAs } from '../test/render'
@@ -116,6 +116,37 @@ describe('the member list', () => {
 
     expect(await screen.findByText('No member matches this search.')).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Pages' })).not.toBeInTheDocument()
+  })
+
+  test('says that the list is loading until it arrives', async () => {
+    const answer = heldReply()
+    fakeRoutes({ ...signedInAs(), [listRoute('page=0&size=20')]: answer.reply })
+    renderApp('/members')
+
+    expect(await screen.findByText('Loading...')).toBeInTheDocument()
+
+    answer.release(list([listed]))
+
+    expect(await screen.findByRole('row', { name: /Hong Gildong/ })).toBeInTheDocument()
+    expect(screen.queryByText('Loading...')).not.toBeInTheDocument()
+  })
+
+  test('a page past the last says so and leads to the last page', async () => {
+    const second = { ...listed, membershipId: '21', name: 'Kim Minji' }
+    fakeRoutes({
+      ...signedInAs(),
+      [listRoute('page=4&size=20')]: list([], 4, 25),
+      [listRoute('page=1&size=20')]: list([second], 1, 25),
+    })
+    const user = renderApp('/members?page=5')
+
+    expect(await screen.findByText(/There is no page 5\. The list ends at page 2\./)).toBeInTheDocument()
+    expect(screen.queryByText('No member has signed up yet.')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Go to page 2' }))
+
+    expect(await screen.findByRole('row', { name: /Kim Minji/ })).toBeInTheDocument()
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument()
   })
 
   test('a list that fails shows the server error', async () => {
