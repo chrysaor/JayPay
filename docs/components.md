@@ -28,12 +28,13 @@ A new component is added to this page in the PR that introduces it.
 
 ## Stateful dependencies and messaging
 
-They run in the compose stack and, as StatefulSets, in the local cluster. The cluster reads the image from `deploy/envs/local/dependency/<name>.yaml`, and `make verify` fails when it differs from compose.
+They run in the compose stack and, as StatefulSets, in the local cluster, keycloak-config-cli as a Job. The cluster reads the image from `deploy/envs/local/dependency/<name>.yaml`, and `make verify` fails when it differs from compose.
 
 | Component | Role | Version pinned in |
 | --- | --- | --- |
 | PostgreSQL | One database per service with data, and one for Keycloak | `infra/docker/compose.yaml` |
 | Keycloak | Staff accounts and sign-in of the admin console in the realm `staff`, and customer accounts and sign-in of the customer site in the realm `customer`, which also signs members in on the partner test site over OIDC and, through the realm `partner`, over SAML: the Authorization Code flow with PKCE, brute force protection, the password policy, optional authenticator apps for staff, and the login theme `jaypay`. Keeps its data in the `keycloak` database of PostgreSQL | `infra/docker/compose.yaml` |
+| keycloak-config-cli | Applies the realm files in `infra/docker/keycloak/import` to a running Keycloak and exits: the container `keycloak-config` at each `make up` in Compose, and a Job of the `keycloak` release after each change of the files in the local cluster. Decision [0049](decisions/0049-realm-files-applied-by-keycloak-config-cli.md) | `infra/docker/compose.yaml`, `deploy/envs/local/dependency/keycloak.yaml` |
 | Apache Kafka | Logging events and the flow events of saga top-ups between services | `infra/docker/compose.yaml` |
 | Axon Server | Event store and command and event routing | `infra/docker/compose.yaml` |
 | HashiCorp Vault | Holds the encryption key of membership-service, which reads it with a token that may read nothing else, dev mode | `infra/docker/compose.yaml` |

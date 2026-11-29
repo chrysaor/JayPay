@@ -45,6 +45,17 @@ x-jpa-service-env: &jpa-service-env
   SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/init-env.py}
   SPRING_JPA_HIBERNATE_DDL_AUTO: update
 
+x-realm-env: &realm-env
+  STAFF_ADMIN_USERNAME: ${STAFF_ADMIN_USERNAME:?run scripts/init-env.py}
+  STAFF_ADMIN_PASSWORD: ${STAFF_ADMIN_PASSWORD:?run scripts/init-env.py}
+  STAFF_OPERATOR_USERNAME: ${STAFF_OPERATOR_USERNAME:?run scripts/init-env.py}
+  STAFF_OPERATOR_PASSWORD: ${STAFF_OPERATOR_PASSWORD:?run scripts/init-env.py}
+  STAFF_VIEWER_USERNAME: ${STAFF_VIEWER_USERNAME:?run scripts/init-env.py}
+  STAFF_VIEWER_PASSWORD: ${STAFF_VIEWER_PASSWORD:?run scripts/init-env.py}
+  CUSTOMER_SITE_URL: http://localhost:8090
+  PARTNER_SITE_URL: http://localhost:8094
+  CUSTOMER_ACCOUNTS_CLIENT_SECRET: ${CUSTOMER_ACCOUNTS_CLIENT_SECRET:?run scripts/init-env.py}
+
 services:
   kafka:
     image: apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
@@ -182,6 +193,7 @@ services:
     ports:
       - "127.0.0.1:8092:8080"
     environment:
+      <<: *realm-env
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: jaypay
@@ -195,15 +207,6 @@ services:
       KC_CACHE: local
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?run scripts/init-env.py}
-      STAFF_ADMIN_USERNAME: ${STAFF_ADMIN_USERNAME:?run scripts/init-env.py}
-      STAFF_ADMIN_PASSWORD: ${STAFF_ADMIN_PASSWORD:?run scripts/init-env.py}
-      STAFF_OPERATOR_USERNAME: ${STAFF_OPERATOR_USERNAME:?run scripts/init-env.py}
-      STAFF_OPERATOR_PASSWORD: ${STAFF_OPERATOR_PASSWORD:?run scripts/init-env.py}
-      STAFF_VIEWER_USERNAME: ${STAFF_VIEWER_USERNAME:?run scripts/init-env.py}
-      STAFF_VIEWER_PASSWORD: ${STAFF_VIEWER_PASSWORD:?run scripts/init-env.py}
-      CUSTOMER_SITE_URL: http://localhost:8090
-      PARTNER_SITE_URL: http://localhost:8094
-      CUSTOMER_ACCOUNTS_CLIENT_SECRET: ${CUSTOMER_ACCOUNTS_CLIENT_SECRET:?run scripts/init-env.py}
     volumes:
       - ./keycloak/import:/opt/keycloak/data/import:ro
       - ./keycloak/password-blacklists:/opt/keycloak/data/password-blacklists:ro
@@ -217,6 +220,30 @@ services:
       timeout: 5s
       start_period: 90s
       retries: 12
+
+  keycloak-config:
+    image: adorsys/keycloak-config-cli:6.6.0-26.8.1@sha256:1fafe0823820981c5d33d0e7682a27a817f4a178ab6933387a5c2fca366f92f2
+    <<: *hardened
+    user: "65534:65534"
+    tmpfs: [/tmp]
+    restart: "no"
+    mem_limit: 512m
+    logging: *logging
+    environment:
+      <<: *realm-env
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_USER: admin
+      KEYCLOAK_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?run scripts/init-env.py}
+      KEYCLOAK_AVAILABILITYCHECK_ENABLED: "true"
+      IMPORT_FILES_LOCATIONS: /config/*
+      IMPORT_VARSUBSTITUTION_ENABLED: "true"
+      IMPORT_VARSUBSTITUTION_PREFIX: "$${"
+      IMPORT_VARSUBSTITUTION_SUFFIX: "}"
+    volumes:
+      - ./keycloak/import:/config:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
 
   vault:
     image: hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6
@@ -598,8 +625,8 @@ services:
     depends_on:
       gateway-certificates:
         condition: service_completed_successfully
-      keycloak:
-        condition: service_healthy
+      keycloak-config:
+        condition: service_completed_successfully
 
 volumes:
   gateway-state:

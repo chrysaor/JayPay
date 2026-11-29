@@ -614,7 +614,7 @@ Envoy Gateway, the one entry of the three sites. It holds the route tables, chec
 
 ### What it does
 
-The routes, the rate limits, the staff realm and the roles are values of the chart `deploy/charts/gateway`. `make gateway-config` renders them into `infra/docker/gateway/config/gateway.yaml` for Compose, where Envoy Gateway runs in its standalone mode and reads that file, and Argo CD applies the same chart to the cluster. `make verify` fails when the file and the chart differ.
+The routes, the rate limits, the staff realm and the roles are values of the chart `deploy/charts/gateway`. `make gateway-config` renders them into `infra/docker/gateway/config/gateway.yaml` for Compose, where Envoy Gateway runs in its standalone mode and reads that file, and Argo CD applies the same chart to the cluster. `make verify` fails when the file and the chart differ. In Compose the gateway starts only after `keycloak-config` applied the realm files to Keycloak and exited, so it never checks a token against a realm that lacks a setting of its file.
 
 On the listener `web`, port 8090:
 

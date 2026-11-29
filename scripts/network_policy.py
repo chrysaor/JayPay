@@ -65,7 +65,7 @@ def derived_calls(manifests, config_files, namespace):
             problems.append(f"{caller}: {source} points at {callee}:{port}, a port that the Service {callee} does not expose")
 
     for manifest in manifests:
-        if manifest.get("kind") not in ("Deployment", "StatefulSet"):
+        if manifest.get("kind") not in ("Deployment", "StatefulSet", "Job"):
             continue
         pod = manifest["spec"]["template"]
         caller = pod["metadata"]["labels"][NAME]

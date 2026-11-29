@@ -71,7 +71,7 @@ The `values.yaml` of each chart lists every key with its default, and `values.sc
 
 ### The dependency chart
 
-Each file in `deploy/envs/local/dependency/` is one release, and the release name picks the template: `postgres`, `kafka`, `axon-server`, `vault`, `dynamodb`, `clickhouse`, `otel-collector`, `prometheus`, `grafana` or `keycloak`. Any other name fails to render. Each release is a StatefulSet and a Service with the name that the workloads already use, such as `postgres:5432` or `kafka:9092`. Every one except `vault`, `otel-collector` and `keycloak` keeps its data on a `data` volume claim. Keycloak keeps its data in the `keycloak` database of `postgres`.
+Each file in `deploy/envs/local/dependency/` is one release, and the release name picks the template: `postgres`, `kafka`, `axon-server`, `vault`, `dynamodb`, `clickhouse`, `otel-collector`, `prometheus`, `grafana` or `keycloak`. Any other name fails to render. Each release is a StatefulSet and a Service with the name that the workloads already use, such as `postgres:5432` or `kafka:9092`. Every one except `vault`, `otel-collector` and `keycloak` keeps its data on a `data` volume claim. Keycloak keeps its data in the `keycloak` database of `postgres`, and its release also renders the Job `keycloak-config`, see [The sites and Keycloak in a cluster](#the-sites-and-keycloak-in-a-cluster).
 
 | Key | Meaning |
 | --- | --- |
@@ -133,6 +133,13 @@ Both sites serve files only: `frontend/site.conf.template` answers 404 under `/a
 
 The Keycloak release sets `KC_HOSTNAME` to the address of the admin console, `http://localhost:8091`, the same as in Compose. The gateway expects the issuer `http://localhost:8091/realms/staff` in `deploy/envs/local/gateway.yaml` and fetches the realm keys from Keycloak inside the cluster, the `staff.jwksUri` of `deploy/envs/local/gateway/gateway.yaml`. The admin console is therefore reached through a port-forward of the gateway's Service to local port 8091, which `make k8s-smoke` opens. The Keycloak admin console has no route. `kubectl port-forward service/keycloak 8092:8080` opens it at http://localhost:8092, the `KC_HOSTNAME_ADMIN` of the release, and `make k8s-smoke` uses the same forward for the Keycloak admin API.
 
+The StatefulSet starts Keycloak with `--import-realm`, which creates a realm from its file only when the realm does not exist. The release then runs keycloak-config-cli as the Job `keycloak-config-<hash>`, which applies the three realm files of the ConfigMap `keycloak-files` to the running Keycloak and exits, as the container `keycloak-config` does in Compose, see [infra/docker/README.md](../infra/docker/README.md#realm-files). Its values are `realmConfig` in `deploy/envs/local/dependency/keycloak.yaml`, and the gate compares its image, environment, memory limit and privileges with the Compose container.
+
+- The hash in the name is taken from the files of the release and from `realmConfig`, so a change to a realm file or to the Job gives it a new name. The auto-sync of Argo CD then prunes the old Job and creates the new one. A Job keeps the spec it was created with, so a fixed name would never run again.
+- The Job is in sync wave 1, so Argo CD creates it after the StatefulSet of wave 0 is ready. The tool also waits up to 120 seconds for Keycloak to answer.
+- The Application is healthy only when the Job completed, so `make k8s-up`, which waits for every Application to be synced and healthy, fails when a file cannot be applied. `kubectl -n jaypay logs job/keycloak-config-<hash>` says why.
+- A new value of a key in the Secret `jaypay`, such as `CUSTOMER_ACCOUNTS_CLIENT_SECRET`, does not change the hash. Delete the Job, and Argo CD creates it again.
+
 The `postgres` release runs `create-databases.sh` as a `postStart` hook, as Compose does, so a data volume from before gains the `keycloak` database, and its readiness probe connects to `keycloak`. The chart assumes the default cluster domain `cluster.local`, which minikube and EKS use.
 
 ## Gateway
@@ -168,7 +175,7 @@ A trial before this change put routes, a token check and a rate limit on this se
 
 ## Network policy
 
-Every pod in the namespace accepts only the connections that some workload in the environment makes to it. The `network-policy` chart renders a `default-deny` policy that selects every pod and allows no ingress, and one policy per Service that admits its callers on the ports they use. A workload may reach every Service it names. Egress stays open, so DNS, the OTLP export and the plugin download of Grafana need no rule.
+Every pod in the namespace accepts only the connections that some workload in the environment makes to it. The `network-policy` chart renders a `default-deny` policy that selects every pod and allows no ingress, and one policy per Service that admits its callers on the ports they use. A workload, and the Job `keycloak-config`, may reach every Service it names. Egress stays open, so DNS, the OTLP export and the plugin download of Grafana need no rule.
 
 The calls come from the files that already make them, and nobody lists them by hand. `scripts/network_policy.py` reads the rendered environment:
 

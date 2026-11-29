@@ -99,6 +99,7 @@
       "credentials": [
         {
           "type": "password",
+          "userLabel": "initial",
           "value": "${STAFF_ADMIN_PASSWORD}",
           "temporary": false
         }
@@ -117,6 +118,7 @@
       "credentials": [
         {
           "type": "password",
+          "userLabel": "initial",
           "value": "${STAFF_OPERATOR_PASSWORD}",
           "temporary": false
         }
@@ -135,6 +137,7 @@
       "credentials": [
         {
           "type": "password",
+          "userLabel": "initial",
           "value": "${STAFF_VIEWER_PASSWORD}",
           "temporary": false
         }
