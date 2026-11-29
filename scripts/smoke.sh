@@ -1002,6 +1002,36 @@ as_staff VIEWER eventually 30 "the region total did not survive a new DynamoDB c
 log "an operator edits a member"
 as_staff OPERATOR request "member edit by an operator" PUT "$member_url" "$(hex 16)" "$member"
 
+log "an operator switches a merchant off, so its paid payment waits and a new one is refused, and on again at a fee of 1%"
+sign_up "Smoke Shop" "smoke-shop-$run@example.com" true
+shop=$signed_up
+shop_url="$admin/api/payment/merchants/$shop"
+shop_payment() {
+  printf '{"requestId":"smoke-shop-%s-%s","requestMembershipId":"%s","franchiseId":"%s","requestPrice":1000}' "$1" "$run" "$membership_id" "$shop"
+}
+as_staff VIEWER expect "the merchant record of a merchant never paid" 404 GET "$shop_url" "$(hex 16)"
+as_member "$membership_id" request "a payment to a merchant without a bank account" POST "$web/api/payment/payment/request" "$(hex 16)" \
+  "$(shop_payment first)"
+shop_payment_id=$(json_field paymentId)
+[ "$(json_field paymentStatus)" = PAID ] || fail "a payment to a merchant without a bank account answered $(response)"
+as_staff VIEWER request "the merchant record after its first payment" GET "$shop_url" "$(hex 16)"
+[ "$(json_field feeRateBasisPoints)/$(json_field merchantStatus)" = 300/ACTIVE ] || fail "the first payment recorded the merchant as $(response)"
+as_member "$membership_id" expect "a merchant change on the customer site" 404 PUT "$web/api/payment/merchants/$shop" "$(hex 16)" \
+  '{"feeRateBasisPoints":0,"merchantStatus":"ACTIVE"}'
+as_staff VIEWER expect "switching a merchant off as a viewer" 403 PUT "$shop_url" "$(hex 16)" '{"feeRateBasisPoints":300,"merchantStatus":"SUSPENDED"}'
+as_staff OPERATOR request "switching a merchant off" PUT "$shop_url" "$(hex 16)" '{"feeRateBasisPoints":300,"merchantStatus":"SUSPENDED"}'
+as_staff VIEWER request "the settlement list with a merchant switched off" GET "$admin/api/payment/payment/normal-status" "$(hex 16)"
+! lists "paymentId=$shop_payment_id" || fail "the settlement list holds the payment of a switched-off merchant: $(response)"
+as_member "$membership_id" expect "a payment to a switched-off merchant" 400 POST "$web/api/payment/payment/request" "$(hex 16)" \
+  "$(shop_payment off)"
+[ "$(json_field error)" = MERCHANT_SUSPENDED ] || fail "a payment to a switched-off merchant answered $(response)"
+as_staff OPERATOR request "switching a merchant on at 1%" PUT "$shop_url" "$(hex 16)" '{"feeRateBasisPoints":100,"merchantStatus":"ACTIVE"}'
+as_staff VIEWER request "the settlement list with the merchant switched on again" GET "$admin/api/payment/payment/normal-status" "$(hex 16)"
+lists "paymentId=$shop_payment_id" || fail "the settlement list lacks the payment of a merchant switched on again: $(response)"
+as_member "$membership_id" request "a payment to a merchant at 1%" POST "$web/api/payment/payment/request" "$(hex 16)" \
+  "$(shop_payment on)"
+[ "$(json_field fee)/$(json_field payout)" = 10/990 ] || fail "a payment to a merchant at 1% answered $(response)"
+
 log "signing out ends the Keycloak session and its refresh token"
 call GET "$admin/realms/staff/protocol/openid-connect/logout?client_id=jaypay-admin-console&id_token_hint=$viewer_id_token&post_logout_redirect_uri=$admin%2Fsigned-out" "$(hex 16)"
 [ "$http_status" = 302 ] || fail "sign out returned HTTP $http_status: $(response)"

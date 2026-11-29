@@ -4,6 +4,10 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ## [Unreleased]
 
+### Added
+
+- A merchant has a record in payment-service with its own fee rate and a status. A switched-off merchant is refused new payments with 400 `MERCHANT_SUSPENDED`, and its paid payments get no payout until it is switched on again. An operator or an admin changes both on the page of a corporate member in the admin console, through `PUT /merchants/{merchantId}`. A merchant paid before keeps the fee rate of its last payment, and a corporate member gets a record at its first payment, at `PAYMENT_FEE_RATE_BASIS_POINTS`. The migration `V2` adds the table `merchant`, which 0.7.0 runs on ([#161](https://github.com/chrysaor/JayPay/issues/161))
+
 ### Changed
 
 - The release publishes every image for `linux/arm64` as well as `linux/amd64`. `ghcr.io/chrysaor/jaypay-<name>:<tag>` is an image list of the two, and the images of one architecture stay in the registry as `<tag>-amd64` and `<tag>-arm64`. `make push-manifest TAG=<tag>` joins them ([#282](https://github.com/chrysaor/JayPay/issues/282))

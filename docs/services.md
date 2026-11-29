@@ -258,7 +258,7 @@ Takes payments from member wallets to merchants and tracks which ones are settle
 | --- | --- |
 | Host port | `8085` |
 | Memory limit | `512m` |
-| Database | PostgreSQL `payment`, table `payment` |
+| Database | PostgreSQL `payment`, tables `payment` and `merchant` |
 | Calls | `membership-service`, `money-service` |
 | Called by | `settlement-service`, `gateway` |
 | Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a payment |
@@ -273,8 +273,8 @@ payment-service calls `GET /memberships/{membershipId}` on membership-service to
 `POST /payment/request` takes a JSON body with `requestId`, `requestMembershipId`, `franchiseId` and `requestPrice`.
 
 - `requestPrice` is a whole number of won from 1 to `payment.amount.max`, 10000000 unless `PAYMENT_AMOUNT_MAX` sets another limit, the same limit as money-service. Any other price answers 400 with `{"error":"INVALID_AMOUNT"}` and writes nothing.
-- The paying member must be a valid member, or the request answers 400 with `{"error":"INVALID_PAYER"}`. The merchant, `franchiseId`, must be a valid corporate member, or the request answers 400 with `{"error":"INVALID_MERCHANT"}`. payment-service checks both only on the first request with an id, the way remittance-service checks the sender and the receiver.
-- The server sets the fee. `payment.fee-rate-basis-points`, 300 or 3% unless `PAYMENT_FEE_RATE_BASIS_POINTS` sets another rate, is stored on the payment. A fee rate in the body is ignored.
+- The paying member must be a valid member, or the request answers 400 with `{"error":"INVALID_PAYER"}`. The merchant, `franchiseId`, must be a valid corporate member, or the request answers 400 with `{"error":"INVALID_MERCHANT"}`, and must not be switched off, or the request answers 400 with `{"error":"MERCHANT_SUSPENDED"}`. payment-service checks all three only on the first request with an id, the way remittance-service checks the sender and the receiver.
+- The server sets the fee from the merchant's record in the `merchant` table, which holds the merchant's member id, its fee rate in basis points and its status, `ACTIVE` or `SUSPENDED`. The first payment to a corporate member that has no record stores one through `INSERT ... ON CONFLICT (merchant_id) DO NOTHING`, at `payment.fee-rate-basis-points`, 300 or 3% unless `PAYMENT_FEE_RATE_BASIS_POINTS` sets another rate, and `ACTIVE`. The rate of the merchant is stored on the payment, so a later change of the rate leaves the payments taken before it as they are. A fee rate in the body is ignored. Decision [0051](decisions/0051-merchant-model-in-payment-service.md).
 - The fee is `floor(requestPrice * basis points / 10000)` won, so any fraction of a won goes to the merchant. The payout is `requestPrice - fee`. Both are stored on the payment when it is taken, and a check constraint keeps `fee + payout = request_price`. `FeeRateTest` pins the rounding at the edges: 33 won at 3% has the fee 0, 34 won has the fee 1, and 10000000 won has the fee 300000.
 - `requestId` is 1 to 64 letters, digits, `-` or `_`, chosen by the caller. The first request with an id stores a `payment` row with the status `REQUESTED` through `INSERT ... ON CONFLICT (request_id) DO NOTHING`, and commits it before anything else. Then payment-service calls `POST /money/decrease` with the request id `payment-<paymentId>-decrease`, so money-service takes the price once however often the call is repeated.
 - A debit that succeeds moves the payment to `PAID`, and a balance lower than the price moves it to `FAILED`. Both answer 200 with the payment. Each move is one `UPDATE ... WHERE payment_status = 'REQUESTED'`.
@@ -284,11 +284,13 @@ payment-service calls `GET /memberships/{membershipId}` on membership-service to
 
 The statuses move only this way: `REQUESTED` to `PAID` or `FAILED`, and `PAID` to `SETTLED`.
 
-- `GET /payment/normal-status` returns the `PAID` payments, the ones that wait for settlement.
+- `GET /payment/normal-status` returns the `PAID` payments that wait for settlement, without those of a merchant whose record is not `ACTIVE`, so settlement-service sends no payout to a switched-off merchant. A payment whose merchant has no record is listed. Switched on again, the merchant's payments are listed again.
+- `GET /merchants/{merchantId}` returns `merchantId`, `feeRateBasisPoints` and `merchantStatus` of a merchant, or 404 `MERCHANT_NOT_FOUND` when the member has no record yet.
+- `PUT /merchants/{merchantId}` takes `{"feeRateBasisPoints":<0 to 10000>,"merchantStatus":"ACTIVE"|"SUSPENDED"}`, stores both, creating the record when there is none, and answers with the record. Another fee rate answers 400 `INVALID_FEE_RATE`, another status 400 `INVALID_MERCHANT_STATUS`, and a member that is not a corporate member, valid or not, 404 `MERCHANT_NOT_FOUND`. It asks membership-service, and answers 503 `MEMBERSHIP_NOT_CONFIRMED` when that gets no answer. The admin console calls it for an operator or an admin.
 - `GET /payment/history/{membershipId}` returns the newest 50 payments the member made, newest first by the time of the request. It answers 403 `NOT_YOUR_MEMBERSHIP` when a request of the customer site names another member or no member, and a request without the mark of the site passes.
 - `POST /payment/finish-settlement` takes `{"paymentId":"<id>"}` and runs one `UPDATE ... SET payment_status = 'SETTLED' WHERE payment_id = ? AND payment_status = 'PAID'`. The call that changes the row answers `{"paymentId":<id>,"paymentStatus":"SETTLED","alreadySettled":false}`. A payment that is already settled answers the same with `"alreadySettled":true` and changes nothing. A `REQUESTED` or `FAILED` payment answers 409 with `{"error":"PAYMENT_NOT_PAID"}`, and an unknown id answers 404 with `{"error":"PAYMENT_NOT_FOUND"}`. settlement-service calls it after the bank confirmed the payout. The admin console has no button for it, and auth-service refuses it to every staff role.
 
-Every answer with a payment carries `paymentId`, `requestId`, `requestMembershipId`, `franchiseId`, `requestPrice`, `feeRateBasisPoints`, `fee`, `payout`, `paymentStatus` and `approvedAt`, and the history adds `requestedAt`. `make smoke` pays a merchant, repeats the payment, pays above the balance, checks that no staff role may settle a payment by hand, and checks that the settlement job settles the payment once the bank holds its payout.
+Every answer with a payment carries `paymentId`, `requestId`, `requestMembershipId`, `franchiseId`, `requestPrice`, `feeRateBasisPoints`, `fee`, `payout`, `paymentStatus` and `approvedAt`, and the history adds `requestedAt`. `make smoke` pays a merchant, repeats the payment, pays above the balance, checks that no staff role may settle a payment by hand, checks that the settlement job settles the payment once the bank holds its payout, and checks that a merchant an operator switched off keeps its paid payment out of the settlement list and is refused a new payment, and is paid at the fee rate the operator set once it is switched on again.
 
 ### Endpoints
 
@@ -296,6 +298,8 @@ Every answer with a payment carries `paymentId`, `requestId`, `requestMembership
 - `GET /payment/normal-status` returns the paid payments that wait for settlement.
 - `GET /payment/history/{membershipId}` returns the newest payments a member made.
 - `POST /payment/finish-settlement` marks one paid payment as settled. Only settlement-service calls it.
+- `GET /merchants/{merchantId}` returns the fee rate and the status of a merchant.
+- `PUT /merchants/{merchantId}` changes the fee rate and the status of a merchant.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
 
@@ -304,6 +308,8 @@ Every answer with a payment carries `paymentId`, `requestId`, `requestMembership
 - The paying member comes from the request body, not from a token, so a caller can pay from any member's wallet ([#91](https://github.com/chrysaor/JayPay/issues/91)).
 - Payments from before the `payment` table stay in the old `payment_request` table, which payment-service no longer reads, so settlement-service does not pay them out.
 - Nothing returns the money of a `PAID` payment to the wallet. There is no refund or cancellation.
+- A merchant switched off after settlement-service read the list still gets the payouts of that run. A payout the bank did not answer before the merchant was switched off is asked again only once the merchant is switched on.
+- The payout account is not part of the merchant record. settlement-service pays the account the merchant registered in banking-service.
 - A payment that money-service did not confirm within its sweeps waits for an operator or a repeated request. The admin console does not show it. An operator finds it in the error log, or in the `payment` table by the status `REQUESTED` and `sweep_attempts` at `payment.sweep.attempts`.
 
 ## money-aggregation-service
@@ -565,7 +571,7 @@ The console has these pages:
 - `/callback` finishes a Keycloak sign-in. It refuses a `state` that this tab did not start, trades the code and the PKCE verifier for tokens, and opens the page the visitor asked for.
 - `/signed-out` is where Keycloak returns after sign-out.
 - `/members` lists the members from `GET /memberships`, newest first, 20 to a page, with the id, the name, personal or corporate, and active or inactive. The search field takes a name or a member id, and the search and the page stay in the address. A click on a row opens the member.
-- `/members/:membershipId` shows the profile, which an operator or admin may edit, the wallet balance from `POST /money/member-money`, the bank account from `GET /banking/account/{id}`, and the history: the top-ups, the remittances sent and received and the payments from `GET /money/top-ups/{id}`, `GET /remittance/{id}` and `GET /payment/history/{id}`, the newest 50 of them, newest first, each with its time, amount, status, the other member and its request id. A list that does not answer shows an error, and the others are still listed. Every staff role sees all of it, and only the profile edit changes data.
+- `/members/:membershipId` shows the profile, which an operator or admin may edit, the wallet balance from `POST /money/member-money`, the bank account from `GET /banking/account/{id}`, for a corporate member the merchant record from `GET /merchants/{id}`, whose fee rate and status an operator or admin may change, and the history: the top-ups, the remittances sent and received and the payments from `GET /money/top-ups/{id}`, `GET /remittance/{id}` and `GET /payment/history/{id}`, the newest 50 of them, newest first, each with its time, amount, status, the other member and its request id. A list that does not answer shows an error, and the others are still listed. Every staff role sees all of it, and only the profile edit and the merchant form change data.
 - `/money` shows the sum of balances at an address from money-aggregation-service and the total from money-query-service.
 - `/event-flow` lists the 50 newest flows, newest first, filtered by type and status, with a column that names each type, and refreshes the list every 5 seconds. Selecting a flow shows its steps in order with the service, the outcome, the time since the previous step and the reason of a failure. The timeline refreshes every 2 seconds while the flow is in progress and stops once it succeeded or failed. On a screen narrower than 1500 pixels the timeline shows above the list. Members appear by id only. Every staff role may open it.
 - `/settlement` lists the paid payments with their fee and payout, and lets an operator or admin mark one settled. Marking a payment that is settled already says so and changes nothing.
@@ -663,6 +669,8 @@ On the listener `admin`, port 8091:
 | `POST /api/money-aggregation/money/aggregation/get-money-sum-by-address` | viewer |
 | `GET /api/money-query/money/query/get-money-sum-by-address/{address}` | viewer |
 | `GET /api/payment/payment/normal-status` | viewer |
+| `GET /api/payment/merchants/{id}` | viewer |
+| `PUT /api/payment/merchants/{id}` | operator |
 | `GET /api/event-flow/flows` | viewer |
 | `GET /api/event-flow/flows/{type}/{id}` | viewer |
 
