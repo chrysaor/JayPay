@@ -7,6 +7,7 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 ### Added
 
 - A merchant has a record in payment-service with its own fee rate and a status. A switched-off merchant is refused new payments with 400 `MERCHANT_SUSPENDED`, and its paid payments get no payout until it is switched on again. An operator or an admin changes both on the page of a corporate member in the admin console, through `PUT /merchants/{merchantId}`. A merchant paid before keeps the fee rate of its last payment, and a corporate member gets a record at its first payment, at `PAYMENT_FEE_RATE_BASIS_POINTS`. The migration `V2` adds the table `merchant`, which 0.7.0 runs on ([#161](https://github.com/chrysaor/JayPay/issues/161))
+- money-service keeps a double-entry ledger of the wallets, the payables of each merchant, the fee revenue and the company bank account. Every top-up, remittance, payment, refund and payout is a balanced entry, written with the wallet change in one transaction, and `GET /ledger/reconciliation` on the money-service port shows whether the bank holds the wallet balances, the payables and the fee revenue, and lists the wallets that differ from the ledger. A paid payment is settled only once its payout is in the ledger, and stays paid with 503 `PAYOUT_NOT_RECORDED` until it is. The migration `V2` of money-service adds the tables `ledger_entry` and `ledger_line` and opens the ledger with the balance of every wallet, and 0.7.0 runs on them ([#162](https://github.com/chrysaor/JayPay/issues/162))
 
 ### Changed
 

@@ -1032,6 +1032,16 @@ as_member "$membership_id" request "a payment to a merchant at 1%" POST "$web/ap
   "$(shop_payment on)"
 [ "$(json_field fee)/$(json_field payout)" = 10/990 ] || fail "a payment to a merchant at 1% answered $(response)"
 
+log "the bank holds the wallets, the payables of the merchants and the fee revenue, by the ledger of money-service"
+request "the ledger reconciliation" GET "$money/ledger/reconciliation" "$(hex 16)"
+python3 - "$work/body" <<'PY' || fail "the ledger does not reconcile the wallets with the bank: $(response)"
+import json, sys
+ledger = json.load(open(sys.argv[1]))
+assert ledger["bank"] == ledger["walletBalances"] + ledger["merchantPayables"] + ledger["feeRevenue"], ledger
+assert ledger["wallets"] == ledger["walletBalances"] and ledger["difference"] == 0, ledger
+assert ledger["unbalancedEntries"] == 0 and ledger["mismatchedWalletCount"] == 0, ledger
+PY
+
 log "signing out ends the Keycloak session and its refresh token"
 call GET "$admin/realms/staff/protocol/openid-connect/logout?client_id=jaypay-admin-console&id_token_hint=$viewer_id_token&post_logout_redirect_uri=$admin%2Fsigned-out" "$(hex 16)"
 [ "$http_status" = 302 ] || fail "sign out returned HTTP $http_status: $(response)"
