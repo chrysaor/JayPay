@@ -65,7 +65,7 @@ The `values.yaml` of each chart lists every key with its default, and `values.sc
 | `secretName` | spring-service | The Secret that `secretEnv` reads. `jaypay` by default. |
 | `resources` | both | Requests and limits. The memory limit equals the `mem_limit` of the workload in `compose.yaml`. |
 
-`deploy/envs/local` runs `localhost/jaypay-<release>:working-tree` with `pullPolicy: Never`, the images that `make images` builds from the working tree and `make k8s-up` loads into the node. The release images on ghcr.io are `linux/amd64` only, and a tag that a rebuild moves is fine only where no registry is involved.
+`deploy/envs/local` runs `localhost/jaypay-<release>:working-tree` with `pullPolicy: Never`, the images that `make images` builds from the working tree and `make k8s-up` loads into the node. The release images on ghcr.io up to 0.7.0 are `linux/amd64` only, later ones are also `linux/arm64`, and a tag that a rebuild moves is fine only where no registry is involved.
 
 `deploy/envs/local` gives every workload the environment that `infra/docker/compose.yaml` gives it. The addresses of the dependencies are the names of the Services that the dependency chart creates: `kafka:9092`, `axon-server:8124`, `http://otel-collector:4318`, `postgres:5432`, `vault`, `http://dynamodb:8000` and `http://keycloak:8080`.
 
