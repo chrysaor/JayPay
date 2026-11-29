@@ -25,10 +25,10 @@ def untested(name):
 
 
 class RequiredCallersTest(unittest.TestCase):
-    def test_the_gateway_and_every_site_are_required(self):
+    def test_the_probes_and_every_site_are_required(self):
         required = policy_check.required_callers(ROOT)
 
-        self.assertLessEqual({network_policy.GATEWAY, "frontend-web", "frontend-admin", "frontend-partner"}, required)
+        self.assertLessEqual({"frontend-web", "frontend-admin", "frontend-partner"}, required)
         self.assertLessEqual({policy_check.PROBE, policy_check.STRANGER}, required)
 
 

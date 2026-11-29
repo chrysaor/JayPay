@@ -14,7 +14,7 @@ BACKEND_VERSION_FILE := backend/build-logic/src/main/kotlin/jaypay.java.gradle.k
 GIT_COMMON_DIR :=$(shell git rev-parse --path-format=absolute --git-common-dir)
 
 .DEFAULT_GOAL := help
-.PHONY: help build test coverage scorecard verify verify-selftest images scan scan-images push up seed smoke e2e down k8s-up k8s-smoke k8s-gitops-check k8s-policy-check k8s-down network-policy gateway-config diagrams lock dependencies contract release-branch
+.PHONY: help build test coverage scorecard verify verify-selftest images scan scan-images push push-manifest up seed smoke e2e down k8s-up k8s-smoke k8s-gitops-check k8s-policy-check k8s-down network-policy gateway-config diagrams lock dependencies contract release-branch
 
 help:
 	@echo "make build                     compile the backend and build the frontend"
@@ -27,6 +27,7 @@ help:
 	@echo "make scan                      trivy fs scan and gitleaks history scan"
 	@echo "make scan-images [IMAGES=...]  trivy image scan, fails on HIGH or CRITICAL"
 	@echo "make push TAG=<tag>            push images to $(REGISTRY)/jaypay-<name>:<tag>"
+	@echo "make push-manifest TAG=<tag>   join <tag>-amd64 and <tag>-arm64 into the image list <tag>"
 	@echo "make up | down                 start or stop the local stack in infra/docker"
 	@echo "make seed                      empty the databases of the stack, then fill it with the customers, accounts and transactions of scripts/seed.json"
 	@echo "make smoke                     drive the running stack end to end"
@@ -92,6 +93,15 @@ push:
 	@for name in $(filter-out gateway,$(IMAGES)); do \
 	  docker tag jaypay/$$name $(REGISTRY)/jaypay-$$name:$(TAG) && \
 	  docker push $(REGISTRY)/jaypay-$$name:$(TAG) || exit 1; \
+	done
+
+ARCHITECTURES ?= amd64 arm64
+
+push-manifest:
+	@test -n "$(TAG)" || { echo "usage: make push-manifest TAG=<tag>"; exit 2; }
+	@for name in $(filter-out gateway,$(IMAGES)); do \
+	  docker buildx imagetools create --tag $(REGISTRY)/jaypay-$$name:$(TAG) \
+	    $(foreach arch,$(ARCHITECTURES),$(REGISTRY)/jaypay-$$name:$(TAG)-$(arch)) || exit 1; \
 	done
 
 infra/docker/.env: infra/docker/.env.example

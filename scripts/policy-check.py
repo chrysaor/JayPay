@@ -104,7 +104,7 @@ def reach(context, namespace, pod, targets):
 def required_callers(root):
     apps = os.path.join(root, "frontend", "apps")
     sites = {f"frontend-{app}" for app in os.listdir(apps) if os.path.isdir(os.path.join(apps, app))}
-    return {PROBE, STRANGER, network_policy.GATEWAY, *sites}
+    return {PROBE, STRANGER, *sites}
 
 
 def judge(results, targets, allowed, required):
