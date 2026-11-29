@@ -730,7 +730,17 @@ spec:
       name: gateway
       sectionName: admin
   rules:
-    - backendRefs:
+    - filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Content-Security-Policy
+                value: "default-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
+              - name: Referrer-Policy
+                value: no-referrer
+              - name: X-Content-Type-Options
+                value: nosniff
+      backendRefs:
         - group: gateway.envoyproxy.io
           kind: Backend
           name: frontend-admin
@@ -983,7 +993,17 @@ spec:
       name: gateway
       sectionName: web
   rules:
-    - backendRefs:
+    - filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Content-Security-Policy
+                value: "default-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
+              - name: Referrer-Policy
+                value: no-referrer
+              - name: X-Content-Type-Options
+                value: nosniff
+      backendRefs:
         - group: gateway.envoyproxy.io
           kind: Backend
           name: frontend-web
@@ -1028,7 +1048,17 @@ spec:
       name: gateway
       sectionName: partner
   rules:
-    - backendRefs:
+    - filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Content-Security-Policy
+                value: "default-src 'self'; connect-src 'self' http://localhost:8090; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
+              - name: Referrer-Policy
+                value: no-referrer
+              - name: X-Content-Type-Options
+                value: nosniff
+      backendRefs:
         - group: gateway.envoyproxy.io
           kind: Backend
           name: frontend-partner

@@ -58,7 +58,9 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | 2026-11-29 | [The event flow reversed the steps of a flow when a clock stepped back](2026-11-29-flow-steps-ordered-by-wall-clock.md) | [#263](https://github.com/chrysaor/JayPay/issues/263) |
 | 2026-11-29 | [A sign-up without a name or an email answered 500](2026-11-29-sign-up-without-a-name-or-an-email-answered-500.md) | [#257](https://github.com/chrysaor/JayPay/issues/257) |
 | 2026-11-29 | [The sign-up form trimmed the password and marked the email as verified](2026-11-29-sign-up-trimmed-the-password.md) | [#271](https://github.com/chrysaor/JayPay/issues/271) |
+| 2026-11-29 | [The sign-up limit of the cluster did not count a sign-up with a query string](2026-11-29-sign-up-limit-missed-a-query-string.md) | [#273](https://github.com/chrysaor/JayPay/issues/273) |
 | 2026-11-29 | [The smoke test failed when the settlement job ran before its history check](2026-11-29-smoke-expected-a-payment-not-yet-settled.md) | [#271](https://github.com/chrysaor/JayPay/issues/271) |
 | 2026-11-29 | [Compose reported Keycloak healthy before it had started](2026-11-29-keycloak-reported-healthy-before-it-started.md) | [#278](https://github.com/chrysaor/JayPay/issues/278) |
 | 2026-11-29 | [The Compose gateway kept the address of a recreated container for minutes](2026-11-29-gateway-kept-the-address-of-a-recreated-container.md) | [#284](https://github.com/chrysaor/JayPay/issues/284) |
+| 2026-11-29 | [make k8s-up failed when the certificate Job of Envoy Gateway failed at the start](2026-11-29-k8s-up-failed-on-a-failed-certificate-job.md) | [#293](https://github.com/chrysaor/JayPay/pull/293) |
 | 2026-11-29 | [A failed sign-up or an edit left the Keycloak account and the member apart](2026-11-29-sign-up-and-edit-left-account-and-member-apart.md) | [#272](https://github.com/chrysaor/JayPay/issues/272) |

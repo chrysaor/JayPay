@@ -175,6 +175,24 @@ install_envoy_gateway() {
   cluster apply --server-side --force-conflicts --filename build/charts/envoy-gateway/local.yaml >/dev/null
 }
 
+gateway_system() { cluster --namespace envoy-gateway-system "$@"; }
+
+gateway_certificates() {
+  local job=eg-gateway-helm-certgen deadline=$((SECONDS + 600))
+  until gateway_system get secret envoy-gateway >/dev/null 2>&1; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "the certificate Job of Envoy Gateway made no Secret envoy-gateway in 600s"
+    if [ "$(gateway_system get job "$job" --ignore-not-found --output 'jsonpath={.status.conditions[?(@.type=="Failed")].status}' 2>/dev/null)" = True ]; then
+      log "the certificate Job of Envoy Gateway failed, creating it again: $(gateway_system logs "job/$job" --tail=3 2>&1 | tr '\n' ' ')"
+      gateway_system delete job "$job" --ignore-not-found --wait >/dev/null
+      with_retries install_envoy_gateway
+    elif [ -z "$(gateway_system get job "$job" --ignore-not-found --output name 2>/dev/null)" ]; then
+      log "the certificate Job of Envoy Gateway is gone and left no Secret, creating it again"
+      with_retries install_envoy_gateway
+    fi
+    sleep "${K8S_POLL:-2}"
+  done
+}
+
 gateway_service() {
   cluster --namespace envoy-gateway-system get service --output name \
     --selector "gateway.envoyproxy.io/owning-gateway-namespace=$namespace,gateway.envoyproxy.io/owning-gateway-name=gateway"
@@ -203,9 +221,8 @@ up() {
   done
   log "Argo CD ready after $((SECONDS - started))s"
   cluster wait --for=condition=Established crd/gateways.gateway.networking.k8s.io crd/envoyproxies.gateway.envoyproxy.io --timeout=60s >/dev/null
-  for name in envoy-gateway valkey; do
-    cluster --namespace envoy-gateway-system rollout status "deployment/$name" --timeout=600s >/dev/null
-  done
+  gateway_certificates
+  gateway_system wait --for=condition=Available deployment/envoy-gateway deployment/valkey --timeout=600s >/dev/null
   log "Envoy Gateway ready after $((SECONDS - started))s"
   cluster apply --server-side --filename "$rendered/gitops.yaml" >/dev/null
   for name in ${changed_images[@]+"${changed_images[@]}"}; do
@@ -358,6 +375,7 @@ case "${1:-}" in
   smoke) smoke ;;
   gitops-check) gitops_check ;;
   policy-check) policy_check ;;
+  gateway-certificates) gateway_certificates ;;
   down) down ;;
-  *) echo "usage: $0 up|smoke|gitops-check|policy-check|down" >&2; exit 2 ;;
+  *) echo "usage: $0 up|smoke|gitops-check|policy-check|gateway-certificates|down" >&2; exit 2 ;;
 esac

@@ -18,6 +18,26 @@ spec:
       port: 6379
       targetPort: valkey
 ---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: valkey
+  namespace: envoy-gateway-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: envoy-ratelimit
+              app.kubernetes.io/component: ratelimit
+              app.kubernetes.io/managed-by: envoy-gateway
+      ports:
+        - port: valkey
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -38,8 +58,8 @@ spec:
       enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 999
-        runAsGroup: 1000
+        runAsUser: 10001
+        runAsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
