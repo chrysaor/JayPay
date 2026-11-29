@@ -15,17 +15,18 @@ import { useMember } from '../session'
 
 const shown = 50
 
-type Outcome = { label: string; tone: 'ok' | 'warn' | 'error' }
+type Outcome = { label: string; tone: 'ok' | 'warn' | 'error'; moved: boolean }
 
-const done: Outcome = { label: 'Done', tone: 'ok' }
-const inProgress: Outcome = { label: 'In progress', tone: 'warn' }
-const declined: Outcome = { label: 'Declined', tone: 'error' }
+const done: Outcome = { label: 'Done', tone: 'ok', moved: true }
+const inProgress: Outcome = { label: 'In progress', tone: 'warn', moved: true }
+const declined: Outcome = { label: 'Declined', tone: 'error', moved: false }
+const failed: Outcome = { label: 'Failed', tone: 'error', moved: false }
 
 const topUpOutcomes: Record<TopUp['status'], Outcome> = {
   PENDING: inProgress,
   SUCCEEDED: done,
-  FAILED: { label: 'Failed', tone: 'error' },
-  ROLLBACK_UNCONFIRMED: { label: 'Failed', tone: 'error' },
+  FAILED: failed,
+  ROLLBACK_UNCONFIRMED: failed,
 }
 
 const remittanceOutcomes: Record<Remittance['remittanceStatus'], Outcome> = {
@@ -35,7 +36,7 @@ const remittanceOutcomes: Record<Remittance['remittanceStatus'], Outcome> = {
   REFUNDING: inProgress,
   COMPLETED: done,
   FAILED: declined,
-  REFUNDED: { label: 'Returned to your wallet', tone: 'error' },
+  REFUNDED: { label: 'Returned to your wallet', tone: 'error', moved: false },
 }
 
 const paymentOutcomes: Record<MadePayment['paymentStatus'], Outcome> = {
@@ -93,8 +94,13 @@ function paymentEntry(payment: MadePayment, merchantOf: NameOf): Entry {
   }
 }
 
-function newest(activities: Activity[]) {
-  return activities.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()).slice(0, shown)
+function newestFirst(activities: Activity[]) {
+  return activities.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
+}
+
+function signOf(entry: Entry) {
+  if (!entry.outcome.moved) return ''
+  return entry.incoming ? '+' : '-'
 }
 
 function otherMembers(membershipId: string, activities: readonly Activity[]) {
@@ -115,8 +121,8 @@ function EntryRow({ entry }: { entry: Entry }) {
         <p className="muted history-time">{formatDateTime(entry.at)}</p>
       </div>
       <div className="history-side">
-        <p className={entry.incoming ? 'history-amount history-in' : 'history-amount'}>
-          {entry.incoming ? '+' : '-'}
+        <p className={entry.outcome.moved && entry.incoming ? 'history-amount history-in' : 'history-amount'}>
+          {signOf(entry)}
           {formatWon(entry.amount)}
         </p>
         <span className={`badge badge-${entry.outcome.tone}`}>{entry.outcome.label}</span>
@@ -132,13 +138,14 @@ export function History() {
   const payments = useQuery({ queryKey: ['payments', membershipId], queryFn: () => findPayments(membershipId) })
   const sources = [topUps, remittances, payments]
   const loading = sources.some((source) => source.isPending)
-  const activities = loading
+  const everything = loading
     ? []
-    : newest([
+    : newestFirst([
         ...(topUps.data ?? []).map((topUp): Activity => ({ kind: 'top-up', at: topUp.requestedAt, topUp })),
         ...(remittances.data ?? []).map((remittance): Activity => ({ kind: 'remittance', at: remittance.requestedAt, remittance })),
         ...(payments.data ?? []).map((payment): Activity => ({ kind: 'payment', at: payment.requestedAt, payment })),
       ])
+  const activities = everything.slice(0, shown)
   const nameOf = useMemberNames(otherMembers(membershipId, activities))
   const merchants = useQuery({
     queryKey: ['merchants'],
@@ -157,7 +164,7 @@ export function History() {
         return paymentEntry(activity.payment, merchantOf)
     }
   })
-  const failed = sources.some((source) => source.isError)
+  const unanswered = sources.some((source) => source.isError)
   return (
     <>
       <h1>History</h1>
@@ -166,7 +173,7 @@ export function History() {
         {sources.map((source, index) => (
           <ErrorNotice key={index} error={source.error} />
         ))}
-        {!loading && !failed && entries.length === 0 ? (
+        {!loading && !unanswered && entries.length === 0 ? (
           <p className="muted">
             Nothing has happened in your wallet yet. <Link to="/">Add money</Link>, then send it or pay a merchant.
           </p>
@@ -177,6 +184,11 @@ export function History() {
               <EntryRow key={entry.key} entry={entry} />
             ))}
           </ul>
+        ) : null}
+        {everything.length > shown ? (
+          <p className="muted">
+            Showing the newest {shown} of {everything.length} entries.
+          </p>
         ) : null}
       </Card>
     </>

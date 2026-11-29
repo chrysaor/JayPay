@@ -150,6 +150,39 @@ describe('history', () => {
     expect(await history.findByText('Paid Jay Coffee')).toBeInTheDocument()
   })
 
+  test('money that did not move shows its amount without a sign', async () => {
+    fakeRoutes({
+      ...signedInRoutes,
+      ...names,
+      [topUpsRoute]: { body: [topUp({ status: 'FAILED', requestedAt: minutesBefore(3) })] },
+      [remittancesRoute]: { body: [remittance({ remittanceStatus: 'FAILED', requestedAt: minutesBefore(2) })] },
+      [paymentsRoute]: { body: [payment({ paymentStatus: 'FAILED', approvedAt: null, requestedAt: minutesBefore(1) })] },
+    })
+    renderApp('/history', { signedIn: true })
+
+    await expectEntries(['Paid Jay Coffee', 'Declined'], ['Sent to Kim Minji', 'Declined'], ['Added money', 'Failed'])
+    const history = await region('Your history')
+    expect(history.getAllByRole('listitem').map((item) => item.querySelector('.history-amount')?.textContent)).toEqual([
+      '₩12,000',
+      '₩5,000',
+      '₩30,000',
+    ])
+  })
+
+  test('a history longer than the list says how much of it is shown', async () => {
+    fakeRoutes({
+      ...signedInRoutes,
+      [topUpsRoute]: { body: Array.from({ length: 53 }, (_, index) => topUp({ requestedAt: minutesBefore(index) })) },
+      [remittancesRoute]: { body: [] },
+      [paymentsRoute]: { body: [] },
+    })
+    renderApp('/history', { signedIn: true })
+
+    const history = await region('Your history')
+    expect(await history.findByText('Showing the newest 50 of 53 entries.')).toBeInTheDocument()
+    expect(history.getAllByRole('listitem')).toHaveLength(50)
+  })
+
   test('names a member without a name by the member id', async () => {
     fakeRoutes({
       ...signedInRoutes,
