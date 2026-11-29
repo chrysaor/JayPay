@@ -1,7 +1,9 @@
 package com.jaypay.membership.adapter.in.web;
 
+import com.jaypay.membership.domain.AccountOutcomeUnknownException;
 import com.jaypay.membership.domain.AccountRefusedException;
 import com.jaypay.membership.domain.AccountsNotAvailableException;
+import com.jaypay.membership.domain.AccountsRefuseTheServiceException;
 import com.jaypay.membership.application.port.in.MembershipNotFoundException;
 import com.jaypay.membership.application.port.in.MembershipRequestRejected;
 import org.springframework.http.HttpStatus;
@@ -31,7 +33,21 @@ class MembershipErrors {
     @ExceptionHandler
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     Error notAvailable(AccountsNotAvailableException notAvailable) {
-        return new Error("ACCOUNTS_NOT_AVAILABLE", "The account could not be created, so nobody was signed up. Send the same request again.");
+        return new Error("ACCOUNTS_NOT_AVAILABLE", "The sign-in service could not be reached, so nothing changed. Send the same request again.");
+    }
+
+    @ExceptionHandler
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    Error notConfirmed(AccountOutcomeUnknownException unknown) {
+        return new Error("ACCOUNT_NOT_CONFIRMED",
+                "The sign-in service did not answer in time, so it is not known whether it took the request. Send the same request again.");
+    }
+
+    @ExceptionHandler
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+    Error serviceRefused(AccountsRefuseTheServiceException refused) {
+        return new Error("ACCOUNTS_REFUSE_THE_SERVICE",
+                "The sign-in service refused membership-service, so nothing changed. An operator has to fix the client of membership-service in Keycloak first.");
     }
 
     @ExceptionHandler

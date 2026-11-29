@@ -3,10 +3,13 @@ package com.jaypay.membership.adapter.out.keycloak;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jaypay.common.CommonHttpClient;
 import com.jaypay.common.HttpReply;
+import com.jaypay.membership.domain.AccountOutcomeUnknownException;
 import com.jaypay.membership.domain.AccountRefusedException;
 import com.jaypay.membership.domain.AccountsNotAvailableException;
+import com.jaypay.membership.domain.AccountsRefuseTheServiceException;
 import com.jaypay.membership.application.port.out.CustomerAccountPort;
 import com.jaypay.membership.application.port.out.NewCustomerAccount;
 import org.springframework.beans.factory.annotation.Value;
@@ -14,9 +17,14 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.ConnectException;
+import java.net.URLEncoder;
+import java.net.http.HttpConnectTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Component
 public class KeycloakAccountAdapter implements CustomerAccountPort {
@@ -43,22 +51,92 @@ public class KeycloakAccountAdapter implements CustomerAccountPort {
 
     @Override
     public void createAccount(NewCustomerAccount account) {
+        String serviceToken = serviceToken();
         HttpReply<String> reply;
         try {
-            reply = commonHttpClient.postWithBearer(usersUrl, serviceToken(), new User(account));
+            reply = commonHttpClient.postWithBearer(usersUrl, serviceToken, new User(account));
         } catch (UncheckedIOException noAnswer) {
-            throw new AccountsNotAvailableException("no answer");
+            throw unanswered(noAnswer);
         }
+        requireAccepted(reply, "An account with this email address exists. Sign in with it.");
+    }
+
+    @Override
+    public boolean hasAccount(String membershipId) {
+        return findAccount(serviceToken(), membershipId).isPresent();
+    }
+
+    @Override
+    public void changeAccount(String membershipId, String email, String name) {
+        String serviceToken = serviceToken();
+        Optional<JsonNode> found = findAccount(serviceToken, membershipId);
+        if (found.isEmpty()) {
+            return;
+        }
+        ObjectNode account = ((ObjectNode) found.get()).put("username", email).put("email", email).put("firstName", name);
+        HttpReply<String> reply;
+        try {
+            reply = commonHttpClient.putWithBearer(usersUrl + "/" + account.path("id").asText(), serviceToken, account);
+        } catch (UncheckedIOException noAnswer) {
+            throw unanswered(noAnswer);
+        }
+        requireAccepted(reply, "Another account has this email address, so nothing changed.");
+    }
+
+    private static void requireAccepted(HttpReply<String> reply, String emailTaken) {
         if (reply.isSuccessful()) {
             return;
         }
         if (reply.status() == 409) {
-            throw new AccountRefusedException("EMAIL_TAKEN", "An account with this email address exists. Sign in with it.");
+            throw new AccountRefusedException("EMAIL_TAKEN", emailTaken);
         }
         if (reply.status() == 400) {
             throw refusal(reply.body());
         }
-        throw new AccountsNotAvailableException("HTTP " + reply.status());
+        throw failure(reply.status(), 401, 403);
+    }
+
+    private Optional<JsonNode> findAccount(String serviceToken, String membershipId) {
+        String query = "?briefRepresentation=false&q=" + URLEncoder.encode("membership_id:" + membershipId, StandardCharsets.UTF_8);
+        HttpReply<String> reply;
+        try {
+            reply = commonHttpClient.getWithBearer(usersUrl + query, serviceToken);
+        } catch (UncheckedIOException noAnswer) {
+            throw new AccountsNotAvailableException("no answer");
+        }
+        if (!reply.isSuccessful()) {
+            throw failure(reply.status(), 401, 403);
+        }
+        for (JsonNode user : users(reply.body())) {
+            for (JsonNode named : user.path("attributes").path("membership_id")) {
+                if (named.asText().equals(membershipId)) {
+                    return Optional.of(user);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static JsonNode users(String body) {
+        try {
+            return JSON.readTree(body);
+        } catch (IOException unreadable) {
+            throw new AccountsNotAvailableException("an unreadable list of users");
+        }
+    }
+
+    private static RuntimeException unanswered(UncheckedIOException noAnswer) {
+        if (noAnswer.getCause() instanceof ConnectException || noAnswer.getCause() instanceof HttpConnectTimeoutException) {
+            return new AccountsNotAvailableException("no connection");
+        }
+        return new AccountOutcomeUnknownException(noAnswer);
+    }
+
+    private static RuntimeException failure(int status, Integer... refusalsOfTheService) {
+        if (List.of(refusalsOfTheService).contains(status)) {
+            return new AccountsRefuseTheServiceException("HTTP " + status);
+        }
+        return new AccountsNotAvailableException("HTTP " + status);
     }
 
     private String serviceToken() {
@@ -72,7 +150,10 @@ public class KeycloakAccountAdapter implements CustomerAccountPort {
         } catch (UncheckedIOException noAnswer) {
             throw new AccountsNotAvailableException("no answer");
         }
-        if (!reply.isSuccessful() || reply.body() == null || reply.body().accessToken() == null) {
+        if (!reply.isSuccessful()) {
+            throw failure(reply.status(), 400, 401, 403);
+        }
+        if (reply.body() == null || reply.body().accessToken() == null) {
             throw new AccountsNotAvailableException("no service token, HTTP " + reply.status());
         }
         return reply.body().accessToken();

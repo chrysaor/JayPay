@@ -10,4 +10,6 @@ public interface RegisterMembershipPort {
             Membership.MembershipIsValid membershipIsValid,
             Membership.MembershipIsCorp membershipIsCorp
     );
+
+    void removeMembership(Membership.MembershipId membershipId);
 }

@@ -41,7 +41,7 @@ The other services call `GET /memberships/{membershipId}` to check that a member
 
 ### What it does
 
-- Sign-up stores a member with a name, an email, an address and a corporate flag, and creates the member's account in the Keycloak realm `customer` with the email as the username, the password of the request and the member id as the attribute `membership_id`. Both happen in one transaction: when Keycloak refuses the account or does not answer, no member is stored. A new member is always valid. Decision [0044](decisions/0044-customers-sign-in-through-keycloak.md).
+- Sign-up stores a member with a name, an email, an address and a corporate flag, and creates the member's account in the Keycloak realm `customer` with the email as the username, the password of the request and the member id as the attribute `membership_id`. The member is stored first, in a transaction of its own, and removed when Keycloak refuses the account or cannot be reached. When the request for the account gets no answer, the service looks for an account that names the member: found, the sign-up went through, not found, the member is removed. When the lookup gets no answer either, the member stays, because the account may name it. No database connection is held during the Keycloak calls. A new member is always valid. Decisions [0044](decisions/0044-customers-sign-in-through-keycloak.md) and [0050](decisions/0050-member-stored-before-its-account.md).
 - The service gets a token for the Admin API with the client `jaypay-membership-service` and its secret, whose service account may manage the users of the realm and nothing else. It neither stores nor logs the password.
 - The email is encrypted with AES-GCM before it is stored and decrypted on every read. The key comes from Vault. When Vault does not answer, refuses the token or holds no `key` field at startup, the service fails to start.
 - The service issues and checks no tokens. Customers sign in at Keycloak, and the gateway checks the token.
@@ -49,26 +49,27 @@ The other services call `GET /memberships/{membershipId}` to check that a member
 - `GET /memberships/{membershipId}/name` answers any caller with `membershipId`, `name` and `corp` of a valid member, so the customer site can show whom money goes to. A member that does not exist or is not valid answers 404 `MEMBERSHIP_NOT_FOUND`. It carries neither the email nor the address and decrypts nothing. Decision [0046](decisions/0046-another-member-is-shown-only-the-name.md).
 - `GET /memberships/merchants` lists the valid corporate members, the ones payment-service accepts as a merchant, with the same three fields, ordered by name.
 - `GET /memberships` lists the members for the admin console, newest first, one page at a time. Each member carries `membershipId`, `name`, `corp` and `valid`, and neither the email nor the address, which only `GET /memberships/{membershipId}` shows. `search` of digits only finds the member with that id, and any other `search` finds the members whose name holds it, without regard to case and with `%` and `_` taken as they are. The email is stored encrypted, so it cannot be searched. `page` counts from 0, and `size` is 20 unless given and at most 100. The answer adds `page`, `size` and `total`, the number of members that match. A request of the customer site answers 403 `NOT_YOUR_MEMBERSHIP`, whatever member it names, and the customer site has no route to it.
-- An edit replaces the name, email, address, valid flag and corporate flag.
+- An edit replaces the name, email, address, valid flag and corporate flag. It first changes the email, the username and the first name of the Keycloak account that names the member, and changes the member only when Keycloak took that change. A member without an account, from before 0.7.0, is changed alone.
 - For the first step of a saga top-up, `CheckMembershipCommand` asks whether a member exists and is valid. The answer is `CheckedMembershipEvent` with `valid` false for a member that does not exist or is not valid.
 
 ### Endpoints
 
-- `POST /memberships` signs a member up. It answers 400 `NAME_REQUIRED`, `EMAIL_REQUIRED`, `PASSWORD_REQUIRED` or `ADDRESS_REQUIRED` when that field is missing or blank, 400 `EMAIL_MALFORMED` for an email that is not of the form `name@domain.tld`, 400 `PASSWORD_REFUSED` with the rule the password breaks, 409 `EMAIL_TAKEN` for an email that has an account, and 503 `ACCOUNTS_NOT_AVAILABLE` when Keycloak does not answer.
+- `POST /memberships` signs a member up. It answers 400 `NAME_REQUIRED`, `EMAIL_REQUIRED`, `PASSWORD_REQUIRED` or `ADDRESS_REQUIRED` when that field is missing or blank, 400 `NAME_TOO_LONG` or `ADDRESS_TOO_LONG` for more than 255 characters, 400 `EMAIL_MALFORMED` for an email that is not of the form `name@domain.tld`, 400 `PASSWORD_REFUSED` with the rule the password breaks, 409 `EMAIL_TAKEN` for an email that has an account, 503 `ACCOUNTS_NOT_AVAILABLE` when Keycloak cannot be reached and nobody was signed up, 503 `ACCOUNT_NOT_CONFIRMED` when it is not known whether Keycloak created the account, and 500 `ACCOUNTS_REFUSE_THE_SERVICE` when Keycloak refuses membership-service itself.
 - `GET /memberships` returns one page of the members, searched by name or member id, without their email or address.
 - `GET /memberships/{membershipId}` returns one member, or answers 404 when the id names no member.
 - `GET /memberships/{membershipId}/name` returns the name and the corporate flag of a valid member.
 - `GET /memberships/merchants` returns the id, the name and the corporate flag of every valid corporate member.
 - `GET /memberships/address/{addressName}` returns the members at one address.
-- `PUT /memberships/{membershipId}` edits a member. It answers 400 `MEMBERSHIP_ID_REQUIRED`, `NAME_REQUIRED`, `EMAIL_REQUIRED` or `ADDRESS_REQUIRED` when that field is missing or blank, and 400 `MEMBERSHIP_MUST_STAY_VALID` for `valid: false`.
+- `PUT /memberships/{membershipId}` edits a member. It answers 400 `MEMBERSHIP_ID_REQUIRED`, `NAME_REQUIRED`, `EMAIL_REQUIRED` or `ADDRESS_REQUIRED` when that field is missing or blank, 400 `NAME_TOO_LONG` or `ADDRESS_TOO_LONG` for more than 255 characters, 400 `EMAIL_MALFORMED`, 400 `MEMBERSHIP_MUST_STAY_VALID` for `valid: false`, 409 `EMAIL_TAKEN` for an email that another account has, and the 503 and 500 answers of the sign-up when Keycloak does not take the change. None of these changes the member, and the same edit sent again settles a 503.
 
 [docs/api-contract.md](api-contract.md) lists every endpoint of every service.
 
 ### Known limitations
 
 - `PUT /memberships/{membershipId}` edits the member named by `membershipId` in the request body and ignores the id in the path.
-- An edit of the email does not change the username of the Keycloak account.
-- When the account was created and the commit of the member then fails, the account stays in Keycloak without a member.
+- When the request for the account of a sign-up and the lookup after it both get no answer, the member stays and may have no account. Nothing removes it later.
+- When a lookup finds no account while Keycloak still works on the request that timed out, that account stays without a member once Keycloak finishes it.
+- When the account of an edit was changed and the member then cannot be stored, the two differ until the same edit is sent again.
 - The column `refresh_token` is no longer written and is not removed yet, decision [0041](decisions/0041-schema-changes-only-go-forward.md).
 - A search of `GET /memberships` by name reads the whole table, because no index covers a part of the name.
 

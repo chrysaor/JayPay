@@ -63,3 +63,4 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | 2026-11-29 | [Compose reported Keycloak healthy before it had started](2026-11-29-keycloak-reported-healthy-before-it-started.md) | [#278](https://github.com/chrysaor/JayPay/issues/278) |
 | 2026-11-29 | [The Compose gateway kept the address of a recreated container for minutes](2026-11-29-gateway-kept-the-address-of-a-recreated-container.md) | [#284](https://github.com/chrysaor/JayPay/issues/284) |
 | 2026-11-29 | [make k8s-up failed when the certificate Job of Envoy Gateway failed at the start](2026-11-29-k8s-up-failed-on-a-failed-certificate-job.md) | [#293](https://github.com/chrysaor/JayPay/pull/293) |
+| 2026-11-29 | [A failed sign-up or an edit left the Keycloak account and the member apart](2026-11-29-sign-up-and-edit-left-account-and-member-apart.md) | [#272](https://github.com/chrysaor/JayPay/issues/272) |
