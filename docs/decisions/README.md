@@ -83,6 +83,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0047](0047-partner-saml-through-a-keycloak-realm.md) | The partner site signs in over SAML through a Keycloak realm of its own | 0.7.0 | accepted | [#252](https://github.com/chrysaor/JayPay/issues/252) |
 | [0048](0048-flyway-changes-the-schema-when-a-service-starts.md) | Flyway changes the schema when a service starts, and Hibernate only checks it | 0.8.0 (unreleased) | accepted | [#243](https://github.com/chrysaor/JayPay/issues/243) |
 | [0049](0049-realm-files-applied-by-keycloak-config-cli.md) | keycloak-config-cli applies the realm files to a running Keycloak | 0.8.0 (unreleased) | accepted | [#269](https://github.com/chrysaor/JayPay/issues/269) |
+| [0050](0050-member-stored-before-its-account.md) | A sign-up stores the member before its account, and an edit changes the account before the member | 0.8.0 (unreleased) | accepted | [#272](https://github.com/chrysaor/JayPay/issues/272), [retrospective](../retrospectives/2026-11-29-sign-up-and-edit-left-account-and-member-apart.md) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 

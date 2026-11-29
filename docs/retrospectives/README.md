@@ -61,3 +61,4 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | 2026-11-29 | [The smoke test failed when the settlement job ran before its history check](2026-11-29-smoke-expected-a-payment-not-yet-settled.md) | [#271](https://github.com/chrysaor/JayPay/issues/271) |
 | 2026-11-29 | [Compose reported Keycloak healthy before it had started](2026-11-29-keycloak-reported-healthy-before-it-started.md) | [#278](https://github.com/chrysaor/JayPay/issues/278) |
 | 2026-11-29 | [The Compose gateway kept the address of a recreated container for minutes](2026-11-29-gateway-kept-the-address-of-a-recreated-container.md) | [#284](https://github.com/chrysaor/JayPay/issues/284) |
+| 2026-11-29 | [A failed sign-up or an edit left the Keycloak account and the member apart](2026-11-29-sign-up-and-edit-left-account-and-member-apart.md) | [#272](https://github.com/chrysaor/JayPay/issues/272) |
