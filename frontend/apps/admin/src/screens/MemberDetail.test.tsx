@@ -10,6 +10,8 @@ const accountRoute = 'GET /api/banking/banking/account/1'
 const topUpsRoute = 'GET /api/money/money/top-ups/1'
 const remittancesRoute = 'GET /api/remittance/remittance/1'
 const paymentsRoute = 'GET /api/payment/payment/history/1'
+const merchantRoute = 'GET /api/payment/merchants/1'
+const changeMerchantRoute = 'PUT /api/payment/merchants/1'
 
 function remittance(overrides: object) {
   return {
@@ -202,6 +204,57 @@ describe('member detail', () => {
     expect(await history.findByText('Payment')).toBeInTheDocument()
     expect(history.getByText('Top-up')).toBeInTheDocument()
     expect(history.queryByText('Remittance')).not.toBeInTheDocument()
+  })
+
+  test('an operator switches a corporate member off as a merchant and changes its fee rate', async () => {
+    const requests = fakeRoutes({
+      ...signedInAs('OPERATOR'),
+      [findRoute]: { body: { ...member, corp: true } },
+      [merchantRoute]: { body: { merchantId: '1', feeRateBasisPoints: 300, merchantStatus: 'ACTIVE' } },
+      [changeMerchantRoute]: { body: { merchantId: '1', feeRateBasisPoints: 250, merchantStatus: 'SUSPENDED' } },
+    })
+    const user = renderApp('/members/1')
+
+    const card = await region('Merchant')
+    const feeRate = await card.findByLabelText('Fee rate in basis points')
+    expect(feeRate).toHaveValue(300)
+    expect(card.getByLabelText('Takes payments and gets payouts')).toBeChecked()
+    await user.clear(feeRate)
+    await user.type(feeRate, '250')
+    await user.click(card.getByLabelText('Takes payments and gets payouts'))
+    await user.click(card.getByRole('button', { name: 'Save merchant' }))
+
+    expect(await card.findByRole('status')).toHaveTextContent('Saved.')
+    expect(jsonBody(requests.find((r) => r.method === 'PUT'))).toEqual({ feeRateBasisPoints: 250, merchantStatus: 'SUSPENDED' })
+  })
+
+  test('a viewer sees the merchant terms without a way to change them', async () => {
+    fakeRoutes({
+      ...signedInAs('VIEWER'),
+      [findRoute]: { body: { ...member, corp: true } },
+      [merchantRoute]: { body: { merchantId: '1', feeRateBasisPoints: 300, merchantStatus: 'SUSPENDED' } },
+    })
+    renderApp('/members/1')
+
+    const card = await region('Merchant')
+    expect(await card.findByLabelText('Fee rate in basis points')).toBeDisabled()
+    expect(card.getByLabelText('Takes payments and gets payouts')).not.toBeChecked()
+    expect(card.queryByRole('button', { name: 'Save merchant' })).not.toBeInTheDocument()
+  })
+
+  test('a corporate member that was never paid has no merchant record yet', async () => {
+    fakeRoutes({ ...signedInAs('VIEWER'), [findRoute]: { body: { ...member, corp: true } }, [merchantRoute]: { status: 404 } })
+    renderApp('/members/1')
+
+    expect(await (await region('Merchant')).findByText(/No merchant record yet/)).toBeInTheDocument()
+  })
+
+  test('a member that is not corporate has no merchant card', async () => {
+    fakeRoutes({ ...signedInAs('VIEWER'), [findRoute]: { body: member } })
+    renderApp('/members/1')
+
+    await region('Profile')
+    expect(screen.queryByRole('region', { name: 'Merchant' })).not.toBeInTheDocument()
   })
 
   test('a viewer sees the profile without a way to change it', async () => {
