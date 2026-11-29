@@ -1,4 +1,4 @@
-import { fakeRoutes, type Reply } from '@jaypay/api/testing'
+import { fakeRoutes, fakeServer, heldReply, type ReceivedRequest, type Reply } from '@jaypay/api/testing'
 import { screen, waitFor } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import { leaveFor } from './leave'
@@ -40,6 +40,16 @@ async function challengeOf(verifier: string) {
 function formOf(body: string | null | undefined) {
   return Object.fromEntries(new URLSearchParams(body ?? ''))
 }
+
+function tokenRequests(requests: ReceivedRequest[]) {
+  return requests.filter((r) => r.url === `${endpoints}/token`)
+}
+
+function settle() {
+  return new Promise((resolve) => setTimeout(resolve, 100))
+}
+
+const refused = { status: 401, body: { error: 'UNAUTHENTICATED', message: 'Sign in again.' } }
 
 describe('signing in', () => {
   test('a visitor who is not signed in sees the sign-in page and nothing is called', async () => {
@@ -228,6 +238,109 @@ describe('the end of a session', () => {
       refresh_token: 'refresh-1',
     })
     expect(screen.getByRole('heading', { name: 'Wallet' })).toBeInTheDocument()
+  })
+
+  test('the sign-in that opens by itself takes the place of the page in the tab history, so back does not open it again', async () => {
+    fakeRoutes(walletRoutes)
+    renderApp('/pay', { signedIn: true })
+    await screen.findByRole('navigation', { name: 'Main menu' })
+
+    renderApp('/pay')
+
+    await waitFor(() => {
+      expect(lastExit().path).toBe(`${endpoints}/auth`)
+    })
+    expect(vi.mocked(leaveFor).mock.lastCall?.[1]).toBe('replace')
+  })
+
+  test('a request refused for the token from before a refresh is sent again with the new token and the session stays open', async () => {
+    const stale = heldReply()
+    const fresh = tokenReply(120, { membership_id: '1', issued: 'later' })
+    const routes: Record<string, Reply> = { ...signedInRoutes, [tokenRoute]: tokenReply(31) }
+    const requests = fakeServer((request) => {
+      const route = `${request.method} ${request.url}`
+      if (route !== balanceRoute) return routes[route] ?? { status: 404 }
+      return request.authorization === `Bearer ${memberToken}` ? stale.reply : { body: [{ memberMoneyId: '3', membershipId: '1', balance: 25000 }] }
+    })
+    renderApp('/', { signedIn: true })
+    await screen.findByRole('heading', { name: 'Wallet' })
+    routes[tokenRoute] = fresh
+    await waitFor(
+      () => {
+        expect(tokenRequests(requests)).toHaveLength(2)
+      },
+      { timeout: 3000 },
+    )
+    await settle()
+
+    stale.release(refused)
+
+    expect(await screen.findByText('₩25,000')).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Main menu' })).toBeInTheDocument()
+    expect(requests.filter((r) => r.url.endsWith('/member-money')).at(-1)?.authorization).toBe(`Bearer ${fresh.body.access_token}`)
+    expect(tokenRequests(requests)).toHaveLength(2)
+  })
+
+  test('a request refused because the access token ran out while the tab slept refreshes the tokens and is sent again', async () => {
+    const fresh = tokenReply(120, { membership_id: '1', issued: 'later' })
+    const routes: Record<string, Reply> = { ...signedInRoutes }
+    const requests = fakeServer((request) => {
+      const route = `${request.method} ${request.url}`
+      if (route === tokenRoute) return formOf(request.body).grant_type === 'refresh_token' ? fresh : tokenReply()
+      if (route !== balanceRoute) return routes[route] ?? { status: 404 }
+      return request.authorization === `Bearer ${memberToken}` ? refused : { body: [{ memberMoneyId: '3', membershipId: '1', balance: 25000 }] }
+    })
+    renderApp('/', { signedIn: true })
+
+    expect(await screen.findByText('₩25,000')).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Main menu' })).toBeInTheDocument()
+    expect(tokenRequests(requests).map((r) => formOf(r.body).grant_type)).toEqual(['authorization_code', 'refresh_token'])
+  })
+
+  test('a refresh that answers after the member signed out does not open the session again', async () => {
+    const refresh = heldReply()
+    const routes: Record<string, Reply | Promise<Reply>> = { ...walletRoutes, [tokenRoute]: tokenReply(31) }
+    const requests = fakeRoutes(routes)
+    const user = renderApp('/', { signedIn: true })
+    await screen.findByText('Hong Gildong')
+    routes[tokenRoute] = refresh.reply
+    await waitFor(
+      () => {
+        expect(tokenRequests(requests)).toHaveLength(2)
+      },
+      { timeout: 3000 },
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    refresh.release(tokenReply())
+    await settle()
+
+    expect(screen.getByText('You signed out.')).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Main menu' })).not.toBeInTheDocument()
+  })
+
+  test('a refresh that cannot reach Keycloak for a moment is tried again and the session stays open', async () => {
+    let refreshes = 0
+    const routes: Record<string, Reply> = { ...walletRoutes, [tokenRoute]: tokenReply(31) }
+    const requests = fakeServer((request) => {
+      const route = `${request.method} ${request.url}`
+      if (route !== tokenRoute || formOf(request.body).grant_type !== 'refresh_token') return routes[route] ?? { status: 404 }
+      refreshes += 1
+      return refreshes === 1 ? 'unreachable' : tokenReply()
+    })
+    renderApp('/', { signedIn: true })
+    await screen.findByRole('heading', { name: 'Wallet' })
+
+    await waitFor(
+      () => {
+        expect(tokenRequests(requests)).toHaveLength(3)
+      },
+      { timeout: 4000 },
+    )
+    await settle()
+
+    expect(screen.getByRole('navigation', { name: 'Main menu' })).toBeInTheDocument()
+    expect(screen.queryByText('Your session has ended. Sign in again.')).not.toBeInTheDocument()
   })
 
   test('a refresh Keycloak refuses ends the session', async () => {

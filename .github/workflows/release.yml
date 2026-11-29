@@ -16,12 +16,11 @@ jobs:
   smoke:
     uses: ./.github/workflows/smoke.yml
 
-  release:
-    needs: smoke
+  version:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      packages: write
+    outputs:
+      image-tag: ${{ steps.version.outputs.image-tag }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,6 +57,25 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: python3 scripts/changelog.py notes CHANGELOG.md "$VERSION" > "$RUNNER_TEMP/release-notes.md"
 
+  images:
+    needs: [smoke, version]
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -73,6 +91,7 @@ jobs:
 
       - run: make dependencies
       - run: make verify
+        if: matrix.arch == 'amd64'
       - run: make images
       - run: make scan-images
 
@@ -81,9 +100,36 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
         run: echo "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
-      - run: make push TAG="$IMAGE_TAG"
+      - run: make push TAG="$IMAGE_TAG-$ARCH"
         env:
-          IMAGE_TAG: ${{ steps.version.outputs.image-tag }}
+          IMAGE_TAG: ${{ needs.version.outputs.image-tag }}
+          ARCH: ${{ matrix.arch }}
+
+  release:
+    needs: [version, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Extract the release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: python3 scripts/changelog.py notes CHANGELOG.md "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+      - run: make push-manifest TAG="$IMAGE_TAG"
+        env:
+          IMAGE_TAG: ${{ needs.version.outputs.image-tag }}
 
       - name: Create the GitHub Release
         if: github.ref_type == 'tag'
