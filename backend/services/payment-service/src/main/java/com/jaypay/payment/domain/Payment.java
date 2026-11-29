@@ -15,10 +15,10 @@ public record Payment(
         Instant approvedAt
 ) {
 
-    public boolean sameRequestAs(NewPayment other) {
-        return requestMembershipId.equals(other.requestMembershipId())
-                && franchiseId.equals(other.franchiseId())
-                && requestPrice == other.requestPrice();
+    public boolean sameRequestAs(String otherPayer, String otherMerchant, long otherPrice) {
+        return requestMembershipId.equals(otherPayer)
+                && franchiseId.equals(otherMerchant)
+                && requestPrice == otherPrice;
     }
 
     public String debitRequestId() {

@@ -21,7 +21,7 @@ public interface PaymentPort {
 
     Optional<Payment> find(long paymentId);
 
-    List<Payment> findPaid();
+    List<Payment> findPayable();
 
     List<Payment> findPaidBy(String membershipId, int limit);
 

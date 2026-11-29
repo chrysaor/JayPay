@@ -56,8 +56,8 @@ public class PaymentPersistenceAdapter implements PaymentPort {
     }
 
     @Override
-    public List<Payment> findPaid() {
-        return paymentRepository.findByPaymentStatusOrderByPaymentId(PaymentStatus.PAID).stream()
+    public List<Payment> findPayable() {
+        return paymentRepository.findPayable().stream()
                 .map(PaymentPersistenceAdapter::toDomain)
                 .toList();
     }

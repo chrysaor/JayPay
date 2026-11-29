@@ -181,6 +181,9 @@ spec:
       name: admin-operator-membership
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
+      name: admin-operator-payment
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
       name: admin-viewer-banking
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
@@ -438,6 +441,36 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
+  name: admin-operator-payment
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  parentRefs:
+    -
+      name: gateway
+      sectionName: admin
+  rules:
+    - matches:
+        - method: PUT
+          path:
+            type: RegularExpression
+            value: /api/payment/merchants/[0-9]+
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: admin-api-payment
+      backendRefs:
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: payment-service
+
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
   name: admin-viewer-banking
   labels:
     app.kubernetes.io/name: gateway
@@ -649,6 +682,10 @@ spec:
           path:
             type: RegularExpression
             value: /api/payment/payment/normal-status
+        - method: GET
+          path:
+            type: RegularExpression
+            value: /api/payment/merchants/[0-9]+
       filters:
         - type: ExtensionRef
           extensionRef:
@@ -1284,6 +1321,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: admin-operator-membership
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: admin-operator-payment
   jwt:
     providers:
       - name: staff

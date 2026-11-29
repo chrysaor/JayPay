@@ -84,6 +84,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0048](0048-flyway-changes-the-schema-when-a-service-starts.md) | Flyway changes the schema when a service starts, and Hibernate only checks it | 0.8.0 (unreleased) | accepted | [#243](https://github.com/chrysaor/JayPay/issues/243) |
 | [0049](0049-realm-files-applied-by-keycloak-config-cli.md) | keycloak-config-cli applies the realm files to a running Keycloak | 0.8.0 (unreleased) | accepted | [#269](https://github.com/chrysaor/JayPay/issues/269) |
 | [0050](0050-member-stored-before-its-account.md) | A sign-up stores the member before its account, and an edit changes the account before the member | 0.8.0 (unreleased) | accepted | [#272](https://github.com/chrysaor/JayPay/issues/272), [retrospective](../retrospectives/2026-11-29-sign-up-and-edit-left-account-and-member-apart.md) |
+| [0051](0051-merchant-model-in-payment-service.md) | Option B for the service boundaries, starting with a merchant record in payment-service that holds a fee rate and a status | 0.8.0 (unreleased) | accepted | [#135](https://github.com/chrysaor/JayPay/issues/135), [#161](https://github.com/chrysaor/JayPay/issues/161) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 
@@ -93,7 +94,6 @@ The open issues with the `needs-decision` label. Each waits for the owner. A rec
 
 | Decision | Options in the issue | Blocks release | Issue |
 | --- | --- | --- | --- |
-| Are the service boundaries right for a payment service? | A: keep the eleven services and add merchant data, a ledger and a settlement record. B: A plus merging settlement into payment-service, the two reporting services into one, and removing logging-consumer. C: B plus a merchant service. The review recommends B | not scheduled | [#135](https://github.com/chrysaor/JayPay/issues/135) |
 | Whether the third-party images join the image scan | Scan them or not, fail on a HIGH finding with no fixed version or not, and accept the Keycloak findings until a fixed image is published or not | not scheduled | [#121](https://github.com/chrysaor/JayPay/issues/121) |
 | Supply chain of the release workflow | Splitting verify from publish, Gradle checksums and the otel-collector image need no new component. Signing images does, and waits for the owner's approval | not scheduled | [#102](https://github.com/chrysaor/JayPay/issues/102) |
 | Trust between services | The issue lists the gaps (service identity for internal endpoints, one database role per service, Kafka and Axon Server authentication, egress policy) and no options yet | not scheduled | [#100](https://github.com/chrysaor/JayPay/issues/100) |

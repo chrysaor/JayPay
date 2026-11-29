@@ -1,6 +1,5 @@
 package com.jaypay.payment.adapter.out.persistence;
 
-import com.jaypay.payment.domain.PaymentStatus;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -15,7 +14,13 @@ public interface SpringDataPaymentRepository extends JpaRepository<PaymentJpaEnt
 
     Optional<PaymentJpaEntity> findByRequestId(String requestId);
 
-    List<PaymentJpaEntity> findByPaymentStatusOrderByPaymentId(PaymentStatus paymentStatus);
+    @Query(nativeQuery = true, value = """
+            SELECT * FROM payment
+            WHERE payment_status = 'PAID'
+              AND NOT EXISTS (SELECT 1 FROM merchant
+                              WHERE merchant.merchant_id = payment.franchise_id AND merchant.merchant_status <> 'ACTIVE')
+            ORDER BY payment_id""")
+    List<PaymentJpaEntity> findPayable();
 
     List<PaymentJpaEntity> findByRequestMembershipIdOrderByRequestedAtDescPaymentIdDesc(Long requestMembershipId, Limit limit);
 

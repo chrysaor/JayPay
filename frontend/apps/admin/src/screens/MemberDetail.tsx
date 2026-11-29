@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
 import { findBankAccount, findWallet } from '../api/member'
 import { modifyMembership } from '../api/membership'
+import { changeMerchant, findMerchant } from '../api/merchant'
 import { useAccess } from '../permissions'
 import { MemberHistory } from './MemberHistory'
 
@@ -110,6 +111,68 @@ function BankAccount({ membershipId }: { membershipId: string }) {
   )
 }
 
+function MerchantTerms({ membershipId }: { membershipId: string }) {
+  const { editMembers } = useAccess()
+  const queryClient = useQueryClient()
+  const merchant = useQuery({ queryKey: ['merchant', membershipId], queryFn: () => findMerchant(membershipId) })
+  const save = useMutation({
+    mutationFn: changeMerchant,
+    onSuccess: (saved) => {
+      queryClient.setQueryData(['merchant', saved.merchantId], saved)
+    },
+  })
+  return (
+    <Card title="Merchant">
+      {merchant.isPending ? <p className="muted">Loading...</p> : null}
+      <ErrorNotice error={merchant.error} />
+      {merchant.data === null ? <p className="muted">No merchant record yet. The first payment makes one at the server's fee rate.</p> : null}
+      {merchant.data || (merchant.data === null && editMembers) ? (
+        <form
+          className="stack"
+          onSubmit={(event) => {
+            const form = readForm(event)
+            save.mutate({
+              merchantId: membershipId,
+              feeRateBasisPoints: form.number('feeRateBasisPoints'),
+              merchantStatus: form.checked('active') ? 'ACTIVE' : 'SUSPENDED',
+            })
+          }}
+        >
+          <fieldset disabled={!editMembers}>
+            <label>
+              Fee rate in basis points
+              <input
+                name="feeRateBasisPoints"
+                type="number"
+                min={0}
+                max={10000}
+                step={1}
+                defaultValue={merchant.data?.feeRateBasisPoints}
+                required
+              />
+            </label>
+            <label className="check">
+              <input name="active" type="checkbox" defaultChecked={merchant.data?.merchantStatus !== 'SUSPENDED'} />
+              Takes payments and gets payouts
+            </label>
+          </fieldset>
+          {editMembers ? (
+            <button className="primary" disabled={save.isPending}>
+              Save merchant
+            </button>
+          ) : null}
+        </form>
+      ) : null}
+      {save.isSuccess ? (
+        <p className="notice notice-success" role="status">
+          Saved.
+        </p>
+      ) : null}
+      <ErrorNotice error={save.error} />
+    </Card>
+  )
+}
+
 export function MemberDetail() {
   const { membershipId = '' } = useParams()
   const member = useQuery({ queryKey: ['membership', membershipId], queryFn: () => findMembership(membershipId) })
@@ -127,6 +190,7 @@ export function MemberDetail() {
           <div>
             <Wallet membershipId={membershipId} />
             <BankAccount membershipId={membershipId} />
+            {member.data.corp ? <MerchantTerms membershipId={membershipId} /> : null}
           </div>
           <div className="member-history">
             <MemberHistory membershipId={membershipId} />

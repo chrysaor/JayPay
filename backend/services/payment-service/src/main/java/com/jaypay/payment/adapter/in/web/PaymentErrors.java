@@ -32,6 +32,8 @@ class PaymentErrors {
         return switch (refused.reason()) {
             case INVALID_PAYER -> error(HttpStatus.BAD_REQUEST, refused, "The paying member does not exist or is not valid.");
             case INVALID_MERCHANT -> error(HttpStatus.BAD_REQUEST, refused, "The merchant is not a valid corporate member.");
+            case MERCHANT_SUSPENDED -> error(HttpStatus.BAD_REQUEST, refused, "The merchant is switched off and takes no payments.");
+            case MERCHANT_NOT_FOUND -> error(HttpStatus.NOT_FOUND, refused, "The merchantId names no merchant.");
             case REQUEST_ID_REUSED -> error(HttpStatus.CONFLICT, refused, "This requestId was already used for a different payment.");
             case PAYMENT_NOT_FOUND -> error(HttpStatus.NOT_FOUND, refused, "No payment has this paymentId.");
             case PAYMENT_NOT_PAID -> error(HttpStatus.CONFLICT, refused, "Only a paid payment can be settled.");

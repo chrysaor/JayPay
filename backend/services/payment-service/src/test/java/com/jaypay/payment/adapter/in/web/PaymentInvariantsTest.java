@@ -504,6 +504,122 @@ class PaymentInvariantsTest {
         assertThat(step.get("membershipId").asText()).isEqualTo(payer);
     }
 
+    @Test
+    void aMerchantIsRecordedAtItsFirstPaymentWithTheServerFeeRateAndSwitchedOn() throws Exception {
+        String merchant = corporateMember();
+        assertThat(merchantResponse(merchant).statusCode()).isEqualTo(404);
+
+        pay(UUID.randomUUID().toString(), memberWithBalance(10000), merchant, "3000");
+
+        JsonNode recorded = JSON.readTree(merchantResponse(merchant).body());
+        assertThat(recorded.get("merchantId").asText()).isEqualTo(merchant);
+        assertThat(recorded.get("feeRateBasisPoints").asInt()).isEqualTo(250);
+        assertThat(recorded.get("merchantStatus").asText()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void aPaymentChargesTheFeeRateOfItsMerchantAndKeepsTheRateItWasTakenAt() throws Exception {
+        String payer = memberWithBalance(10000);
+        String merchant = corporateMember();
+        pay(UUID.randomUUID().toString(), payer, merchant, "3000");
+
+        assertThat(putMerchant(merchant, "{\"feeRateBasisPoints\":100,\"merchantStatus\":\"ACTIVE\"}").statusCode()).isEqualTo(200);
+        JsonNode after = pay(UUID.randomUUID().toString(), payer, merchant, "3000");
+
+        assertThat(after.get("feeRateBasisPoints").asInt()).isEqualTo(100);
+        assertThat(after.get("fee").asLong()).isEqualTo(30);
+        assertThat(after.get("payout").asLong()).isEqualTo(2970);
+        assertThat(JSON.readTree(history(payer)).findValuesAsText("fee")).containsExactly("30", "75");
+    }
+
+    @Test
+    void aSwitchedOffMerchantGetsNoPayoutUntilItIsSwitchedOnAgain() throws Exception {
+        String merchant = corporateMember();
+        long paymentId = pay(UUID.randomUUID().toString(), memberWithBalance(10000), merchant, "3000").get("paymentId").asLong();
+        long otherMerchantsPayment = pay(UUID.randomUUID().toString(), memberWithBalance(10000), corporateMember(), "3000")
+                .get("paymentId").asLong();
+
+        HttpResponse<String> switchedOff = putMerchant(merchant, "{\"feeRateBasisPoints\":250,\"merchantStatus\":\"SUSPENDED\"}");
+
+        assertThat(switchedOff.statusCode()).as(switchedOff.body()).isEqualTo(200);
+        assertThat(JSON.readTree(switchedOff.body()).get("merchantStatus").asText()).isEqualTo("SUSPENDED");
+        assertThat(paidPaymentIds()).contains(otherMerchantsPayment).doesNotContain(paymentId);
+        assertThat(storedStatus(paymentId)).isEqualTo("PAID");
+
+        putMerchant(merchant, "{\"feeRateBasisPoints\":250,\"merchantStatus\":\"ACTIVE\"}");
+
+        assertThat(paidPaymentIds()).contains(paymentId, otherMerchantsPayment);
+    }
+
+    @Test
+    void refusesAPaymentToASwitchedOffMerchantAndTakesNothing() throws Exception {
+        String payer = memberWithBalance(10000);
+        String merchant = corporateMember();
+        assertThat(putMerchant(merchant, "{\"feeRateBasisPoints\":250,\"merchantStatus\":\"SUSPENDED\"}").statusCode()).isEqualTo(200);
+        String requestId = UUID.randomUUID().toString();
+
+        HttpResponse<String> refused = request(requestId, payer, merchant, "1000");
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(JSON.readTree(refused.body()).get("error").asText()).isEqualTo("MERCHANT_SUSPENDED");
+        assertThat(BALANCES.get(payer)).isEqualTo(10000);
+        assertThat(database.queryForObject("SELECT count(*) FROM payment WHERE request_id = ?", Integer.class, requestId)).isZero();
+        JsonNode step = flowSteps(requestId, 1).getFirst();
+        assertThat(stepAndOutcome(step)).isEqualTo("PAYMENT_REQUESTED FAILED");
+        assertThat(step.get("reason").asText()).isEqualTo("The merchant is switched off");
+    }
+
+    @Test
+    void recordsOnlyACorporateMemberAsAMerchant() throws Exception {
+        String personal = String.valueOf(MEMBERS.incrementAndGet());
+        String closedCorporate = corporateMember();
+        INVALID.add(closedCorporate);
+
+        HttpResponse<String> refused = putMerchant(personal, "{\"feeRateBasisPoints\":250,\"merchantStatus\":\"ACTIVE\"}");
+
+        assertThat(refused.statusCode()).isEqualTo(404);
+        assertThat(JSON.readTree(refused.body()).get("error").asText()).isEqualTo("MERCHANT_NOT_FOUND");
+        assertThat(merchantResponse(personal).statusCode()).isEqualTo(404);
+        assertThat(putMerchant(closedCorporate, "{\"feeRateBasisPoints\":250,\"merchantStatus\":\"SUSPENDED\"}").statusCode()).isEqualTo(200);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"feeRateBasisPoints\":-1,\"merchantStatus\":\"ACTIVE\"}",
+            "{\"feeRateBasisPoints\":10001,\"merchantStatus\":\"ACTIVE\"}",
+            "{\"feeRateBasisPoints\":1.5,\"merchantStatus\":\"ACTIVE\"}",
+            "{\"merchantStatus\":\"ACTIVE\"}",
+            "{\"feeRateBasisPoints\":250,\"merchantStatus\":\"CLOSED\"}",
+            "{\"feeRateBasisPoints\":250}"})
+    void refusesAFeeRateOrAStatusThatAMerchantCannotHave(String body) throws Exception {
+        String merchant = corporateMember();
+
+        HttpResponse<String> refused = putMerchant(merchant, body);
+
+        assertThat(refused.statusCode()).as(refused.body()).isEqualTo(400);
+        assertThat(JSON.readTree(refused.body()).get("error").asText()).isIn("INVALID_FEE_RATE", "INVALID_MERCHANT_STATUS");
+        assertThat(merchantResponse(merchant).statusCode()).isEqualTo(404);
+    }
+
+    private HttpResponse<String> merchantResponse(String merchant) throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(uri("/merchants/" + merchant)).GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> putMerchant(String merchant, String body) throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(uri("/merchants/" + merchant))
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(body))
+                .build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private String history(String member) throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(uri("/payment/history/" + member)).GET().build(), HttpResponse.BodyHandlers.ofString()).body();
+    }
+
+    private String storedStatus(long paymentId) {
+        return database.queryForObject("SELECT payment_status FROM payment WHERE payment_id = ?", String.class, paymentId);
+    }
+
     private String storedStatus(String requestId) {
         return database.queryForObject("SELECT payment_status FROM payment WHERE request_id = ?", String.class, requestId);
     }
