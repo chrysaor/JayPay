@@ -76,6 +76,14 @@ dir=$(copy_repo docs-diagram)
 perl -pi -e 's/forwarded when the staff token carries the role/forwarded at once/' "$dir/docs/diagrams/request-path.svg"
 expect docs fail "$dir" "request-path.svg differs from what scripts/check-docs.py draws"
 
+dir=$(copy_repo docs-partner)
+perl -pi -e 's/partner test site, port 8094/partner test site/' "$dir/docs/diagrams/request-path.svg"
+expect docs fail "$dir" "request-path.svg differs from what scripts/check-docs.py draws"
+
+dir=$(copy_repo docs-alt)
+perl -pi -e 's/ On port 8094 it serves the partner test site from frontend-partner and passes the sign-in of the realm partner to Keycloak\.//' "$dir/README.md"
+expect docs fail "$dir" "README.md: the text of docs/diagrams/request-path.svg differs from its description"
+
 dir=$(copy_repo docs-call)
 perl -0pi -e 's/(\n  payment-service:\n    http: \[)/$1money-query-service, /' "$dir/deploy/envs/local/network-policy/calls.yaml"
 expect docs fail "$dir" "money-query-service calls payment-service"
