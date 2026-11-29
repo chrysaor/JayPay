@@ -10,6 +10,7 @@
     "listeners",
     "backendPort",
     "connectTimeout",
+    "dns",
     "staff",
     "adminConsole",
     "customerSite",
@@ -89,6 +90,19 @@
     "connectTimeout": {
       "type": "string",
       "pattern": "^[0-9]+(ms|s)$"
+    },
+    "dns": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dnsRefreshRate": {
+          "type": "string",
+          "pattern": "^[0-9]+(ms|s)$"
+        },
+        "respectDnsTtl": {
+          "type": "boolean"
+        }
+      }
     },
     "staff": {
       "type": "object",

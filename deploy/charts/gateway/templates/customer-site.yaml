@@ -106,6 +106,7 @@ spec:
       kind: HTTPRoute
       name: {{ $name }}
     {{- end }}
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: {{ .Values.connectTimeout }}
@@ -185,6 +186,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: web-identity
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: {{ .Values.connectTimeout }}
