@@ -439,8 +439,14 @@ customer_password=$(generated)
 sign_up() {
   local name=$1 email=$2 corp=${3:-false}
   smoke_customers+=("$email")
-  request "sign up of $name" POST "$web/api/membership/memberships" "$(hex 16)" \
-    '{"name":"'"$name"'","email":"'"$email"'","password":"'"$customer_password"'","address":"'"$region"'","corp":'"$corp"'}'
+  local sign_up_body='{"name":"'"$name"'","email":"'"$email"'","password":"'"$customer_password"'","address":"'"$region"'","corp":'"$corp"'}'
+  call POST "$web/api/membership/memberships" "$(hex 16)" "$sign_up_body"
+  if [ "$http_status" = 429 ] && [ "$stack" = kubernetes ]; then
+    log "sign-up is limited for the rest of this minute, by an earlier run, waiting for the next"
+    sleep "$(python3 "$root/scripts/rate_limit.py" wait 61)"
+    call POST "$web/api/membership/memberships" "$(hex 16)" "$sign_up_body"
+  fi
+  [ "$http_status" = 200 ] || fail "sign up of $name returned HTTP $http_status: $(response)"
   signed_up=$(json_field membershipId)
   [ -n "$signed_up" ] || fail "sign up of $name answered without a membershipId: $(response)"
   ! json_has refreshToken || fail "sign up of $name answered with a refresh token: $(response)"
@@ -1236,7 +1242,10 @@ sign_in_limit=$(sed -n 's/^    signIn: { requests: \([0-9]*\), unit: Minute }$/\
 limited_after=
 sign_ups=$((sign_in_limit + 5))
 failed_open_before=
-[ "$stack" != kubernetes ] || failed_open_before=$(sign_ups_failed_open)
+if [ "$stack" = kubernetes ]; then
+  sleep "$(python3 "$root/scripts/rate_limit.py" wait 25)"
+  failed_open_before=$(sign_ups_failed_open)
+fi
 for attempt in $(seq 1 "$sign_ups"); do
   call POST "$web/api/membership/memberships" "$(hex 16)" '{"name":"Smoke Limit","email":"smoke-limit-'$run'@example.com","address":"'$region'","corp":false}'
   case "$http_status" in
