@@ -5,6 +5,7 @@ import com.jaypay.membership.domain.AccountsNotAvailableException;
 import com.jaypay.membership.application.port.out.CustomerAccountPort;
 import com.jaypay.membership.application.port.out.NewCustomerAccount;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -20,12 +21,16 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import javax.sql.DataSource;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -45,6 +50,9 @@ class RegisterMembershipControllerTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private DataSource dataSource;
 
     @MockitoBean
     private CustomerAccountPort customerAccountPort;
@@ -75,6 +83,59 @@ class RegisterMembershipControllerTest {
         assertThat(account.getValue().email()).isEqualTo("kim@example.com");
         assertThat(account.getValue().name()).isEqualTo("name");
         assertThat(account.getValue().password()).isEqualTo("a-password");
+    }
+
+    @Test
+    void theMemberIsStoredBeforeItsAccountIsCreated() throws Exception {
+        String address = "address-" + UUID.randomUUID();
+        List<Integer> membersWhenTheAccountWasCreated = new ArrayList<>();
+        doAnswer(call -> membersWhenTheAccountWasCreated.add(membersAt(address))).when(customerAccountPort).createAccount(any());
+
+        register(address, "a-password").andExpect(status().isOk());
+
+        assertThat(membersWhenTheAccountWasCreated).containsExactly(1);
+    }
+
+    @Test
+    void noDatabaseConnectionIsHeldWhileTheAccountIsCreated() throws Exception {
+        HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
+        List<Integer> connectionsInUse = new ArrayList<>();
+        doAnswer(call -> connectionsInUse.add(pool.getHikariPoolMXBean().getActiveConnections())).when(customerAccountPort).createAccount(any());
+
+        register("address-" + UUID.randomUUID(), "a-password").andExpect(status().isOk());
+
+        assertThat(connectionsInUse).containsExactly(0);
+    }
+
+    @Test
+    void anEmailWhoseEncryptedFormIsLongerThan255CharactersIsStored() throws Exception {
+        Map<String, Object> body = signUpBody();
+        String email = "k".repeat(200) + "@example.com";
+        body.put("email", email);
+
+        mockMvc.perform(post("/memberships")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsString(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(email));
+    }
+
+    @ParameterizedTest(name = "{0} of 256 characters answers {1}")
+    @CsvSource({"name, NAME_TOO_LONG", "address, ADDRESS_TOO_LONG"})
+    void aSignUpWithAFieldLongerThan255CharactersAnswers400AndCreatesNothing(String field, String error) throws Exception {
+        Map<String, Object> body = signUpBody();
+        body.put(field, "x".repeat(256));
+        int membersBefore = members();
+
+        mockMvc.perform(post("/memberships")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsString(body)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(error))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+
+        verify(customerAccountPort, never()).createAccount(any());
+        assertThat(members()).isEqualTo(membersBefore);
     }
 
     @ParameterizedTest(name = "{0} [{1}] answers {2}")

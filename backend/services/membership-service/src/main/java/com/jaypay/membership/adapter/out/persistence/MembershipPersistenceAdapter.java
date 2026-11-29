@@ -35,6 +35,11 @@ public class MembershipPersistenceAdapter implements RegisterMembershipPort, Fin
     }
 
     @Override
+    public void removeMembership(Membership.MembershipId membershipId) {
+        membershipRepository.deleteById(Long.parseLong(membershipId.getMembershipId()));
+    }
+
+    @Override
     public Optional<Membership> findMembership(Membership.MembershipId membershipId) {
         try {
             return membershipRepository.findById(Long.parseLong(membershipId.getMembershipId())).map(MembershipPersistenceAdapter::toDomain);

@@ -10,11 +10,8 @@ import com.jaypay.membership.application.port.out.RegisterMembershipPort;
 import com.jaypay.membership.domain.Membership;
 import lombok.RequiredArgsConstructor;
 
-import jakarta.transaction.Transactional;
-
 @UseCase
 @RequiredArgsConstructor
-@Transactional
 public class RegisterMembershipService implements RegisterMembershipUseCase {
 
     private final RegisterMembershipPort registerMembershipPort;
@@ -31,8 +28,13 @@ public class RegisterMembershipService implements RegisterMembershipUseCase {
         Membership.MembershipId membershipId = registerMembershipPort.createMembership(
                 name, new Membership.MembershipEmail(encryptionPort.encrypt(command.email())), address, isValid, isCorp
         );
-        customerAccountPort.createAccount(
-                new NewCustomerAccount(membershipId.getMembershipId(), command.email(), command.name(), command.password()));
+        try {
+            customerAccountPort.createAccount(
+                    new NewCustomerAccount(membershipId.getMembershipId(), command.email(), command.name(), command.password()));
+        } catch (RuntimeException noAccount) {
+            registerMembershipPort.removeMembership(membershipId);
+            throw noAccount;
+        }
 
         return Membership.generateMember(
                 membershipId, name, new Membership.MembershipEmail(command.email()), address, isValid, isCorp,
