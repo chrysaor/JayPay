@@ -64,7 +64,7 @@ The admin console asks for a staff account. The first `make up` creates an admin
 
 ## Architecture
 
-- Ten Spring Boot services. Nine have a host port and their own PostgreSQL database: eight of them serve HTTP endpoints and settlement-service runs a batch job. logging-consumer only consumes a Kafka topic.
+- Nine Spring Boot services. Eight have a host port, serve HTTP endpoints and use their own PostgreSQL database, and payment-service also settles the paid payments every 30 seconds. logging-consumer only consumes a Kafka topic.
 - Three nginx containers serve the customer site, the admin console and the partner test site.
 - One gateway, Envoy Gateway, is the entry of the sites and forwards `/api/<service>/...` to the services.
 - Keycloak signs staff in for the admin console and customers in for the customer site and the partner test site.
@@ -78,13 +78,13 @@ The browser calls only its own site, and each site is a port of the gateway: 809
 - For the admin console it first checks the Keycloak token: it answers 401 without a valid token and 403 when the role is not enough. It also passes the sign-in pages of the Keycloak realm `staff`, so the browser and the tokens see one origin.
 - For the partner test site it passes the sign-in pages of the Keycloak realm `partner` and forwards no API route.
 - In the cluster it limits how many requests one address may send to the customer API.
-- settlement-service starts its own requests from a batch job.
+- payment-service starts the requests of the settlement on its own.
 
-![The gateway serves the customer site from frontend-web on port 8090, passes the sign-in of the realm customer to Keycloak, checks the customer token against the realm keys on every route but the sign-up, and forwards the API routes of its screens to banking-service, membership-service, money-service, payment-service, remittance-service. On port 8091 it serves the admin console from frontend-admin, passes the sign-in of the realm staff to Keycloak, checks the staff token and the role of every call against the realm keys, and then forwards to banking-service, event-flow-service, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service. On port 8094 it serves the partner test site from frontend-partner and passes the sign-in of the realm partner to Keycloak. settlement-service runs a batch against banking-service and payment-service.](docs/diagrams/request-path.svg)
+![The gateway serves the customer site from frontend-web on port 8090, passes the sign-in of the realm customer to Keycloak, checks the customer token against the realm keys on every route but the sign-up, and forwards the API routes of its screens to banking-service, membership-service, money-service, payment-service, remittance-service. On port 8091 it serves the admin console from frontend-admin, passes the sign-in of the realm staff to Keycloak, checks the staff token and the role of every call against the realm keys, and then forwards to banking-service, event-flow-service, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service. On port 8094 it serves the partner test site from frontend-partner and passes the sign-in of the realm partner to Keycloak.](docs/diagrams/request-path.svg)
 
 The services then call each other over HTTP. Each row is a caller, each column the service it calls, and each cell what the caller asks for.
 
-![The calls between services: seven callers and the four services they call, with the purpose of every call.](docs/diagrams/service-calls.svg)
+![The calls between services: six callers and the three services they call, with the purpose of every call.](docs/diagrams/service-calls.svg)
 
 [docs/api-contract.md](docs/api-contract.md) lists every endpoint, and `make verify` fails when the code no longer matches it.
 
@@ -96,7 +96,7 @@ Kafka carries a log record for each web request and a record for each step of a 
 
 Axon Server routes the commands and events of the money top-up saga and stores the events of the Axon aggregates.
 
-![Axon Server connects membership-service, banking-service, money-service and money-query-service. membership-service reads a key from Vault, money-query-service writes to DynamoDB, and ten services each use their own PostgreSQL database.](docs/diagrams/axon-and-storage.svg)
+![Axon Server connects membership-service, banking-service, money-service and money-query-service. membership-service reads a key from Vault, money-query-service writes to DynamoDB, and eight services each use their own PostgreSQL database.](docs/diagrams/axon-and-storage.svg)
 
 `make diagrams` draws these four pictures from `deploy/envs/local/network-policy/calls.yaml`, `infra/docker/compose.yaml` and the service code, and `make verify` fails when a committed picture differs from what the script draws. [docs/architecture.md](docs/architecture.md) walks through the saga top-up step by step and shows the layers inside a service.
 
@@ -110,10 +110,9 @@ Every service and site has a section in [docs/services.md](docs/services.md) wit
 | [banking-service](docs/services.md#banking-service) | Register bank accounts and run firm banking requests against a fake bank | 8082 | PostgreSQL `banking` | Axon aggregates for bank accounts and firm banking, writes the log and flow topics |
 | [money-service](docs/services.md#money-service) | Wallet balances and top-ups, synchronous or through the Axon saga, and the double-entry ledger | 8083 | PostgreSQL `money` | Axon aggregate and recharge saga, writes the log and flow topics |
 | [remittance-service](docs/services.md#remittance-service) | Send money to a member or a bank account through money-service and banking-service | 8084 | PostgreSQL `remittance` | Writes the log topic |
-| [payment-service](docs/services.md#payment-service) | Take payments from wallets to corporate merchants at a server-set fee, list paid payments, and mark each settled once | 8085 | PostgreSQL `payment` | Writes the log topic |
+| [payment-service](docs/services.md#payment-service) | Take payments from wallets to corporate merchants at a server-set fee, and every 30 seconds pay each paid payment's payout through firm banking once and mark it settled | 8085 | PostgreSQL `payment` | Writes the log and flow topics |
 | [money-aggregation-service](docs/services.md#money-aggregation-service) | Sum the wallet balances of the members at one address | 8086 | PostgreSQL `money_aggregation`, no tables | Writes the log topic |
 | [money-query-service](docs/services.md#money-query-service) | Read model of saga top-ups per address, read over HTTP | 8087 | DynamoDB `MoneyIncreaseEventByRegion`, PostgreSQL `money_query` with no tables | Axon event handler, writes the log topic |
-| [settlement-service](docs/services.md#settlement-service) | Spring Batch job every 30 seconds that settles each paid payment once and pays its payout through firm banking | 8088 | PostgreSQL `settlement` for the batch tables | none |
 | [event-flow-service](docs/services.md#event-flow-service) | Collects the steps of each saga top-up and serves the flows and their timelines to the admin console | 8093 | PostgreSQL `event_flow` | Kafka `jaypay.flow.events` in, writes the log topic |
 | [logging-consumer](docs/services.md#logging-consumer) | Writes each record of the log topic to its own log | none | none | Kafka `jaypay.logging.out.stdout` in |
 | [frontend-web](docs/services.md#frontend-web) | Customer site: nginx serves the React app | none | The session in the browser | none |
@@ -196,7 +195,7 @@ JayPay is a study project and is not safe to run with real money or real users.
 
 **Services trust the machine and the network**
 
-- The service ports `127.0.0.1:8081` to `8088` and `8093` check no caller. Anyone on the machine can call a service directly, internal endpoints included.
+- The service ports `127.0.0.1:8081` to `8087` and `8093` check no caller. Anyone on the machine can call a service directly, internal endpoints included.
 - Actuator answers only on the management port 9080, which no host port publishes, but any container in the Compose network reaches it.
 
 **Staff sign-in**

@@ -6,7 +6,7 @@
 
 ## Status
 
-accepted
+superseded by [0055](0055-settlement-in-payment-service.md) in 0.8.0, which keeps the attempts in payment-service
 
 ## Context
 
