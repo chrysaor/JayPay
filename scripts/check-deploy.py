@@ -9,6 +9,7 @@ import network_policy
 
 SECRET_REFERENCE = re.compile(r"^\$\{([A-Z][A-Z0-9_]*)")
 QUANTITY = re.compile(r"^(\d+)([a-zA-Z]*)$")
+SITE_URLS = {"CUSTOMER_SITE_URL": "web", "KC_HOSTNAME": "admin", "PARTNER_SITE_URL": "partner"}
 UNITS = {"": 1, "b": 1, "k": 1024, "m": 1024**2, "g": 1024**3, "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3}
 
 
@@ -239,6 +240,35 @@ def gateway_config(root, rendered_dir, write):
     return []
 
 
+def site_urls(root, services, local):
+    containers = rendered_containers(local, "StatefulSet")
+    deployed_env = {entry["name"]: entry.get("value") for entry in containers.get("keycloak", {}).get("env") or []}
+    compose_env = services.get("keycloak", {}).get("environment") or {}
+    partner = re.search(r"^const jayPayUrl = '([^']*)'$", read(os.path.join(root, "frontend", "apps", "partner", "src", "keycloak.ts")), re.MULTILINE)
+    return [
+        ("frontend/apps/partner/src/keycloak.ts: jayPayUrl", partner.group(1) if partner else None, "web"),
+        *((f"compose.yaml: keycloak {key}", compose_env.get(key), listener) for key, listener in SITE_URLS.items()),
+        *((f"deploy/envs/local: keycloak {key}", deployed_env.get(key), listener) for key, listener in SITE_URLS.items()),
+    ]
+
+
+def site_ports(root, services, local):
+    listeners = {listener["name"]: listener["port"] for manifest in network_policy.load(local)
+                 if manifest.get("kind") == "Gateway" for listener in manifest["spec"]["listeners"]}
+    published = {(int(port["published"]), port["target"]) for port in services.get("gateway", {}).get("ports") or []}
+    problems = []
+    for name, port in sorted(listeners.items()):
+        if (port, port) not in published:
+            problems.append(f"gateway: the listener {name} of deploy/charts/gateway is on port {port}, but compose.yaml does not publish {port}:{port}")
+    for host, container in sorted(published - {(port, port) for port in listeners.values()}):
+        problems.append(f"gateway: compose.yaml publishes {host}:{container}, which is no listener of deploy/charts/gateway")
+    for where, url, listener in site_urls(root, services, local):
+        want = f"http://localhost:{listeners.get(listener)}"
+        if url != want:
+            problems.append(f"{where} is {url}, but the gateway listener {listener} is {want}")
+    return problems
+
+
 def report(problems, summary):
     for problem in problems:
         print(problem)
@@ -295,7 +325,8 @@ def main():
     problems += repo_server_mount(rendered_dir)
     problems += network_policies(root, rendered_dir, write=False)
     problems += gateway_config(root, rendered_dir, write=False)
-    report(problems, f"check-deploy: deploy/envs/local and compose.yaml agree on {len(expected)} workloads, {len(dependencies)} dependencies and {len(job_pods)} job{'' if len(job_pods) == 1 else 's'}, and every NetworkPolicy matches the calls")
+    problems += site_ports(root, services, local)
+    report(problems, f"check-deploy: deploy/envs/local and compose.yaml agree on {len(expected)} workloads, {len(dependencies)} dependencies and {len(job_pods)} job{'' if len(job_pods) == 1 else 's'}, every NetworkPolicy matches the calls, and the site addresses match the gateway listeners")
 
 
 if __name__ == "__main__":

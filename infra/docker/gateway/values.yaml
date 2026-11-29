@@ -1,5 +1,8 @@
 gatewayClassName: envoy-gateway
 standalone: true
+dns:
+  respectDnsTtl: false
+  dnsRefreshRate: 1s
 staff:
   issuer: http://localhost:8091/realms/staff
   jwksUri: http://keycloak:8080/realms/staff/protocol/openid-connect/certs

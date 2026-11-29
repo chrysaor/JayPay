@@ -58,6 +58,11 @@ steps_of() { sed -nE "s/$1/\\1/p" "$2" | tr ' ' '\n' | sort -u; }
 expect_run "CI runs every step of verify.sh" pass "" diff <(steps_of '^ALL_STEPS=\((.*)\)$' "$root/scripts/verify.sh") \
   <(steps_of '.*make verify STEPS="?([^"]*)"?$' "$root/.github/workflows/ci.yml")
 
+compose_images() { sed -n 's/^ *image: jaypay\///p' "$root/infra/docker/compose.yaml" | sort -u; }
+scanned_images() { make -s --no-print-directory -C "$root" -n scan-images "$@" | sed -n 's/.*for name in \([^;]*\);.*/\1/p' | tr ' ' '\n' | sort -u; }
+expect_run "make scan-images scans every jaypay image that compose.yaml runs" pass "" diff <(compose_images) <(scanned_images)
+expect_run "make scan-images without the gateway" fail "< gateway" diff <(compose_images) <(scanned_images IMAGES="$(scanned_images | grep -vx gateway | tr '\n' ' ')")
+
 clean=$(copy_repo clean)
 expect changelog pass "$clean"
 expect contract pass "$clean"
@@ -65,6 +70,7 @@ expect docs pass "$clean"
 expect actionlint pass "$clean"
 expect english pass "$clean"
 expect env pass "$clean"
+expect scripts pass "$clean"
 expect charts pass "$clean"
 
 dir=$(copy_repo contract)
@@ -74,6 +80,14 @@ expect contract fail "$dir" not-in-code
 dir=$(copy_repo docs-diagram)
 perl -pi -e 's/forwarded when the staff token carries the role/forwarded at once/' "$dir/docs/diagrams/request-path.svg"
 expect docs fail "$dir" "request-path.svg differs from what scripts/check-docs.py draws"
+
+dir=$(copy_repo docs-partner)
+perl -pi -e 's/partner test site, port 8094/partner test site/' "$dir/docs/diagrams/request-path.svg"
+expect docs fail "$dir" "request-path.svg differs from what scripts/check-docs.py draws"
+
+dir=$(copy_repo docs-alt)
+perl -pi -e 's/ On port 8094 it serves the partner test site from frontend-partner and passes the sign-in of the realm partner to Keycloak\.//' "$dir/README.md"
+expect docs fail "$dir" "README.md: the text of docs/diagrams/request-path.svg differs from its description"
 
 dir=$(copy_repo docs-call)
 perl -0pi -e 's/(\n  payment-service:\n    http: \[)/$1money-query-service, /' "$dir/deploy/envs/local/network-policy/calls.yaml"
@@ -153,6 +167,10 @@ expect env fail "$dir" DOCKER_HOST_IP
 dir=$(copy_repo env-service)
 perl -0pi -e 's/(\n      SERVICE_BANKING_URL: [^\n]*)/$1\n      ZOOKEEPER_CONNECT: zookeeper:2181/' "$dir/infra/docker/compose.yaml"
 expect env fail "$dir" ZOOKEEPER_CONNECT
+
+dir=$(copy_repo scripts-seed)
+printf '\n\nclass PlantedTest(unittest.TestCase):\n    def test_planted(self):\n        self.fail("planted")\n' >>"$dir/scripts/test_seed.py"
+expect scripts fail "$dir" test_planted
 
 dir=$(copy_repo terraform)
 printf 'locals {\n  misaligned   = 1\n}\n' >>"$dir/infra/terraform/envs/dev/main.tf"
@@ -239,6 +257,18 @@ expect charts fail "$dir" "role"
 dir=$(copy_repo charts-gateway-limit)
 perl -pi -e 's/limit: signIn,/limit: signUp,/' "$dir/deploy/charts/gateway/values.yaml"
 expect charts fail "$dir" "names the limit signUp, which is not a limit of its own in customerSite.limits"
+
+dir=$(copy_repo charts-site-url)
+perl -pi -e "s{'http://localhost:8090'}{'http://localhost:8095'}" "$dir/frontend/apps/partner/src/keycloak.ts"
+expect charts fail "$dir" "jayPayUrl is http://localhost:8095, but the gateway listener web is http://localhost:8090"
+
+dir=$(copy_repo charts-site-port)
+perl -pi -e 's/"127\.0\.0\.1:8094:8094"/"127.0.0.1:8096:8094"/' "$dir/infra/docker/compose.yaml"
+expect charts fail "$dir" "the listener partner of deploy/charts/gateway is on port 8094, but compose.yaml does not publish 8094:8094"
+
+dir=$(copy_repo charts-site-realm)
+perl -pi -e 's{PARTNER_SITE_URL: http://localhost:8094}{PARTNER_SITE_URL: http://localhost:8095}' "$dir/deploy/envs/local/dependency/keycloak.yaml"
+expect charts fail "$dir" "deploy/envs/local: keycloak PARTNER_SITE_URL is http://localhost:8095"
 
 dir=$(copy_repo charts-files-checksum)
 perl -0pi -e 's/      \{\{- with include "dependency.filesChecksum" \. \}\}\n      annotations:\n        checksum\/files: \{\{ \. \}\}\n      \{\{- end \}\}\n//' "$dir/deploy/charts/dependency/templates/_helpers.tpl"

@@ -31,10 +31,11 @@ TOPIC_PURPOSES = {
     "jaypay.flow.events": "one record for each flow step",
     "jaypay.logging.out.stdout": "one record for each web request",
 }
-SITE_ROLES = {"frontend-web": "customer site", "frontend-admin": "admin console"}
+SITE_ROLES = {"frontend-web": "customer site", "frontend-admin": "admin console", "frontend-partner": "partner test site"}
 GATEWAY = "gateway"
 GATEWAY_VALUES = os.path.join("deploy", "charts", "gateway", "values.yaml")
-GATEWAY_SITES = {"web": "customerSite", "admin": "adminConsole"}
+GATEWAY_SITES = {"web": "customerSite", "admin": "adminConsole", "partner": "partnerSite"}
+REQUEST_PATH = "request-path.svg"
 STORE_PURPOSES = {"vault": "email encryption key"}
 
 STYLE = """
@@ -188,11 +189,12 @@ def gateway_sites(root):
     sites = {}
     for listener, key in GATEWAY_SITES.items():
         section = re.search(rf"^{key}:\n((?:  .*\n)+)", text, re.MULTILINE).group(1)
-        services = re.search(r"^  services:\n((?:    .*\n)+)", section, re.MULTILINE).group(1)
+        services = re.search(r"^  services:\n((?:    .*\n)+)", section, re.MULTILINE)
         sites[listener] = {
             "port": listeners[listener],
             "site": re.search(r"^  site: (\S+)$", section, re.MULTILINE).group(1),
-            "services": sorted(re.findall(r"^    [a-z-]+: (\S+)$", services, re.MULTILINE)),
+            "realm": re.search(r"^    paths: \[/realms/([a-z]+)/", section, re.MULTILINE).group(1),
+            "services": sorted(re.findall(r"^    [a-z-]+: (\S+)$", services.group(1), re.MULTILINE)) if services else [],
         }
     return sites
 
@@ -310,20 +312,23 @@ def short(name):
 
 def request_path(m):
     info = m["info"]
-    web, admin = m["gateway"]["web"], m["gateway"]["admin"]
+    web, admin, partner = m["gateway"]["web"], m["gateway"]["admin"], m["gateway"]["partner"]
     web_targets, admin_targets = set(web["services"]), set(admin["services"])
     row = request_order(m)
     batches = [s for s in m["services"] if info[s]["batch"] and not info[s]["called_by"]]
-    box_w, gap, x0, side_w = 140, 12, 16, 150
+    box_w, gap, x0, side_w, right_w = 140, 12, 16, 150, 210
     row_width = x0 * 2 + len(row) * box_w + (len(row) - 1) * gap
-    width, height = row_width + side_w + 60, 400
+    width, height = row_width + right_w + 60, 424
     cx = {name: x0 + i * (box_w + gap) + box_w / 2 for i, name in enumerate(row)}
-    sy, sh, web_bus, admin_bus = 210, 48, 124, 156
+    lane, top, sy, sh, web_bus, admin_bus = 30, 48, 234, 48, 148, 180
+    middle, bottom, sign_in_y = top + 26, top + 52, top + 72
     svg = Svg(width, height, "JayPay request path",
-              f"The gateway serves the customer site from {web['site']} on port {web['port']} and forwards /api/<service>/ to "
+              f"The gateway serves the customer site from {web['site']} on port {web['port']}, passes the sign-in of the realm {web['realm']} to Keycloak, "
+              f"checks the customer token against the realm keys on every route but the sign-up, and forwards the API routes of its screens to "
               f"{', '.join(sorted(web_targets))}. On port {admin['port']} it serves the admin console from {admin['site']}, "
-              f"passes the sign-in to Keycloak, checks the staff token and the role of every call against the realm keys, "
-              f"and then forwards to {', '.join(sorted(admin_targets))}. "
+              f"passes the sign-in of the realm {admin['realm']} to Keycloak, checks the staff token and the role of every call against the realm keys, "
+              f"and then forwards to {', '.join(sorted(admin_targets))}. On port {partner['port']} it serves the partner test site from "
+              f"{partner['site']} and passes the sign-in of the realm {partner['realm']} to Keycloak. "
               + " ".join(f"{b} runs a batch against {' and '.join(info[b]['calls'])}." for b in batches))
 
     def site_center(targets):
@@ -332,20 +337,23 @@ def request_path(m):
     web_c, admin_c = site_center(web_targets), site_center(admin_targets)
     admin_c = min(x for x in [*cx.values(), admin_c] if x >= max(admin_c, web_c + 200 + gap))
     site_x = row_width - 16 - side_w
-    keycloak_x = width - 16 - side_w
-    svg.box(web_c - 100, 24, 200, 52, GATEWAY, f"{SITE_ROLES[web['site']]}, port {web['port']}", "bluebox")
-    svg.box(admin_c - 100, 24, 200, 52, GATEWAY, f"{SITE_ROLES[admin['site']]}, port {admin['port']}", "orangebox")
-    svg.box(x0, 24, side_w, 52, web["site"], "static files")
-    svg.arrow([(web_c - 100, 50), (x0 + side_w, 50)], "blue", "bluef")
-    svg.label((web_c - 100 + x0 + side_w) / 2, 42, "site", "bluef", "middle")
-    svg.box(site_x, 24, side_w, 52, admin["site"], "static files")
-    svg.box(keycloak_x, 24, side_w, 52, "keycloak", f"staff realm, port {m['keycloak_port']}", "orangebox")
-    svg.arrow([(admin_c + 100, 50), (site_x, 50)], "orange", "orangef")
-    svg.label((admin_c + 100 + site_x) / 2, 42, "site", "orangef", "middle")
-    sign_in_y = 96
-    svg.path([(admin_c + 80, 76), (admin_c + 80, sign_in_y), (keycloak_x + side_w / 2, sign_in_y)], "orange")
-    svg.arrow([(keycloak_x + side_w / 2, sign_in_y), (keycloak_x + side_w / 2, 76)], "orange", "orangef")
-    svg.label(keycloak_x + side_w / 2 - 8, sign_in_y - 6, "sign-in and keys, /realms/staff/", "orangef", "end")
+    keycloak_x = width - 16 - right_w
+    keycloak_c = keycloak_x + right_w / 2
+    svg.box(web_c - 100, top, 200, 52, GATEWAY, f"{SITE_ROLES[web['site']]}, port {web['port']}", "bluebox")
+    svg.box(admin_c - 100, top, 200, 52, GATEWAY, f"{SITE_ROLES[admin['site']]}, port {admin['port']}", "orangebox")
+    svg.box(x0, top, side_w, 52, web["site"], "static files")
+    svg.arrow([(web_c - 100, middle), (x0 + side_w, middle)], "blue", "bluef")
+    svg.label((web_c - 100 + x0 + side_w) / 2, middle - 8, "site", "bluef", "middle")
+    svg.box(site_x, top, side_w, 52, admin["site"], "static files")
+    svg.box(keycloak_x, top, right_w, 52, "keycloak", f"one realm per site, port {m['keycloak_port']}")
+    svg.arrow([(admin_c + 100, middle), (site_x, middle)], "orange", "orangef")
+    svg.label((admin_c + 100 + site_x) / 2, middle - 8, "site", "orangef", "middle")
+    svg.path([(web_c + 60, top), (web_c + 60, lane), (keycloak_c - 40, lane)], "blue")
+    svg.arrow([(keycloak_c - 40, lane), (keycloak_c - 40, top)], "blue", "bluef")
+    svg.label(keycloak_c - 48, lane - 6, f"sign-in and keys, /realms/{web['realm']}/", "bluef", "end")
+    svg.path([(admin_c + 80, bottom), (admin_c + 80, sign_in_y), (keycloak_c, sign_in_y)], "orange")
+    svg.arrow([(keycloak_c, sign_in_y), (keycloak_c, bottom)], "orange", "orangef")
+    svg.label(keycloak_c - 8, sign_in_y - 6, f"sign-in and keys, /realms/{admin['realm']}/", "orangef", "end")
 
     def drop_x(name, site):
         both = name in web_targets and name in admin_targets
@@ -353,12 +361,12 @@ def request_path(m):
 
     web_drops = sorted(drop_x(n, "web") for n in web_targets)
     admin_drops = sorted(drop_x(n, "admin") for n in admin_targets)
-    svg.path([(web_c, 76), (web_c, web_bus)], "blue")
+    svg.path([(web_c, bottom), (web_c, web_bus)], "blue")
     svg.path([(web_drops[0], web_bus), (web_drops[-1], web_bus)], "blue")
     for x in web_drops:
         svg.arrow([(x, web_bus), (x, sy)], "blue", "bluef")
     trunk = admin_c + 14 if admin_c + 14 in admin_drops else admin_c
-    svg.path([(trunk, 76), (trunk, admin_bus)], "orange")
+    svg.path([(trunk, bottom), (trunk, admin_bus)], "orange")
     start = admin_drops[0]
     for x in [x for x in web_drops if admin_drops[0] < x < admin_drops[-1]] + [admin_drops[-1]]:
         end = x - 5 if x != admin_drops[-1] else x
@@ -367,10 +375,17 @@ def request_path(m):
     for x in admin_drops:
         svg.arrow([(x, admin_bus), (x, sy)], "orange", "orangef")
     svg.label(web_drops[0] + 8, web_bus - 8, "/api/<service>/", "bluef")
+    svg.label(web_c + 8, web_bus - 8, "with a valid customer token, or to the sign-up", "bluef")
     svg.label(admin_drops[-1] - 8, admin_bus - 8, "forwarded when the staff token carries the role", "orangef", "end")
     for name in row:
         svg.box(cx[name] - box_w / 2, sy, box_w, sh, short(name), f"port {info[name]['port']}")
     bus_y = sy + sh + 40
+    svg.box(keycloak_c - 100, sy, 200, sh, GATEWAY, f"{SITE_ROLES[partner['site']]}, port {partner['port']}", "purplebox")
+    svg.arrow([(keycloak_c + 40, sy), (keycloak_c + 40, bottom)], "purple", "purplef")
+    svg.label(keycloak_c + 34, (bottom + sy) / 2 + 4, f"sign-in, /realms/{partner['realm']}/", "purplef", "end")
+    svg.box(keycloak_c - side_w / 2, bus_y + 30, side_w, sh, partner["site"], "static files")
+    svg.arrow([(keycloak_c, sy + sh), (keycloak_c, bus_y + 30)], "purple", "purplef")
+    svg.label(keycloak_c + 8, (sy + sh + bus_y + 30) / 2 + 4, "site", "purplef")
     for batch in batches:
         targets = [cx[t] for t in info[batch]["calls"]]
         center = cx[row[round(sum(row.index(t) for t in info[batch]["calls"]) / len(targets))]]
@@ -534,14 +549,14 @@ def diagrams(m):
     kafka_svg, kafka_problems = kafka(m)
     storage_svg, storage_problems = storage(m)
     problems += kafka_problems + storage_problems
-    result = {"request-path.svg": request_path(m), "service-calls.svg": service_calls(m)}
+    result = {REQUEST_PATH: request_path(m), "service-calls.svg": service_calls(m)}
     if kafka_svg:
         result["kafka.svg"] = kafka_svg
     result["axon-and-storage.svg"] = storage_svg
     rendered = {name: svg.render() for name, svg in result.items()}
     for svg in result.values():
         problems += svg.problems
-    return rendered, problems
+    return rendered, {name: svg.description for name, svg in result.items()}, problems
 
 
 def table_rows(text):
@@ -591,17 +606,20 @@ def check_services_doc(root, m):
     return problems
 
 
-def check_readme(root, m):
+def check_readme(root, m, descriptions):
     text = read(os.path.join(root, "README.md"))
+    alt = re.search(rf"^!\[(.*)\]\({re.escape(DIAGRAM_DIR)}/{re.escape(REQUEST_PATH)}\)$", text, re.MULTILINE)
+    alt_problems = [] if alt and alt.group(1) == descriptions[REQUEST_PATH] else [
+        f"README.md: the text of {DIAGRAM_DIR}/{REQUEST_PATH} differs from its description, which scripts/check-docs.py draws:\n{descriptions[REQUEST_PATH]}"]
     header = re.search(r"^\| Service \| (.*)\|$", text, re.MULTILINE)
     if not header:
-        return ["README.md: no table that starts with | Service |"]
+        return alt_problems + ["README.md: no table that starts with | Service |"]
     columns = [c.strip() for c in header.group(1).split("|")]
     if "Host port" not in columns:
-        return ["README.md: the Service table has no Host port column"]
+        return alt_problems + ["README.md: the Service table has no Host port column"]
     index = columns.index("Host port")
     rows = table_rows(text[header.start():])
-    problems = []
+    problems = alt_problems
     for name in m["services"] + m["sites"] + m["edge"]:
         row = rows.get(f"[{name}](docs/services.md#{name})") or rows.get(name)
         if row is None:
@@ -622,7 +640,7 @@ def main():
     root = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else ".")
     write = "--write-diagrams" in sys.argv
     m, problems = model(root)
-    rendered, diagram_problems = diagrams(m)
+    rendered, descriptions, diagram_problems = diagrams(m)
     problems += diagram_problems
     directory = os.path.join(root, DIAGRAM_DIR)
     if write:
@@ -641,7 +659,7 @@ def main():
         if name not in known:
             problems.append(f"{DIAGRAM_DIR}/{name} is not drawn by scripts/check-docs.py")
     problems += check_services_doc(root, m)
-    problems += check_readme(root, m)
+    problems += check_readme(root, m, descriptions)
     report(problems, f"check-docs: {len(rendered)} diagrams, {SERVICES_DOC} and the README Service table match the sources")
 
 
