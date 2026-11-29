@@ -2,6 +2,7 @@ package com.jaypay.membership.adapter.in.web;
 
 import com.jaypay.membership.domain.AccountRefusedException;
 import com.jaypay.membership.domain.AccountsNotAvailableException;
+import com.jaypay.membership.domain.AccountsRefuseTheServiceException;
 import com.jaypay.membership.application.port.in.MembershipNotFoundException;
 import com.jaypay.membership.application.port.in.MembershipRequestRejected;
 import org.springframework.http.HttpStatus;
@@ -32,6 +33,13 @@ class MembershipErrors {
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     Error notAvailable(AccountsNotAvailableException notAvailable) {
         return new Error("ACCOUNTS_NOT_AVAILABLE", "The account could not be created, so nobody was signed up. Send the same request again.");
+    }
+
+    @ExceptionHandler
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+    Error serviceRefused(AccountsRefuseTheServiceException refused) {
+        return new Error("ACCOUNTS_REFUSE_THE_SERVICE",
+                "The sign-in service refused membership-service, so nothing changed. An operator has to fix the client of membership-service in Keycloak first.");
     }
 
     @ExceptionHandler

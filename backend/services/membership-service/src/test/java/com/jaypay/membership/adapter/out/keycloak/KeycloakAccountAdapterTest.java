@@ -3,6 +3,7 @@ package com.jaypay.membership.adapter.out.keycloak;
 import com.jaypay.common.CommonHttpClient;
 import com.jaypay.membership.domain.AccountRefusedException;
 import com.jaypay.membership.domain.AccountsNotAvailableException;
+import com.jaypay.membership.domain.AccountsRefuseTheServiceException;
 import com.jaypay.membership.application.port.out.NewCustomerAccount;
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -10,6 +11,8 @@ import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -119,17 +122,26 @@ class KeycloakAccountAdapterTest {
         assertThatThrownBy(() -> adapter.createAccount(KIM)).isInstanceOf(AccountsNotAvailableException.class);
     }
 
-    @Test
-    void aRefusedServiceTokenIsNotARefusalOfTheAccount() {
-        tokenStatus = 401;
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 403})
+    void aRefusedServiceTokenIsARefusalOfTheServiceThatARetryCannotFix(int status) {
+        tokenStatus = status;
 
-        assertThatThrownBy(() -> adapter.createAccount(KIM)).isInstanceOf(AccountsNotAvailableException.class);
+        assertThatThrownBy(() -> adapter.createAccount(KIM)).isInstanceOf(AccountsRefuseTheServiceException.class);
         assertThat(userRequests).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403})
+    void anAdminApiThatRefusesTheServiceIsARefusalOfTheServiceThatARetryCannotFix(int status) {
+        userStatus = status;
+
+        assertThatThrownBy(() -> adapter.createAccount(KIM)).isInstanceOf(AccountsRefuseTheServiceException.class);
+    }
+
     @Test
-    void anAdminApiThatRefusesTheServiceIsNotARefusalOfTheAccount() {
-        userStatus = 401;
+    void aServiceTokenThatIsNotIssuedFor5xxIsNotARefusalOfTheService() {
+        tokenStatus = 503;
 
         assertThatThrownBy(() -> adapter.createAccount(KIM)).isInstanceOf(AccountsNotAvailableException.class);
     }

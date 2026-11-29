@@ -7,6 +7,7 @@ import com.jaypay.common.CommonHttpClient;
 import com.jaypay.common.HttpReply;
 import com.jaypay.membership.domain.AccountRefusedException;
 import com.jaypay.membership.domain.AccountsNotAvailableException;
+import com.jaypay.membership.domain.AccountsRefuseTheServiceException;
 import com.jaypay.membership.application.port.out.CustomerAccountPort;
 import com.jaypay.membership.application.port.out.NewCustomerAccount;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,7 +59,14 @@ public class KeycloakAccountAdapter implements CustomerAccountPort {
         if (reply.status() == 400) {
             throw refusal(reply.body());
         }
-        throw new AccountsNotAvailableException("HTTP " + reply.status());
+        throw failure(reply.status(), 401, 403);
+    }
+
+    private static RuntimeException failure(int status, Integer... refusalsOfTheService) {
+        if (List.of(refusalsOfTheService).contains(status)) {
+            return new AccountsRefuseTheServiceException("HTTP " + status);
+        }
+        return new AccountsNotAvailableException("HTTP " + status);
     }
 
     private String serviceToken() {
@@ -72,7 +80,10 @@ public class KeycloakAccountAdapter implements CustomerAccountPort {
         } catch (UncheckedIOException noAnswer) {
             throw new AccountsNotAvailableException("no answer");
         }
-        if (!reply.isSuccessful() || reply.body() == null || reply.body().accessToken() == null) {
+        if (!reply.isSuccessful()) {
+            throw failure(reply.status(), 400, 401, 403);
+        }
+        if (reply.body() == null || reply.body().accessToken() == null) {
             throw new AccountsNotAvailableException("no service token, HTTP " + reply.status());
         }
         return reply.body().accessToken();

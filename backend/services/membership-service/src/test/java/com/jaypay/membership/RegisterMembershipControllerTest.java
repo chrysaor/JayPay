@@ -2,6 +2,7 @@ package com.jaypay.membership;
 
 import com.jaypay.membership.domain.AccountRefusedException;
 import com.jaypay.membership.domain.AccountsNotAvailableException;
+import com.jaypay.membership.domain.AccountsRefuseTheServiceException;
 import com.jaypay.membership.application.port.out.CustomerAccountPort;
 import com.jaypay.membership.application.port.out.NewCustomerAccount;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -29,6 +30,8 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -229,6 +232,19 @@ class RegisterMembershipControllerTest {
         register(address, "a-password")
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error").value("ACCOUNTS_NOT_AVAILABLE"));
+
+        assertThat(membersAt(address)).isZero();
+    }
+
+    @Test
+    void aSignInServiceThatRefusesMembershipServiceAnswers500WithoutAdvisingARetryAndLeavesNoMember() throws Exception {
+        String address = "address-" + UUID.randomUUID();
+        doThrow(new AccountsRefuseTheServiceException("HTTP 403")).when(customerAccountPort).createAccount(any());
+
+        register(address, "a-password")
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.error").value("ACCOUNTS_REFUSE_THE_SERVICE"))
+                .andExpect(jsonPath("$.message").value(not(containsString("again"))));
 
         assertThat(membersAt(address)).isZero();
     }
