@@ -1,6 +1,6 @@
 SERVICES := $(notdir $(wildcard backend/services/*))
 FRONTEND_APPS := web admin partner
-IMAGES ?= $(SERVICES) $(addprefix frontend-,$(FRONTEND_APPS))
+IMAGES ?= $(SERVICES) $(addprefix frontend-,$(FRONTEND_APPS)) gateway
 REGISTRY ?= ghcr.io/chrysaor
 TAG ?=
 VERSION ?=
@@ -89,7 +89,7 @@ scan-images:
 
 push:
 	@test -n "$(TAG)" || { echo "usage: make push TAG=<tag>"; exit 2; }
-	@for name in $(IMAGES); do \
+	@for name in $(filter-out gateway,$(IMAGES)); do \
 	  docker tag jaypay/$$name $(REGISTRY)/jaypay-$$name:$(TAG) && \
 	  docker push $(REGISTRY)/jaypay-$$name:$(TAG) || exit 1; \
 	done

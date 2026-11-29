@@ -58,6 +58,11 @@ steps_of() { sed -nE "s/$1/\\1/p" "$2" | tr ' ' '\n' | sort -u; }
 expect_run "CI runs every step of verify.sh" pass "" diff <(steps_of '^ALL_STEPS=\((.*)\)$' "$root/scripts/verify.sh") \
   <(steps_of '.*make verify STEPS="?([^"]*)"?$' "$root/.github/workflows/ci.yml")
 
+compose_images() { sed -n 's/^ *image: jaypay\///p' "$root/infra/docker/compose.yaml" | sort -u; }
+scanned_images() { make -s --no-print-directory -C "$root" -n scan-images "$@" | sed -n 's/.*for name in \([^;]*\);.*/\1/p' | tr ' ' '\n' | sort -u; }
+expect_run "make scan-images scans every jaypay image that compose.yaml runs" pass "" diff <(compose_images) <(scanned_images)
+expect_run "make scan-images without the gateway" fail "< gateway" diff <(compose_images) <(scanned_images IMAGES="$(scanned_images | grep -vx gateway | tr '\n' ' ')")
+
 clean=$(copy_repo clean)
 expect changelog pass "$clean"
 expect contract pass "$clean"
