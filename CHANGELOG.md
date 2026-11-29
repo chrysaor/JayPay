@@ -10,6 +10,7 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 - Pressing back on the Keycloak sign-in page that the customer site or the admin console opened by itself, after a reload or for a visitor who is not signed in, goes to the page before the site. Before, it returned to the site page, which opened the sign-in page again ([#274](https://github.com/chrysaor/JayPay/issues/274))
 - History asks for the name of another member only for the entries it shows, once for each member, and takes the names of merchants from the one list that Pay uses. Before, it asked for the name of every member and merchant in the whole history with a request each, which used up the limit of 300 requests a minute of the cluster quickly ([#274](https://github.com/chrysaor/JayPay/issues/274))
 - History shows a declined payment or remittance, a failed top-up and a remittance returned to the wallet without a plus or a minus, because no money moved, and says how many entries it leaves out when the history holds more than the 50 it lists. Before, a declined payment looked like money that left the wallet and the list was cut without a note ([#274](https://github.com/chrysaor/JayPay/issues/274))
+- Pay adds the member ID to the name of a merchant that shares its name with another merchant, in the list and on the receipt, so the two can be told apart ([#274](https://github.com/chrysaor/JayPay/issues/274))
 
 ## [0.7.0] - 2026-11-29
 

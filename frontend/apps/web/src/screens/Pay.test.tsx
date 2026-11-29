@@ -68,6 +68,23 @@ describe('pay', () => {
     expect(form.getAllByRole('option').map((option) => option.textContent)).toEqual(['Choose a merchant', 'Jay Coffee', 'Seoul Books'])
   })
 
+  test('tells two merchants with the same name apart by their ID', async () => {
+    fakeRoutes({
+      ...signedInRoutes,
+      [merchantsRoute]: { body: [...merchants, { membershipId: '9', name: 'Jay Coffee', corp: true }] },
+    })
+    renderApp('/pay', { signedIn: true })
+
+    const form = await region('Pay a merchant')
+    await form.findByRole('option', { name: 'Seoul Books' })
+    expect(form.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Choose a merchant',
+      'Jay Coffee (ID 7)',
+      'Seoul Books',
+      'Jay Coffee (ID 9)',
+    ])
+  })
+
   test('says so when there is no merchant to pay', async () => {
     fakeRoutes({ ...signedInRoutes, [merchantsRoute]: { body: [] } })
     renderApp('/pay', { signedIn: true })

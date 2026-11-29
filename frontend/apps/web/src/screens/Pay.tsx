@@ -4,11 +4,22 @@ import { readForm } from '@jaypay/ui/form'
 import { formatDateTime, formatWon } from '@jaypay/ui/format'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
-import { findMerchants } from '../api/members'
+import { findMerchants, type PublicMembership } from '../api/members'
 import { requestPayment } from '../api/payment'
 import { useMember } from '../session'
 
 type Order = { franchiseId: string; requestPrice: number }
+
+function labelsOf(merchants: readonly PublicMembership[]) {
+  const named = (merchant: PublicMembership) => merchant.name ?? `Merchant ${merchant.membershipId}`
+  const shared = (merchant: PublicMembership) => merchants.filter((other) => named(other) === named(merchant)).length > 1
+  return new Map(
+    merchants.map((merchant) => [
+      merchant.membershipId,
+      shared(merchant) ? `${named(merchant)} (ID ${merchant.membershipId})` : named(merchant),
+    ]),
+  )
+}
 
 export function Pay() {
   const { membershipId } = useMember()
@@ -16,8 +27,8 @@ export function Pay() {
   const pending = useRef<(Order & { requestId: string }) | null>(null)
   const merchants = useQuery({ queryKey: ['merchants'], queryFn: findMerchants })
   const offered = (merchants.data ?? []).filter((merchant) => merchant.membershipId !== membershipId)
-  const merchantName = (franchiseId: string) =>
-    offered.find((merchant) => merchant.membershipId === franchiseId)?.name ?? `Merchant ${franchiseId}`
+  const labels = labelsOf(offered)
+  const merchantName = (franchiseId: string) => labels.get(franchiseId) ?? `Merchant ${franchiseId}`
   const pay = useMutation({
     mutationFn: (order: Order) => {
       if (pending.current?.franchiseId !== order.franchiseId || pending.current.requestPrice !== order.requestPrice) {
@@ -58,7 +69,7 @@ export function Pay() {
                 </option>
                 {offered.map((merchant) => (
                   <option key={merchant.membershipId} value={merchant.membershipId}>
-                    {merchant.name ?? `Merchant ${merchant.membershipId}`}
+                    {merchantName(merchant.membershipId)}
                   </option>
                 ))}
               </select>
