@@ -67,3 +67,4 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | 2026-11-29 | [The smoke test of the cluster failed when one call to the rate limit service failed](2026-11-29-smoke-failed-on-one-uncounted-sign-up.md) | [#290](https://github.com/chrysaor/JayPay/issues/290) |
 | 2026-11-29 | [The lockout check of the smoke test failed when Keycloak locked the account early](2026-11-29-lockout-check-slept-instead-of-waiting.md) | [#303](https://github.com/chrysaor/JayPay/issues/303) |
 | 2026-11-29 | [The sign-up limit check of the cluster smoke could straddle the start of a minute](2026-11-29-sign-up-limit-check-straddled-a-minute.md) | [#301](https://github.com/chrysaor/JayPay/issues/301) |
+| 2026-11-29 | [The smoke test failed when the settlement job ran before its repeated payment](2026-11-29-repeated-payment-compared-with-a-settled-one.md) | [#307](https://github.com/chrysaor/JayPay/issues/307) |
