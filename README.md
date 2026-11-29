@@ -86,7 +86,7 @@ The services then call each other over HTTP. Each row is a caller, each column t
 
 ![The calls between services: six callers and the three services they call, with the purpose of every call.](docs/diagrams/service-calls.svg)
 
-[docs/api-contract.md](docs/api-contract.md) lists every endpoint, and `make verify` fails when the code no longer matches it.
+[docs/api-contract.md](docs/api-contract.md) lists every endpoint with the fields and types of its query, request body and response body, and `make verify` fails when the code no longer matches it.
 
 ### Messaging and storage
 
@@ -155,7 +155,7 @@ Every command runs from the repository root. Run `make` to list all of them.
 | `make coverage`, `make scorecard` | Prints the line coverage, or writes [docs/scorecard.md](docs/scorecard.md) |
 | `make scan`, `make scan-images` | Runs the Trivy and gitleaks scans, or the Trivy image scan |
 | `make lock` | Refreshes every `gradle.lockfile` and `frontend/package-lock.json` after a version change |
-| `make contract`, `make diagrams` | Regenerates `docs/api-contract.md` after an intended endpoint change, or `docs/diagrams/*.svg` after a change to the calls, `compose.yaml` or the Kafka and Axon code |
+| `make contract`, `make diagrams` | Regenerates `docs/api-contract.md` after an intended change of an endpoint or of a field it reads or writes, or `docs/diagrams/*.svg` after a change to the calls, `compose.yaml` or the Kafka and Axon code |
 | `make release-branch VERSION=X.Y.Z` | Cuts `release/X.Y.Z` from `origin/develop` |
 
 Docker must be running for `make test` and `make verify`. The terraform, actionlint, Helm, kubeconform, Trivy and gitleaks checks run from images pinned by digest, so you install none of them.
@@ -224,7 +224,7 @@ JayPay is a study project and is not safe to run with real money or real users.
 | --- | --- |
 | [docs/services.md](docs/services.md) | What each service and site does, with its endpoints, data, calls and configuration |
 | [docs/architecture.md](docs/architecture.md) | How the saga top-up runs step by step, and the layers inside a service |
-| [docs/api-contract.md](docs/api-contract.md) | Every HTTP endpoint |
+| [docs/api-contract.md](docs/api-contract.md) | Every HTTP endpoint, with the fields of its requests and responses |
 | [docs/components.md](docs/components.md) | Every component, what it is for and where its version is pinned |
 | [infra/docker/README.md](infra/docker/README.md) | The Compose stack: addresses, staff accounts, environment keys |
 | [deploy/README.md](deploy/README.md) | The Helm charts, the gateway, the network policy, the local cluster and GitOps |

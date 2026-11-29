@@ -77,6 +77,14 @@ dir=$(copy_repo contract)
 echo '| banking-service | GET | /banking/not-in-code |' >>"$dir/docs/api-contract.md"
 expect contract fail "$dir" not-in-code
 
+dir=$(copy_repo contract-field-renamed)
+perl -pi -e 's/^(        String )email,$/${1}mail,/' "$dir/backend/libs/common/src/main/java/com/jaypay/common/membership/MembershipResponse.java"
+expect contract fail "$dir" '+| `mail` | `string` |'
+
+dir=$(copy_repo contract-field-type)
+perl -pi -e 's/(record PayoutDetail\(String paymentId, String merchantId, )long amount\)/${1}String amount)/' "$dir/backend/services/money-service/src/main/java/com/jaypay/money/adapter/in/web/LedgerController.java"
+expect contract fail "$dir" '+| `amount` | `string` |'
+
 dir=$(copy_repo docs-diagram)
 perl -pi -e 's/forwarded when the staff token carries the role/forwarded at once/' "$dir/docs/diagrams/request-path.svg"
 expect docs fail "$dir" "request-path.svg differs from what scripts/check-docs.py draws"
