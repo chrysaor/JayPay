@@ -3,6 +3,7 @@ package com.jaypay.membership.adapter.out.keycloak;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jaypay.common.CommonHttpClient;
 import com.jaypay.common.HttpReply;
 import com.jaypay.membership.domain.AccountOutcomeUnknownException;
@@ -57,21 +58,42 @@ public class KeycloakAccountAdapter implements CustomerAccountPort {
         } catch (UncheckedIOException noAnswer) {
             throw unanswered(noAnswer);
         }
-        if (reply.isSuccessful()) {
-            return;
-        }
-        if (reply.status() == 409) {
-            throw new AccountRefusedException("EMAIL_TAKEN", "An account with this email address exists. Sign in with it.");
-        }
-        if (reply.status() == 400) {
-            throw refusal(reply.body());
-        }
-        throw failure(reply.status(), 401, 403);
+        requireAccepted(reply, "An account with this email address exists. Sign in with it.");
     }
 
     @Override
     public boolean hasAccount(String membershipId) {
         return findAccount(serviceToken(), membershipId).isPresent();
+    }
+
+    @Override
+    public void changeAccount(String membershipId, String email, String name) {
+        String serviceToken = serviceToken();
+        Optional<JsonNode> found = findAccount(serviceToken, membershipId);
+        if (found.isEmpty()) {
+            return;
+        }
+        ObjectNode account = ((ObjectNode) found.get()).put("username", email).put("email", email).put("firstName", name);
+        HttpReply<String> reply;
+        try {
+            reply = commonHttpClient.putWithBearer(usersUrl + "/" + account.path("id").asText(), serviceToken, account);
+        } catch (UncheckedIOException noAnswer) {
+            throw unanswered(noAnswer);
+        }
+        requireAccepted(reply, "Another account has this email address, so nothing changed.");
+    }
+
+    private static void requireAccepted(HttpReply<String> reply, String emailTaken) {
+        if (reply.isSuccessful()) {
+            return;
+        }
+        if (reply.status() == 409) {
+            throw new AccountRefusedException("EMAIL_TAKEN", emailTaken);
+        }
+        if (reply.status() == 400) {
+            throw refusal(reply.body());
+        }
+        throw failure(reply.status(), 401, 403);
     }
 
     private Optional<JsonNode> findAccount(String serviceToken, String membershipId) {

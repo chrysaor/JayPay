@@ -36,6 +36,7 @@ class KeycloakAccountAdapterTest {
     private KeycloakAccountAdapter adapter;
     private final List<String> tokenRequests = new ArrayList<>();
     private final List<String> userRequests = new ArrayList<>();
+    private final List<String> userCalls = new ArrayList<>();
     private final List<String> userAuthorizations = new ArrayList<>();
     private final List<String> lookups = new ArrayList<>();
     private final CountDownLatch release = new CountDownLatch(1);
@@ -60,6 +61,7 @@ class KeycloakAccountAdapterTest {
                 answer(exchange, lookupStatus, lookupAnswer);
                 return;
             }
+            userCalls.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath());
             userRequests.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             if (userAnswersLate) {
                 awaitRelease();
@@ -213,6 +215,57 @@ class KeycloakAccountAdapterTest {
         lookupStatus = 403;
 
         assertThatThrownBy(() -> adapter.hasAccount("42")).isInstanceOf(AccountsRefuseTheServiceException.class);
+    }
+
+    @Test
+    void changesTheEmailUsernameAndNameOfTheAccountThatNamesTheMemberAndKeepsTheRest() {
+        lookupAnswer = "[{\"id\":\"u2\",\"username\":\"kim@example.com\",\"email\":\"kim@example.com\",\"firstName\":\"Kim\","
+                + "\"enabled\":true,\"emailVerified\":false,\"attributes\":{\"membership_id\":[\"42\"]}}]";
+        userStatus = 204;
+
+        adapter.changeAccount("42", "lee@example.com", "Lee");
+
+        assertThat(lookups).containsExactly("briefRepresentation=false&q=membership_id:42");
+        assertThat(userCalls).containsExactly("PUT /admin/realms/customer/users/u2");
+        assertThat(userRequests.getFirst())
+                .contains("\"username\":\"lee@example.com\"")
+                .contains("\"email\":\"lee@example.com\"")
+                .contains("\"firstName\":\"Lee\"")
+                .contains("\"enabled\":true")
+                .contains("\"membership_id\":[\"42\"]");
+    }
+
+    @Test
+    void anEmailThatAnotherAccountHasIsRefusedForAChange() {
+        lookupAnswer = "[{\"id\":\"u2\",\"attributes\":{\"membership_id\":[\"42\"]}}]";
+        userStatus = 409;
+
+        assertThatThrownBy(() -> adapter.changeAccount("42", "lee@example.com", "Lee"))
+                .isInstanceOfSatisfying(AccountRefusedException.class, refused -> assertThat(refused.error()).isEqualTo("EMAIL_TAKEN"));
+    }
+
+    @Test
+    void aMemberWithoutAnAccountHasNoAccountToChange() {
+        adapter.changeAccount("42", "lee@example.com", "Lee");
+
+        assertThat(userCalls).isEmpty();
+    }
+
+    @Test
+    void aChangeThatIsNotAnsweredInTimeMayHaveChangedTheAccount() {
+        lookupAnswer = "[{\"id\":\"u2\",\"attributes\":{\"membership_id\":[\"42\"]}}]";
+        userAnswersLate = true;
+
+        assertThatThrownBy(() -> adapter.changeAccount("42", "lee@example.com", "Lee")).isInstanceOf(AccountOutcomeUnknownException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403})
+    void aChangeThatTheAdminApiRefusesIsARefusalOfTheService(int status) {
+        lookupAnswer = "[{\"id\":\"u2\",\"attributes\":{\"membership_id\":[\"42\"]}}]";
+        userStatus = status;
+
+        assertThatThrownBy(() -> adapter.changeAccount("42", "lee@example.com", "Lee")).isInstanceOf(AccountsRefuseTheServiceException.class);
     }
 
     private void awaitRelease() {

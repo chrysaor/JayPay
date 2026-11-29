@@ -53,11 +53,11 @@ public class CommonHttpClient {
     }
 
     public <T> HttpReply<T> post(String url, Object body, Class<T> responseType) {
-        return send(jsonPost(url, body), JSON.constructType(responseType));
+        return send(jsonRequest(url, "POST", body), JSON.constructType(responseType));
     }
 
     public <T> HttpReply<T> post(String url, Object body, TypeReference<T> responseType) {
-        return send(jsonPost(url, body), JSON.constructType(responseType));
+        return send(jsonRequest(url, "POST", body), JSON.constructType(responseType));
     }
 
     public <T> HttpReply<T> postForm(String url, Map<String, String> form, Class<T> responseType) {
@@ -74,7 +74,11 @@ public class CommonHttpClient {
     }
 
     public HttpReply<String> postWithBearer(String url, String bearerToken, Object body) {
-        return sendWithBearer(jsonPost(url, body), bearerToken);
+        return sendWithBearer(jsonRequest(url, "POST", body), bearerToken);
+    }
+
+    public HttpReply<String> putWithBearer(String url, String bearerToken, Object body) {
+        return sendWithBearer(jsonRequest(url, "PUT", body), bearerToken);
     }
 
     private HttpReply<String> sendWithBearer(HttpRequest.Builder request, String bearerToken) {
@@ -94,11 +98,11 @@ public class CommonHttpClient {
         return HttpRequest.newBuilder(URI.create(url)).timeout(requestTimeout);
     }
 
-    private HttpRequest.Builder jsonPost(String url, Object body) {
+    private HttpRequest.Builder jsonRequest(String url, String method, Object body) {
         try {
             return request(url)
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
+                    .method(method, HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

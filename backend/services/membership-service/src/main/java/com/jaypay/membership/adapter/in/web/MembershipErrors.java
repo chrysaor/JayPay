@@ -33,7 +33,7 @@ class MembershipErrors {
     @ExceptionHandler
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     Error notAvailable(AccountsNotAvailableException notAvailable) {
-        return new Error("ACCOUNTS_NOT_AVAILABLE", "The account could not be created, so nobody was signed up. Send the same request again.");
+        return new Error("ACCOUNTS_NOT_AVAILABLE", "The sign-in service could not be reached, so nothing changed. Send the same request again.");
     }
 
     @ExceptionHandler
