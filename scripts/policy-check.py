@@ -10,6 +10,7 @@ import network_policy
 PROBE = "policy-probe"
 OUTSIDE_NAMESPACE = "jaypay-policy-probe"
 OUTSIDE_LABEL = "frontend-admin"
+STRANGER = f"a pod labelled {OUTSIDE_LABEL} in the namespace {OUTSIDE_NAMESPACE}"
 CONTROL = "127.0.0.1:8079"
 REACH = r'''
 if command -v nc >/dev/null 2>&1; then tool=nc
@@ -100,6 +101,38 @@ def reach(context, namespace, pod, targets):
     return dict(line.rsplit(" ", 1) for line in result.stdout.splitlines() if line.strip())
 
 
+def required_callers(root):
+    apps = os.path.join(root, "frontend", "apps")
+    sites = {f"frontend-{app}" for app in os.listdir(apps) if os.path.isdir(os.path.join(apps, app))}
+    return {PROBE, STRANGER, network_policy.GATEWAY, *sites}
+
+
+def judge(results, targets, allowed, required):
+    failures, opened, refused, tested = [], 0, 0, set()
+    for name, identity, probe, outcome in results:
+        if outcome is None:
+            continue
+        tested.add(name)
+        if probe and outcome.get(CONTROL) != "open":
+            failures.append(f"{name} cannot open its own listener on {CONTROL}, so its refused connections prove nothing")
+        for target, (service, port) in targets.items():
+            want = "open" if (service, port, identity) in allowed else "closed"
+            got = outcome.get(target, "missing")
+            if got != want:
+                failures.append(f"{name} -> {target}: {got}, expected {want}")
+            elif want == "open":
+                opened += 1
+            else:
+                refused += 1
+    present = {name for name, *_ in results}
+    for name in sorted(required - tested):
+        if name in present:
+            failures.append(f"{name} has neither nc nor bash, so the check could not run from it")
+        else:
+            failures.append(f"{name} has no running pod, so the check could not run from it")
+    return failures, opened, refused
+
+
 def main():
     root, rendered, namespace, context = sys.argv[1:5]
     manifests = network_policy.load(rendered)
@@ -123,34 +156,20 @@ def main():
             kubectl(context, "--namespace", probe_namespace, "wait", "--for=condition=Ready", f"pod/{PROBE}", "--timeout=180s")
 
         callers = [(name, namespace, pod, name) for name, pod in sorted(running_pods(context, namespace).items())]
-        callers.append((f"a pod labelled {OUTSIDE_LABEL} in the namespace {OUTSIDE_NAMESPACE}", OUTSIDE_NAMESPACE, PROBE, None))
-        stranger = callers[-1][0]
+        callers.append((STRANGER, OUTSIDE_NAMESPACE, PROBE, None))
         for caller, (caller_namespace, selector) in sorted(outside.items()):
             callers.append((caller, caller_namespace, first_running_pod(context, caller_namespace, selector), caller))
 
-        failures, untestable, opened, refused = [], [], 0, 0
+        results = []
         for name, pod_namespace, pod, identity in callers:
             outcome = reach(context, pod_namespace, pod, [*targets, *([CONTROL] if pod == PROBE else [])])
-            if outcome is None:
-                untestable.append(name)
-                continue
-            if pod == PROBE and outcome.get(CONTROL) != "open":
-                failures.append(f"{name} cannot open its own listener on {CONTROL}, so its refused connections prove nothing")
-            for target, (service, port) in targets.items():
-                want = "open" if (service, port, identity) in allowed else "closed"
-                got = outcome.get(target, "missing")
-                if got != want:
-                    failures.append(f"{name} -> {target}: {got}, expected {want}")
-                elif want == "open":
-                    opened += 1
-                else:
-                    refused += 1
-            print(f"policy-check: {name}: reaches {sorted({service for target, (service, port) in targets.items() if outcome.get(target) == 'open'})}")
-        required = {PROBE, "frontend-web", "frontend-admin", stranger}
-        for name in sorted(required & set(untestable)):
-            failures.append(f"{name} has neither nc nor bash, so the check could not run from it")
+            results.append((name, identity, pod == PROBE, outcome))
+            if outcome is not None:
+                print(f"policy-check: {name}: reaches {sorted({service for target, (service, port) in targets.items() if outcome.get(target) == 'open'})}")
+        untestable = [name for name, _, _, outcome in results if outcome is None]
         if untestable:
             print(f"policy-check: no nc or bash in {', '.join(untestable)}, skipped as callers")
+        failures, opened, refused = judge(results, targets, allowed, required_callers(root))
         for failure in failures:
             print(f"policy-check: {failure}")
         if failures:
