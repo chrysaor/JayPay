@@ -3,7 +3,7 @@ import subprocess
 import sys
 import unittest
 
-from rate_limit import failed_open, verdict
+from rate_limit import failed_open, verdict, wait_for_room
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 SIGN_UP = "httproute/jaypay/web-open-membership/"
@@ -88,6 +88,21 @@ class CommandTest(unittest.TestCase):
         result = self.run_script("verdict", "30", "35", "31", "0", "1")
         self.assertEqual(result.returncode, 0)
         self.assertIn("uncounted", result.stdout)
+
+
+class WaitForRoomTest(unittest.TestCase):
+    def test_starts_at_once_when_the_minute_has_room_left(self):
+        self.assertEqual(wait_for_room(0, 25), 0)
+        self.assertEqual(wait_for_room(35, 25), 0)
+
+    def test_waits_past_the_start_of_the_next_minute_when_it_has_not(self):
+        self.assertEqual(wait_for_room(36, 25), 26)
+        self.assertEqual(wait_for_room(59, 25), 3)
+
+    def test_the_script_prints_the_wait_for_the_current_second(self):
+        result = subprocess.run([sys.executable, os.path.join(SCRIPTS, "rate_limit.py"), "wait", "25"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn(int(result.stdout), range(0, 28))
 
 
 if __name__ == "__main__":

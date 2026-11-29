@@ -1226,7 +1226,10 @@ sign_in_limit=$(sed -n 's/^    signIn: { requests: \([0-9]*\), unit: Minute }$/\
 limited_after=
 sign_ups=$((sign_in_limit + 5))
 failed_open_before=
-[ "$stack" != kubernetes ] || failed_open_before=$(sign_ups_failed_open)
+if [ "$stack" = kubernetes ]; then
+  sleep "$(python3 "$root/scripts/rate_limit.py" wait 25)"
+  failed_open_before=$(sign_ups_failed_open)
+fi
 for attempt in $(seq 1 "$sign_ups"); do
   call POST "$web/api/membership/memberships" "$(hex 16)" '{"name":"Smoke Limit","email":"smoke-limit-'$run'@example.com","address":"'$region'","corp":false}'
   case "$http_status" in
