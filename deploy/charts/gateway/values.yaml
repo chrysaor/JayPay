@@ -13,6 +13,7 @@ listeners:
   partner: 8094
 backendPort: 8080
 connectTimeout: 5s
+dns: {}
 staff:
   issuer: ""
   jwksUri: ""

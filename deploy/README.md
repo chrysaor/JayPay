@@ -153,6 +153,7 @@ It comes in two parts, like Argo CD and the workloads:
 | `customerSite` | The site, the realm, the claim and the header of the member id, the header that marks a request of the site, the Keycloak paths, the services by their `/api/<name>` prefix, one route per method and path with an optional `limit`, and the `limits` by name as requests per unit. `all` covers every route and, with a count of its own, the Keycloak paths, and another name covers the routes that carry it. |
 | `adminConsole` | The site, the Keycloak paths, the services by their `/api/<name>` prefix, and one route per method and path with the lowest role that may call it. |
 | `backendPort`, `connectTimeout` | The port of every backend and the time the proxy waits for a connection. |
+| `dns` | How often the proxy looks up the address of a backend again, as the `dns` of a `BackendTrafficPolicy` on the Gateway that every other `BackendTrafficPolicy` merges with. Empty by default, which keeps the lifetime of the DNS answer. The Compose render sets one second and ignores the lifetime, because the DNS of Docker gives 600 seconds and a recreated container gets a new address. In the cluster a backend name is a Service, whose address stays. |
 | `replicas` | The number of Envoy proxies, 1 by default. |
 | `resources` | Requests and limits of the Envoy container. |
 
