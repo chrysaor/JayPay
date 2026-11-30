@@ -65,8 +65,9 @@ The `values.yaml` of each chart lists every key with its default, and `values.sc
 
 | Key | Chart | Meaning |
 | --- | --- | --- |
-| `image.registry` | both | Registry and owner. The image is `<registry>/jaypay-<release>:<tag>`. The default is `ghcr.io/chrysaor`. |
+| `image.registry` | both | Registry and owner. The image is `<registry>/jaypay-<release>:<tag>@<digest>`, or `<registry>/jaypay-<release>:<tag>` with `pullPolicy: Never`. The default is `ghcr.io/chrysaor`. |
 | `image.tag` | both | No default. The environment sets it. It must be a release tag such as `v0.2.0` or a release candidate tag such as `0.2.0-rc.1a2b3c4`, the two forms that `release.yml` publishes. The one exception is `working-tree`, which the schema accepts only together with `pullPolicy: Never`. |
+| `image.digests` | both | The digest of the image list of each workload, by release name, such as `membership-service: sha256:...`. Required for every image a node pulls, because a tag can later name another image, and refused with `pullPolicy: Never`. Decision [0068](../docs/decisions/0068-promotion-pins-digests-and-records-their-checks.md). |
 | `image.pullPolicy` | both | `IfNotPresent` by default. `Never` means the image is already on the node and no registry serves it. The gate allows `Never` only in an environment that Argo CD reads from the local mirror, and `make k8s-up` refuses it in the [environment repository](#the-environment-repository). |
 | `replicas` | both | 1 by default. |
 | `env` | spring-service | Plain environment variables, by name. |
@@ -233,7 +234,7 @@ The comparison checks the facts that break a workload when they drift. It leaves
 - Every environment denies ingress by default, and its NetworkPolicies admit exactly the calls that its workloads make. See [Network policy](#network-policy).
 - Compose publishes each listener port of the gateway on the same port and no other, and the site addresses name those ports: `CUSTOMER_SITE_URL`, `KC_HOSTNAME` and `PARTNER_SITE_URL` of Keycloak in Compose and in `deploy/envs/development`, and `jayPayUrl` in `frontend/apps/partner/src/keycloak.ts`.
 
-`make verify-selftest` plants a field Kubernetes does not know, a `latest` tag, `Never` in a second environment, a dependency image that differs from Compose, a missing dependency file, a missing workload, a missing variable, a rendered Secret, a field the ApplicationSet does not know, with and without an environment repository, a wrong checksum of the Argo CD install, a repo server patch that matches nothing, a wrong checksum of the Envoy Gateway install, a rate limit image that differs from the install, a rate limit image without its digest, a field the Gateway does not know, a route with a limit that has no definition, a limit that a query string escapes, a dependency whose pods do not restart when its files change, a Collector image that differs from its Dockerfile, an alert rule that misses the first failed call to the rate limit service, a policy that admits a call nobody makes, a policy that lets a site reach a management port, a call that no policy admits, a default policy that selects nothing, a call to a port the Service does not expose, a site address and a published gateway port that differ from the listeners, and checks that the step fails on each one.
+`make verify-selftest` plants a field Kubernetes does not know, a `latest` tag, a registry image without its digest, `Never` in a second environment, a dependency image that differs from Compose, a missing dependency file, a missing workload, a missing variable, a rendered Secret, a field the ApplicationSet does not know, with and without an environment repository, a wrong checksum of the Argo CD install, a repo server patch that matches nothing, a wrong checksum of the Envoy Gateway install, a rate limit image that differs from the install, a rate limit image without its digest, a field the Gateway does not know, a route with a limit that has no definition, a limit that a query string escapes, a dependency whose pods do not restart when its files change, a Collector image that differs from its Dockerfile, an alert rule that misses the first failed call to the rate limit service, a policy that admits a call nobody makes, a policy that lets a site reach a management port, a call that no policy admits, a default policy that selects nothing, a call to a port the Service does not expose, a site address and a published gateway port that differ from the listeners, and checks that the step fails on each one.
 
 ## Local cluster
 
@@ -293,15 +294,25 @@ The repository has a directory per environment with the files of `deploy/envs/<e
 ```
 staging/
   charts.yaml              chartRevision: the full commit of this repository whose charts staging runs
-  spring-service.yaml      image.tag of the eight services
-  frontend.yaml            image.tag of the three sites
+  spring-service.yaml      image.tag and image.digests of the eight services
+  frontend.yaml            image.tag and image.digests of the three sites
   dependency.yaml, gateway.yaml, network-policy.yaml
   spring-service/, frontend/, dependency/, gateway/, network-policy/
 production/
   the same files
 ```
 
-The version of an environment is three values: `chartRevision` in `charts.yaml` and `image.tag` in `spring-service.yaml` and `frontend.yaml`. The tag is a release `vX.Y.Z` or a candidate `X.Y.Z-rc.<sha>` from `ghcr.io/chrysaor`, which the node pulls with `IfNotPresent`. The chart revision is a full commit, because a tag or a branch can move. It is normally the commit the images were built from. It can differ when the charts of that commit no longer fit the cluster, as for the 0.8.0 images, whose charts predate the namespace `platform`. The other values differ between the environments in their namespace only, such as the `jwksUri` of the gateway and `OTEL_RESOURCE_ATTRIBUTES`.
+The version of an environment is `chartRevision` in `charts.yaml` and the `image` map of `spring-service.yaml` and `frontend.yaml`:
+
+```yaml
+image:
+  tag: 0.9.0-rc.1a2b3c4
+  digests:
+    banking-service: sha256:6bcf69b6...
+    membership-service: sha256:f4a27a88...
+```
+
+The node pulls `ghcr.io/chrysaor/jaypay-<workload>:<tag>@<digest>` with `IfNotPresent`, which is the digest of the image list of `linux/amd64` and `linux/arm64`, so each node takes the image of its architecture. The tag is a release `vX.Y.Z` or a candidate `X.Y.Z-rc.<sha>` and only names the version for a person and for the promotion tool. The chart revision is a full commit, because a tag or a branch can move. It is the commit the images were built from, unless the charts of that commit no longer fit, as for the 0.8.0 candidates, whose charts predate the namespace `platform` and `image.digests`. The other values differ between the environments in their namespace only, such as the `jwksUri` of the gateway and `OTEL_RESOURCE_ATTRIBUTES`.
 
 `make k8s-up` connects the cluster when both variables are set, and fails when only one is:
 
@@ -311,7 +322,7 @@ export K8S_ENV_REPO_KEY=<path of the private key of its read-only deploy key>
 make k8s-up
 ```
 
-- It clones `environmentRevision` of the repository into `build/k8s/environments/<env>` with that key. An environment whose directory the repository lacks keeps reading the local mirror. It fails when `charts.yaml` sets no full commit, or when a file sets `pullPolicy: Never` or the tag `working-tree`.
+- It clones `environmentRevision` of the repository into `build/k8s/environments/<env>` with that key. An environment whose directory the repository lacks keeps reading the local mirror. It fails when `charts.yaml` sets no full commit, when a file sets `pullPolicy: Never` or the tag `working-tree`, or when `spring-service.yaml` or `frontend.yaml` has no digest for a workload of the environment.
 - It creates the Argo CD repository Secret `environment-repository` in the namespace `argocd` with `kubectl create secret --from-file`, so the key goes from its file to the cluster and is never printed. Without the variables it deletes that Secret. The `argocd-ssh-known-hosts-cm` of the pinned install already holds the host keys of `github.com`, the same three that `https://api.github.com/meta` lists.
 - It renders the `gitops` chart of the environment with `environmentRepoURL`. The ApplicationSet then combines `<env>/charts.yaml` with every `<env>/*/*.yaml` of the repository in a matrix generator. Each Application has two sources: the chart of `chartRepoURL` at `chartRevision`, and the environment repository as `$values`, which gives the two values files. The AppProject allows those two repositories only.
 - It waits until every Application of the environment is synced to `chartRevision` and to the head of the branch, and healthy.
@@ -320,21 +331,24 @@ make k8s-up
 
 #### Deploy, promote and roll back
 
-A person changes a version with a pull request in the environment repository. Argo CD polls the repository every 20 seconds.
+A person changes a version with a pull request in the environment repository. Two targets of this repository write the change into a clone of it and the body of the pull request, and never commit, push or open anything. Argo CD polls the repository every 20 seconds.
 
-Deploy a version to `staging`:
+Deploy a release candidate to `staging`:
 
 ```sh
-git clone git@github.com:<owner>/<environment-repository>.git environments && cd environments
-git switch -c staging-v0.8.0
-perl -pi -e 's/^  tag: .*/  tag: v0.8.0/' staging/spring-service.yaml staging/frontend.yaml
-git commit -am "Deploy v0.8.0 to staging"
-git push -u origin HEAD
-gh pr create --fill
-gh pr merge --merge --delete-branch
+git clone git@github.com:<owner>/<environment-repository>.git ../environments
+git -C ../environments switch -c staging-0.9.0-rc.1a2b3c4
+make deploy-staging ENV_REPO_DIR=../environments FROM=0.9.0-rc.1a2b3c4
+git -C ../environments diff
+git -C ../environments commit -am "Deploy 0.9.0-rc.1a2b3c4 to staging"
+git -C ../environments push -u origin HEAD
+(cd ../environments && gh pr create --title "Deploy 0.9.0-rc.1a2b3c4 to staging" --body-file "$OLDPWD/build/promotion/staging.md")
+(cd ../environments && gh pr merge --merge --delete-branch)
 ```
 
-Then, in this repository with the two variables set, wait until `staging` runs it and test it:
+`make deploy-staging` reads the digest of the image list of every workload of `staging` from the registry, anonymously, and fails before it writes anything when one is missing. It sets `image.tag` and `image.digests` in `staging/spring-service.yaml` and `staging/frontend.yaml`, and `chartRevision` to the commit the candidate was built from, or to `CHART_REVISION` when that is set. It then writes `build/promotion/staging.md`, which lists each image with its digest and platforms and links each step of the newest `release.yml` run of that commit that ran `make verify`, `make scan-images`, `make smoke`, `make e2e` or `make push-manifest`, with its result. It needs `gh` signed in to read the runs. The body starts with `Not checked` when that run is missing or failed, a check has no step or one that did not pass, the charts are not of the commit that built the images, or the tag now names another digest. The change is written anyway, so the reviewer of the pull request sees it and decides. Read that section before you merge.
+
+After the merge, in this repository with the two variables set, wait until `staging` runs it and test it:
 
 ```sh
 K8S_SMOKE_ENVS=staging make k8s-smoke
@@ -342,28 +356,30 @@ KUBECONFIG=build/k8s/kubeconfig kubectl --namespace staging get deployments \
   --output jsonpath='{range .items[*]}{.metadata.name} {.spec.template.spec.containers[0].image}{"\n"}{end}'
 ```
 
-Promote what `staging` runs to `production` with a pull request that copies the three values:
+Promote what `staging` runs to `production` with a pull request that copies the chart revision, the tag and the digests:
 
 ```sh
-git switch main && git pull --ff-only && git switch -c production-v0.8.0
-cp staging/charts.yaml production/charts.yaml
-tag=$(sed -n 's/^  tag: *//p' staging/spring-service.yaml)
-perl -pi -e "s/^  tag: .*/  tag: $tag/" production/spring-service.yaml production/frontend.yaml
-git diff --stat
-git commit -am "Promote $tag to production"
-git push -u origin HEAD
-gh pr create --fill
-gh pr merge --merge --delete-branch
+git -C ../environments switch main && git -C ../environments pull --ff-only
+git -C ../environments switch -c production-0.9.0-rc.1a2b3c4
+make promote-production ENV_REPO_DIR=../environments
+git -C ../environments diff --stat
+git -C ../environments commit -am "Promote 0.9.0-rc.1a2b3c4 to production"
+git -C ../environments push -u origin HEAD
+(cd ../environments && gh pr create --title "Promote 0.9.0-rc.1a2b3c4 to production" --body-file "$OLDPWD/build/promotion/production.md")
+(cd ../environments && gh pr merge --merge --delete-branch)
 ```
+
+`make promote-production` fails when `staging` pins no digest for a workload of `production`, and writes `build/promotion/production.md` from the same release run.
 
 Roll back with a pull request that reverts the merge commit of the deployment:
 
 ```sh
-git switch main && git pull --ff-only && git switch -c revert-staging-v0.8.0
-git revert --no-edit -m 1 <merge commit of the deployment>
-git push -u origin HEAD
-gh pr create --fill
-gh pr merge --merge --delete-branch
+git -C ../environments switch main && git -C ../environments pull --ff-only
+git -C ../environments switch -c revert-staging-0.9.0-rc.1a2b3c4
+git -C ../environments revert --no-edit -m 1 <merge commit of the deployment>
+git -C ../environments push -u origin HEAD
+(cd ../environments && gh pr create --fill)
+(cd ../environments && gh pr merge --merge --delete-branch)
 K8S_SMOKE_ENVS=staging make k8s-smoke
 ```
 
