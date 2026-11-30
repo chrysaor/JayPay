@@ -4,6 +4,10 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ## [Unreleased]
 
+### Fixed
+
+- The trace picker of the Grafana dashboard `traces` no longer lists a settlement run when the clocks of two services disagree. It decides by which spans have no parent in the trace instead of by which span started first ([#352](https://github.com/chrysaor/JayPay/issues/352))
+
 ## [0.8.0] - 2026-11-30
 
 ### Added
