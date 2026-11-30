@@ -62,8 +62,12 @@ public class SettlementService implements SettlementUseCase, FinishSettlementUse
             return;
         }
         Optional<Reconciliation> reconciliation = moneyPort.reconcile();
-        if (reconciliation.filter(Reconciliation::balanced).isEmpty()) {
-            String reason = reconciliation.map(Reconciliation::problem).orElse(Reconciliation.UNREAD);
+        if (reconciliation.isEmpty()) {
+            log.warn("Settlement pays nothing out in this run, because {}", Reconciliation.UNREAD);
+            return;
+        }
+        if (!reconciliation.get().balanced()) {
+            String reason = reconciliation.get().problem();
             log.error("Settlement pays nothing out until an admin lifts the payout stop, because {}", reason);
             payoutStopPort.stop(reason);
             return;
