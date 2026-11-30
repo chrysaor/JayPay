@@ -202,8 +202,17 @@ environment_git() {
   GIT_SSH_COMMAND="ssh -i $(printf %q "$K8S_ENV_REPO_KEY") -o IdentitiesOnly=yes -o BatchMode=yes" git "$@"
 }
 
+unpinned_workloads() {
+  local file name
+  for file in "$1/$2"/*.yaml; do
+    [ -e "$file" ] || continue
+    name=$(basename "$file" .yaml)
+    grep -Eqx "    $name: sha256:[0-9a-f]{64}" "$1/$2.yaml" 2>/dev/null || printf '%s ' "$name"
+  done
+}
+
 read_environment_repository() {
-  local env clone branch unpulled readers=()
+  local env clone branch unpulled unpinned chart readers=()
   repository_envs=()
   [ -n "${K8S_ENV_REPO:-}${K8S_ENV_REPO_KEY:-}" ] || return 0
   [ -n "${K8S_ENV_REPO:-}" ] && [ -n "${K8S_ENV_REPO_KEY:-}" ] ||
@@ -225,6 +234,10 @@ read_environment_repository() {
       fail "$env/charts.yaml of $K8S_ENV_REPO must set chartRevision to the full commit of $(env_setting "$env" chartRepoURL) whose charts $env runs"
     unpulled=$(cd "$clone" && grep -rlE "^ *(pullPolicy: *Never|tag: *working-tree) *$" "$env" | tr '\n' ' ' || true)
     [ -z "$unpulled" ] || fail "${unpulled% } of $K8S_ENV_REPO name an image that only make k8s-up loads, set a released tag and leave pullPolicy out"
+    for chart in spring-service frontend; do
+      unpinned=$(unpinned_workloads "$clone/$env" "$chart")
+      [ -z "$unpinned" ] || fail "$env/$chart.yaml of $K8S_ENV_REPO pins no digest of ${unpinned% }, which make deploy-staging and make promote-production write"
+    done
     repository_envs+=("$env")
     log "$env reads $K8S_ENV_REPO at $(git -C "$clone" rev-parse --short=12 HEAD) and the charts at $(chart_revision "$env" | cut -c1-12)"
   done

@@ -1,6 +1,7 @@
 image:
   registry: ghcr.io/chrysaor
   tag: ""
+  digests: {}
   pullPolicy: IfNotPresent
 replicas: 1
 resources:

@@ -10,6 +10,7 @@ import uuid
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHART_REVISION = "3d04049" + "0" * 33
 PLANTED_CONTENT = uuid.uuid4().hex
+DIGEST = "sha256:" + "4" * 64
 
 KUBECTL = """#!/usr/bin/env bash
 echo "kubectl $*" >>"$FAKE_STATE/calls"
@@ -50,7 +51,8 @@ class EnvironmentRepository(unittest.TestCase):
         self.environments.mkdir()
         git(self.environments, "init", "--quiet", "--initial-branch", "main")
         self.write("staging/charts.yaml", f"chartRevision: {CHART_REVISION}\n")
-        self.write("staging/spring-service.yaml", "image:\n  tag: 0.8.0-rc.2c97a3a\n")
+        self.write("staging/spring-service.yaml",
+                   f"image:\n  tag: 0.8.0-rc.2c97a3a\n  digests:\n    membership-service: {DIGEST}\n")
         self.write("staging/spring-service/membership-service.yaml", "env:\n  SPRING_CLOUD_VAULT_HOST: vault\n")
 
     def write(self, path, content):
@@ -120,6 +122,17 @@ class EnvironmentRepository(unittest.TestCase):
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("staging/frontend.yaml", result.stderr)
+
+    def test_a_workload_whose_image_has_no_digest_fails(self):
+        self.write("staging/spring-service/payment-service.yaml", "replicas: 1\n")
+
+        result, calls = self.connected()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("staging/spring-service.yaml", result.stderr)
+        self.assertIn("payment-service", result.stderr)
+        self.assertNotIn("membership-service", result.stderr)
+        self.assertNotIn("docker", calls)
 
     def test_a_chart_revision_that_is_not_a_full_commit_fails(self):
         self.write("staging/charts.yaml", "chartRevision: v0.8.0\n")
