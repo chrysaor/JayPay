@@ -22,10 +22,10 @@ env:
   KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
   KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
   KAFKA_LOG_DIRS: /var/lib/kafka/data
-  KAFKA_HEAP_OPTS: -Xms384m -Xmx384m
+  KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
 resources:
   requests:
     cpu: 100m
-    memory: 768Mi
+    memory: 448Mi
   limits:
-    memory: 768Mi
+    memory: 512Mi

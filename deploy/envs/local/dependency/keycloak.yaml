@@ -29,7 +29,7 @@ secretEnv:
 resources:
   requests:
     cpu: 100m
-    memory: 768Mi
+    memory: 576Mi
   limits:
     memory: 768Mi
 realmConfig:
