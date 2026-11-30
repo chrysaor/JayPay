@@ -216,3 +216,30 @@ tests:
       - eval_time: 25m
         alertname: LedgerNotReconciled
         exp_alerts: []
+
+  - name: an item in the bank transfer clearing account older than an hour raises the alert
+    interval: 1m
+    input_series:
+      - series: 'jaypay_ledger_clearing_oldest_item_age_seconds{account="BANK_TRANSFER_CLEARING", instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '3000+60x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: BankTransferNotConfirmed
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: BankTransferNotConfirmed
+        exp_alerts:
+          - exp_annotations:
+              summary: A payout or a bank transfer has waited 1h 1m 0s for the bank to confirm it, so nobody knows whether the money left
+
+  - name: an old item in the direct top-up clearing account raises no alert
+    interval: 1m
+    input_series:
+      - series: 'jaypay_ledger_clearing_oldest_item_age_seconds{account="DIRECT_TOP_UP_CLEARING", instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '86400+60x20'
+      - series: 'jaypay_ledger_clearing_oldest_item_age_seconds{account="BANK_TRANSFER_CLEARING", instance="money-service:9080", job="jaypay", service="money-service"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: BankTransferNotConfirmed
+        exp_alerts: []
