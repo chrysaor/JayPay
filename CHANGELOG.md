@@ -13,6 +13,7 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ### Fixed
 
+- The panel of scrape targets on the Grafana service overview counts the targets that are down and is green at zero. It compared the targets that are up with a fixed 10, so it was red with all 8 targets of one environment up ([#357](https://github.com/chrysaor/JayPay/issues/357))
 - The trace picker of the Grafana dashboard `traces` no longer lists a settlement run when the clocks of two services disagree. It decides by which spans have no parent in the trace instead of by which span started first ([#352](https://github.com/chrysaor/JayPay/issues/352))
 
 ## [0.8.0] - 2026-11-30
