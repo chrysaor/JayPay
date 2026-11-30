@@ -4,6 +4,8 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-30
+
 ### Added
 
 - Prometheus raises `BankTransferNotConfirmed` while a payout or a bank transfer has waited more than an hour for the bank to confirm it ([#341](https://github.com/chrysaor/JayPay/issues/341))
