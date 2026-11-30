@@ -527,12 +527,6 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/event_flow
     depends_on: *jpa-service-depends-on
 
-  logging-consumer:
-    <<: *service
-    image: jaypay/logging-consumer
-    mem_limit: 384m
-    environment: *service-env
-
   frontend-web:
     image: jaypay/frontend-web
     <<: *hardened

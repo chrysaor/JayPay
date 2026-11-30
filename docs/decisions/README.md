@@ -93,6 +93,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0057](0057-ledger-clearing-accounts.md) | The ledger keeps money the bank has not confirmed in two clearing accounts | 0.8.0 (unreleased) | accepted | [#310](https://github.com/chrysaor/JayPay/issues/310) |
 | [0058](0058-ledger-reconciled-on-a-schedule-for-its-alerts.md) | money-service reconciles the ledger every minute, and Prometheus raises an alert when it is off or stops | 0.8.0 (unreleased) | accepted | [#311](https://github.com/chrysaor/JayPay/issues/311) |
 | [0059](0059-endpoint-contract-records-fields.md) | The endpoint contract records the fields of every request and response, read from the Java sources | 0.8.0 (unreleased) | accepted | [#321](https://github.com/chrysaor/JayPay/issues/321) |
+| [0060](0060-logging-consumer-and-the-log-topic-removed.md) | logging-consumer, the log topic and the aspect that wrote it are removed | 0.8.0 (unreleased) | accepted | [#165](https://github.com/chrysaor/JayPay/issues/165) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 

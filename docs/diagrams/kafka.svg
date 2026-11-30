@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 836 708" width="836" height="708" role="img" aria-labelledby="title desc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 836 276" width="836" height="276" role="img" aria-labelledby="title desc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
 <title id="title">JayPay Kafka topics</title>
-<desc id="desc">banking-service, membership-service, money-service, payment-service, remittance-service write one record for each flow step to jaypay.flow.events, which event-flow-service reads. banking-service, event-flow-service, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service write one record for each web request to jaypay.logging.out.stdout, which logging-consumer reads.</desc>
+<desc id="desc">banking-service, membership-service, money-service, payment-service, remittance-service write one record for each flow step to jaypay.flow.events, which event-flow-service reads.</desc>
 <style>
 .bg{fill:#ffffff}
 .box{fill:#f6f8fa;stroke:#8c959f;stroke-width:1.2}
@@ -25,7 +25,7 @@
 .green{stroke:#3fb950}.greenf{fill:#3fb950}.greenbox{fill:#04260f;stroke:#3fb950}
 .gray{stroke:#8b949e}.grayf{fill:#9198a1}}
 </style>
-<rect class="bg" x="0" y="0" width="836" height="708" rx="12"/>
+<rect class="bg" x="0" y="0" width="836" height="276" rx="12"/>
 <rect class="box" x="16" y="24" width="210" height="36" rx="8"/>
 <text class="t" x="121" y="46">banking-service</text>
 <path class="purple" d="M226 42 H263"/>
@@ -50,37 +50,4 @@
 <rect class="box" x="640" y="120" width="180" height="36" rx="8"/>
 <text class="t" x="730" y="142">event-flow-service</text>
 <text class="l purplef" text-anchor="middle" x="425" y="114">one record for each flow step</text>
-<rect class="box" x="16" y="312" width="210" height="36" rx="8"/>
-<text class="t" x="121" y="334">banking-service</text>
-<path class="purple" d="M226 330 H263"/>
-<rect class="box" x="16" y="360" width="210" height="36" rx="8"/>
-<text class="t" x="121" y="382">event-flow-service</text>
-<path class="purple" d="M226 378 H263"/>
-<rect class="box" x="16" y="408" width="210" height="36" rx="8"/>
-<text class="t" x="121" y="430">membership-service</text>
-<path class="purple" d="M226 426 H263"/>
-<rect class="box" x="16" y="456" width="210" height="36" rx="8"/>
-<text class="t" x="121" y="478">money-aggregation-service</text>
-<rect class="box" x="16" y="504" width="210" height="36" rx="8"/>
-<text class="t" x="121" y="526">money-query-service</text>
-<path class="purple" d="M226 522 H263"/>
-<rect class="box" x="16" y="552" width="210" height="36" rx="8"/>
-<text class="t" x="121" y="574">money-service</text>
-<path class="purple" d="M226 570 H263"/>
-<rect class="box" x="16" y="600" width="210" height="36" rx="8"/>
-<text class="t" x="121" y="622">payment-service</text>
-<path class="purple" d="M226 618 H263"/>
-<rect class="box" x="16" y="648" width="210" height="36" rx="8"/>
-<text class="t" x="121" y="670">remittance-service</text>
-<path class="purple" d="M226 666 H263"/>
-<path class="purple" d="M263 330 V666"/>
-<path class="purple" d="M226 474 H300"/>
-<path class="purplef" d="M292 469 L292 479 L300 474 Z"/>
-<rect class="purplebox" x="300" y="456" width="250" height="36" rx="18"/>
-<text class="t" x="425" y="478">jaypay.logging.out.stdout</text>
-<path class="purple" d="M550 474 H640"/>
-<path class="purplef" d="M632 469 L632 479 L640 474 Z"/>
-<rect class="box" x="640" y="456" width="180" height="36" rx="8"/>
-<text class="t" x="730" y="478">logging-consumer</text>
-<text class="l purplef" text-anchor="middle" x="425" y="450">one record for each web request</text>
 </svg>

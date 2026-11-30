@@ -1,12 +1,12 @@
 # Services
 
-This page describes each of the nine Spring Boot services in `backend/services` the three nginx sites in `frontend/apps` and the gateway. The values in each table come from `infra/docker/compose.yaml`, `deploy/envs/local/network-policy/calls.yaml`, the service's `application.yml` and its code. `make verify` compares the host port, the memory limit and the HTTP calls of every table with those files. Every service also listens on the management port 9080, set once in `backend/libs/common/src/main/resources/jaypay-common.yml`, for health, the liveness and readiness probes and the Prometheus metrics. No host port publishes it, and in the cluster only Prometheus reaches it. The host port serves neither Actuator nor the OpenAPI pages, which springdoc serves only under the Spring profile `local`.
+This page describes each of the eight Spring Boot services in `backend/services` the three nginx sites in `frontend/apps` and the gateway. The values in each table come from `infra/docker/compose.yaml`, `deploy/envs/local/network-policy/calls.yaml`, the service's `application.yml` and its code. `make verify` compares the host port, the memory limit and the HTTP calls of every table with those files. Every service also listens on the management port 9080, set once in `backend/libs/common/src/main/resources/jaypay-common.yml`, for health, the liveness and readiness probes and the Prometheus metrics. No host port publishes it, and in the cluster only Prometheus reaches it. The host port serves neither Actuator nor the OpenAPI pages, which springdoc serves only under the Spring profile `local`.
 
 The services that use PostgreSQL get their tables from Flyway when they start, from the migrations in `src/main/resources/db/migration` of each service, and Hibernate only checks that the entities match them (`ddl-auto: validate`), both set once in `jaypay-common.yml`. A database that 0.7.0 made without Flyway is taken over at version 1 and gets only the later migrations. No migration puts a check on an enum column, so the database takes any status value and only the code checks it. Checks named on an entity, such as the `wallet` balance and the `payment` fee, stay. See decision [0048](decisions/0048-flyway-changes-the-schema-when-a-service-starts.md) and the rules in [CONTRIBUTING.md](../CONTRIBUTING.md#migrations).
 
 Each of these services keeps a fixed pool of three connections, set once as `spring.datasource.hikari.maximum-pool-size` in `jaypay-common.yml`, and Keycloak keeps up to ten. An idle connection costs PostgreSQL about 1.8 MiB, so the eight services and Keycloak hold about 34 connections at most. With the Hikari default of ten each, the nine services of that time held 93 and filled the 256 MiB limit the postgres container had then. `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE` changes the pool of one service without a new image. The limit is 512 MiB, so the shared buffers can fill with data and leave more than half of it free. `make smoke` fails when PostgreSQL uses more than 80% of its memory limit. See decisions [0033](decisions/0033-three-postgres-connections-per-service.md) and [0034](decisions/0034-postgres-memory-limit-of-512-mib.md).
 
-Every service but logging-consumer sends to Kafka from the request thread, so it gets ready for that before it opens its ports: `KafkaWarmUp` in `backend/libs/common` reads the Kafka cluster ID, which the send observation tags each record with, and creates the producer with the partitions of `jaypay.logging.out.stdout` and `jaypay.flow.events`. On a broker that answers, this takes under half a second, and the first request then answers in milliseconds. While Kafka does not answer, the service starts anyway, at most 9 seconds later: reading the cluster ID gives up after 5 seconds, set as `spring.kafka.admin.properties` in `jaypay-common.yml`, and each topic after `max.block.ms`, 2 seconds. The send observation then goes without the cluster ID and Spring Kafka reads it again, on whichever thread sends, at most once every 5 minutes. A send while the broker does not answer still waits up to `max.block.ms` for the partitions of its topic.
+money-service, remittance-service and payment-service send flow steps to Kafka from the request thread, so every service that scans `backend/libs/common` gets ready for that before it opens its ports: `KafkaWarmUp` reads the Kafka cluster ID, which the send observation tags each record with, and creates the producer with the partitions of `jaypay.flow.events`. On a broker that answers, this takes under half a second, and the first request then answers in milliseconds. While Kafka does not answer, the service starts anyway, at most 7 seconds later: reading the cluster ID gives up after 5 seconds, set as `spring.kafka.admin.properties` in `jaypay-common.yml`, and the topic after `max.block.ms`, 2 seconds. The send observation then goes without the cluster ID and Spring Kafka reads it again, on whichever thread sends, at most once every 5 minutes. A send while the broker does not answer still waits up to `max.block.ms` for the partitions of its topic.
 
 ## Log levels
 
@@ -34,7 +34,7 @@ Members of the customer site: sign up, look-up, edits and the customer tokens.
 | Database | PostgreSQL `membership`, table `membership` |
 | Calls | none |
 | Called by | `banking-service`, `money-service`, `remittance-service`, `payment-service`, `money-aggregation-service`, `money-query-service`, `gateway` |
-| Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a saga top-up |
+| Kafka | Produces `jaypay.flow.events`, one record for each step of a saga top-up |
 | Axon | Command handler `CheckMembershipHandler` for `CheckMembershipCommand`, publishing `CheckedMembershipEvent` |
 | Other stores | Vault, KV version 2 mount `kv-v1/data/encrypt`, secret `dbkey`, field `key`, read once at startup |
 | Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_CLOUD_VAULT_TOKEN`, `SPRING_CLOUD_VAULT_SCHEME`, `SPRING_CLOUD_VAULT_HOST`, `SPRING_CLOUD_VAULT_PORT`, `CUSTOMER_ACCOUNTS_URL`, `CUSTOMER_ACCOUNTS_REALM`, `CUSTOMER_ACCOUNTS_CLIENT_ID`, `CUSTOMER_ACCOUNTS_CLIENT_SECRET`. Secrets are `SPRING_DATASOURCE_PASSWORD`, `SPRING_CLOUD_VAULT_TOKEN`, which is `VAULT_MEMBERSHIP_TOKEN` and may only read `dbkey`, and `CUSTOMER_ACCOUNTS_CLIENT_SECRET`. |
@@ -86,7 +86,7 @@ Registered bank accounts and firm banking requests against a fake bank.
 | Database | PostgreSQL `banking`, tables `registered_bank_account` and `bank_transfer` |
 | Calls | `membership-service` |
 | Called by | `money-service`, `payment-service`, `remittance-service`, `gateway` |
-| Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a saga top-up |
+| Kafka | Produces `jaypay.flow.events`, one record for each step of a saga top-up |
 | Axon | Aggregates `RegisteredBankAccountAggregate` and `FirmBankingRequestAggregate`. Command handlers for `CreateRegisteredBankAccountCommand`, `CheckRegisteredBankAccountCommand`, `RequestFirmBankingCommand` and `RollbackFirmBankingRequestCommand`. Applies `CreateRegisteredBankAccountEvent`, `CheckedRegisteredBankAccountEvent`, `RequestFirmBankingFinishedEvent`, `RollbackFirmBankingFinishedEvent`, `RollbackFirmBankingUnconfirmedEvent` and `RollbackFirmBankingRefusedEvent`. |
 | Other stores | none |
 | Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SERVICE_MEMBERSHIP_URL`. The secret is `SPRING_DATASOURCE_PASSWORD`. |
@@ -132,7 +132,7 @@ Wallet balances, the two ways to top a wallet up, and the ledger of every change
 | Database | PostgreSQL `money`, tables `wallet`, `wallet_change`, `ledger_entry` and `ledger_line` |
 | Calls | `membership-service`, `banking-service` |
 | Called by | `remittance-service`, `payment-service`, `money-aggregation-service`, `gateway` |
-| Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a saga top-up |
+| Kafka | Produces `jaypay.flow.events`, one record for each step of a saga top-up |
 | Axon | Aggregate `MemberMoneyAggregate`, with command handlers for `MemberMoneyCreatedCommand` and `RechargingMoneyRequestCreateCommand`, applying `MemberMoneyCreatedEvent` and `RechargingRequestCreatedEvent`. Saga `MoneyRechargeSaga`, which handles `RechargingRequestCreatedEvent`, `CheckedMembershipEvent`, `CheckedRegisteredBankAccountEvent`, `RequestFirmBankingFinishedEvent`, `RollbackFirmBankingFinishedEvent`, `RollbackFirmBankingUnconfirmedEvent` and `RollbackFirmBankingRefusedEvent`, sends `CheckMembershipCommand`, `CheckRegisteredBankAccountCommand`, `RequestFirmBankingCommand` and `RollbackFirmBankingRequestCommand`, and publishes `WalletRechargedEvent`. |
 | Other stores | none |
 | Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SERVICE_MEMBERSHIP_URL`, `SERVICE_BANKING_URL`, `MONEY_AMOUNT_MAX`. The secret is `SPRING_DATASOURCE_PASSWORD`. |
@@ -225,7 +225,7 @@ Sends money from one member's wallet to another member or to a bank account.
 | Database | PostgreSQL `remittance`, table `remittance` |
 | Calls | `membership-service`, `banking-service`, `money-service` |
 | Called by | `gateway` |
-| Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a remittance |
+| Kafka | Produces `jaypay.flow.events`, one record for each step of a remittance |
 | Axon | none |
 | Other stores | none |
 | Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SERVICE_MEMBERSHIP_URL`, `SERVICE_BANKING_URL`, `SERVICE_MONEY_URL`, `REMITTANCE_AMOUNT_MAX`. The secret is `SPRING_DATASOURCE_PASSWORD`. |
@@ -298,7 +298,7 @@ Takes payments from member wallets to merchants and pays each merchant its payou
 | Database | PostgreSQL `payment`, tables `payment`, `merchant`, `payout`, `payout_payment` and `payout_stop` |
 | Calls | `banking-service`, `membership-service`, `money-service` |
 | Called by | `gateway` |
-| Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call, and `jaypay.flow.events`, one record for each step of a payment and of its settlement |
+| Kafka | Produces `jaypay.flow.events`, one record for each step of a payment and of its settlement |
 | Axon | none |
 | Other stores | none |
 | Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SERVICE_BANKING_URL`, `SERVICE_MEMBERSHIP_URL`, `SERVICE_MONEY_URL`, `PAYMENT_FEE_RATE_BASIS_POINTS`, `PAYMENT_AMOUNT_MAX`. The secret is `SPRING_DATASOURCE_PASSWORD`. |
@@ -397,7 +397,7 @@ Sums the wallet balances of the members at one address.
 | Database | PostgreSQL `money_aggregation`, no JPA entities |
 | Calls | `membership-service`, `money-service` |
 | Called by | `gateway` |
-| Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call |
+| Kafka | none |
 | Axon | none |
 | Other stores | none |
 | Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SERVICE_MEMBERSHIP_URL`, `SERVICE_MONEY_URL`. The secret is `SPRING_DATASOURCE_PASSWORD`. |
@@ -425,7 +425,7 @@ Read model of the money that saga top-ups added per address, kept in DynamoDB.
 | Database | PostgreSQL `money_query`, no JPA entities |
 | Calls | `membership-service` |
 | Called by | `gateway` |
-| Kafka | Produces `jaypay.logging.out.stdout`, one record for each controller call |
+| Kafka | none |
 | Axon | Event handler `MoneyIncreaseEventHandler` for `WalletRechargedEvent`, in the processing group `com.jaypay.money.query.adapter.axon`. No query handler. |
 | Other stores | DynamoDB table named by `DYNAMODB_TABLE_NAME`, `MoneyIncreaseEventByRegion` in Compose, defined in `infra/terraform/modules/dynamodb-money-sum/table.json` |
 | Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SERVICE_MEMBERSHIP_URL`, `DYNAMODB_TABLE_NAME`, `AWS_REGION`, `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. Secrets are `SPRING_DATASOURCE_PASSWORD` and, against AWS, `AWS_SECRET_ACCESS_KEY`. |
@@ -462,7 +462,7 @@ Read model of the flows that move money: it collects the step records of each sa
 | Database | PostgreSQL `event_flow`, tables `flow_step` and `flow` |
 | Calls | none |
 | Called by | `gateway` |
-| Kafka | Consumes `jaypay.flow.events` in the group `event-flow-service`. Produces `jaypay.logging.out.stdout`, one record for each controller call |
+| Kafka | Consumes `jaypay.flow.events` in the group `event-flow-service` |
 | Axon | none |
 | Other stores | none |
 | Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `FLOW_RETENTION_PERIOD`. The topic is the key `flow.topic` in `backend/libs/common/src/main/resources/jaypay-common.yml`. The secret is `SPRING_DATASOURCE_PASSWORD`. |
@@ -523,26 +523,6 @@ The admin console reaches both through `/api/event-flow/` for every staff role.
 - A request that is refused and then sent again under the same request id keeps the first, failed copy of its first step.
 - A flow whose records were lost while Kafka was down shows fewer steps or stays in progress.
 - A settlement waiting for a merchant account sends its first step again on every run until the account appears. The service keeps the first copy, so the flow shows when the wait began.
-
-## logging-consumer
-
-Kafka consumer that writes every record of the logging topic to its own log.
-
-| | |
-| --- | --- |
-| Host port | none |
-| Memory limit | `384m` |
-| Database | none |
-| Calls | none |
-| Called by | none |
-| Kafka | Consumes `jaypay.logging.out.stdout` in the group `my-group` |
-| Axon | none |
-| Other stores | none |
-| Configuration | `KAFKA_BOOTSTRAP_SERVERS`, `AXON_AXONSERVER_SERVERS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_FORMAT`. The topic is the key `logging.topic` in `backend/libs/common/src/main/resources/jaypay-common.yml`. |
-
-### What it does
-
-The record value is logged at level INFO, so it reaches ClickHouse like any other log line. The records come from `LoggingAspect` in `backend/libs/common`, which writes one record before each method call on a web controller. The aspect runs in every service that scans `com.jaypay.common` and has web controllers: membership-service, banking-service, money-service, remittance-service, payment-service, money-aggregation-service, money-query-service and event-flow-service.
 
 ## frontend-web
 

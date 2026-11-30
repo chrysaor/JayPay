@@ -69,14 +69,13 @@ The cases:
 | Read the region total | MoneySumByAddressServicesTest | - | - | - | DynamoDBAdapterTest |
 | Sum the balances at an address | GetMoneySumByAggregationServiceTest, GetMoneySumControllerTest | - | - | - | GetMoneySumControllerTest |
 
-## event-flow-service and logging-consumer
+## event-flow-service
 
 | Use case | Normal | Refused | Repeated | Lost answer | Outage |
 | --- | --- | --- | --- | --- | --- |
 | Record a flow step | EventFlowKafkaTest, FlowTest | EventFlowKafkaTest (not a flow step, another type) | EventFlowKafkaTest | - | - |
 | Find flows | EventFlowKafkaTest | EventFlowKafkaTest | - | - | - |
 | Forget old flows | EventFlowKafkaTest | - | - | - | - |
-| Log every message of the logging topic | LoggingConsumerKafkaTest | - | - | - | - |
 
 ## Code no test reaches
 
