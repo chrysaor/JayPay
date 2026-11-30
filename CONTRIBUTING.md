@@ -10,7 +10,7 @@ Everything runs from the repository root through `make`. You need Docker, a JDK 
 | `develop` | Integration branch. Feature PRs target it. |
 | `feature/<issue>-<short-name>` | One issue. Branches from `develop`, merges into `develop`. |
 | `release/X.Y.Z` | Release candidate. Branches from `develop`, merges into `master`, then back into `develop`. |
-| `hotfix/<issue>-<short-name>` | Urgent fix. Branches from `master`, merges into `master` and `develop`. |
+| `hotfix/<issue>-<short-name>` | Urgent fix. Branches from `master` and merges into a `release/X.Y.Z` cut from `master`, which then goes the way of a release, because only a release branch builds the candidate a tag publishes. |
 
 Nobody pushes to `master` or `develop` directly; every change goes through a PR. `master` requires a PR but no approval, because the repository owner opens the PRs and cannot approve their own.
 
@@ -106,7 +106,7 @@ The `changelog` step of `make verify` checks the format. On a PR into `develop`,
 4. Open a PR from `release/X.Y.Z` into `master`, and merge it once the owner confirms.
 5. After the merge, and with the owner's confirmation, tag the merge commit and push the tag:
    `git tag vX.Y.Z <merge-commit> && git push origin vX.Y.Z`
-   `release.yml` runs the smoke again, rebuilds and scans the images of both architectures, publishes `ghcr.io/chrysaor/jaypay-<name>:vX.Y.Z` once the smoke passed, and creates the GitHub Release with the `## [X.Y.Z]` section of `CHANGELOG.md` as its notes. On both the release branch and the tag, the release job reads that section first and fails before it builds anything when it is missing. Creating the Release is retried, and a rerun passes when the Release exists.
+   `release.yml` builds nothing. `scripts/release_candidate.py` takes the second parent of the merge commit, the head of the release branch, and fails when the merge commit holds anything else, such as a change on `master` that the release branch lacks. `make promote` then gives `ghcr.io/chrysaor/jaypay-<name>:vX.Y.Z` to the digest of `X.Y.Z-rc.<sha>` of that commit, the candidate that passed the smoke, `make verify` and the scan, and fails before it tags any image when one candidate is missing. It creates the GitHub Release with the `## [X.Y.Z]` section of `CHANGELOG.md` as its notes. On both the release branch and the tag, the release workflow reads that section first and fails before it builds or tags anything when it is missing. Creating the Release is retried, and a rerun passes when the Release exists.
 6. Merge `release/X.Y.Z` back into `develop`.
 
 ## Running locally
@@ -118,6 +118,6 @@ make smoke
 make down
 ```
 
-The first `make up` writes `infra/docker/.env` with random secrets. `make smoke` drives the running stack end to end, and `make e2e` drives the three sites of the running stack in a browser and deletes the accounts it signed up from the Keycloak realms `customer` and `partner` when it ends. CI runs the same targets in `smoke.yml` on every push to `develop` and in `release.yml` on every push to a release branch or a tag, but not on pull requests, and uploads the service logs with the values of `.env` redacted when the smoke fails.
+The first `make up` writes `infra/docker/.env` with random secrets. `make smoke` drives the running stack end to end, and `make e2e` drives the three sites of the running stack in a browser and deletes the accounts it signed up from the Keycloak realms `customer` and `partner` when it ends. CI runs the same targets in `smoke.yml` on every push to `develop` and in `release.yml` on every push to a release branch, but not on pull requests, and uploads the service logs with the values of `.env` redacted when the smoke fails.
 
 `make scan` runs the Trivy filesystem scan and the gitleaks history scan from `SECURITY.md`.
