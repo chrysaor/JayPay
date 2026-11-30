@@ -24,8 +24,7 @@ services=(
 )
 read -r -a service_urls <<<"${SMOKE_SERVICE_URLS:-$(printf 'http://%s:8080 ' "${services[@]}")}"
 
-mkdir -p "$root/build"
-work=$(mktemp -d "$root/build/smoke.XXXXXX")
+work=$(mktemp -d)
 smoke_users=()
 smoke_customers=()
 remove_smoke_users() {
@@ -77,9 +76,23 @@ call() {
     http://localhost[:/]* | http://127.0.0.1[:/]*)
       http_status=$(curl "${args[@]}" --config "$work/request-url" 2>"$work/curl-error") || true ;;
     *)
-      http_status=$(docker run --rm --network "$compose_network" --user "$(id -u):$(id -g)" -v "$work:$work" "$curl_image" \
-        "${args[@]}" --config "$work/request-url" 2>"$work/curl-error") || true ;;
+      {
+        printf 'url = "%s"\nrequest = "%s"\n' "$url" "$method"
+        printf 'header = "traceparent: 00-%s-%s-01"\n' "$trace" "$(hex 8)"
+        [ -z "$body" ] || printf 'header = "Content-Type: %s"\ndata-binary = "%s"\n' "$type" "$(config_string "$body")"
+        [ -z "$bearer" ] || printf 'header = "Authorization: Bearer %s"\n' "$bearer"
+        [ -z "$forged_member" ] || printf 'header = "X-JayPay-Member-Id: %s"\n' "$forged_member"
+      } >"$work/container-config"
+      docker run --rm -i --network "$compose_network" "$curl_image" -sS --path-as-is --max-time 90 -o - -w '\n%{http_code}' \
+        --config - <"$work/container-config" >"$work/container-out" 2>"$work/curl-error" || true
+      http_status=$(tail -n 1 "$work/container-out")
+      sed '$d' "$work/container-out" >"$work/body" ;;
   esac
+}
+
+config_string() {
+  local value=${1//\\/\\\\}
+  printf '%s' "${value//\"/\\\"}"
 }
 
 request() {
