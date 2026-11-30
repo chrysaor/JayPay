@@ -1246,7 +1246,7 @@ done
 
 log "Grafana lists the alerts for requests that the gateway lets through uncounted, for stopped payouts and for a ledger that does not reconcile"
 request "the alert rules of Prometheus in Grafana" GET "$grafana/api/prometheus/prometheus/api/v1/rules" "$(hex 16)"
-for rule in GatewayRateLimitFailedOpen SettlementPayoutsStopped LedgerDoesNotReconcile LedgerEntryUnbalanced LedgerNotReconciled; do
+for rule in GatewayRateLimitFailedOpen SettlementPayoutsStopped LedgerDoesNotReconcile LedgerEntryUnbalanced LedgerNotReconciled BankTransferNotConfirmed; do
   grafana_lists_rule "$rule" || fail "Grafana does not list the alert $rule of Prometheus: $(response)"
 done
 
