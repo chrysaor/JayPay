@@ -4,6 +4,12 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ## [Unreleased]
 
+### Changed
+
+- In the cluster, ClickHouse, the OpenTelemetry Collector, Prometheus and Grafana run in the namespace `platform` instead of `jaypay`, where every environment sends to them. Prometheus labels each service with its `namespace`, and a port-forward to Grafana or Prometheus names `--namespace platform` ([#324](https://github.com/chrysaor/JayPay/issues/324))
+
+## [0.8.0] - 2026-11-30
+
 ### Added
 
 - Prometheus raises `BankTransferNotConfirmed` while a payout or a bank transfer has waited more than an hour for the bank to confirm it ([#341](https://github.com/chrysaor/JayPay/issues/341))
@@ -17,7 +23,6 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ### Changed
 
-- In the cluster, ClickHouse, the OpenTelemetry Collector, Prometheus and Grafana run in the namespace `platform` instead of `jaypay`, where every environment sends to them. Prometheus labels each service with its `namespace`, and a port-forward to Grafana or Prometheus names `--namespace platform` ([#324](https://github.com/chrysaor/JayPay/issues/324))
 - The partner realm links a member who signs in over SAML by a persistent id instead of the email address, so a member account created again with the same email address no longer reaches the old partner account. Partner accounts linked before this release need to be deleted, and the next SAML sign-in creates them again ([#273](https://github.com/chrysaor/JayPay/issues/273))
 - Compose no longer publishes the service ports 8081 to 8087 and 8093 on the host, so a request without the customer site mark cannot reach a service from the machine. The frontend dev servers forward `/api` to the site of the stack, set by `JAYPAY_WEB_URL` and `JAYPAY_ADMIN_URL` ([#273](https://github.com/chrysaor/JayPay/issues/273))
 - payment-service settles the paid payments every 30 seconds, with the same request ids, account lookups, ledger payouts and flow steps as before, and settlement-service is gone from Compose, the cluster, Prometheus and the diagrams. The migration `V3` of payment-service adds the tables `payout`, one row for each transfer with its request id, merchant, amount, account, status and times, and `payout_payment`, which links each payout to the payment it covers, and 0.7.0 runs on them. payment-service needs `SERVICE_BANKING_URL`. The database `settlement` stays for a rollback to 0.7.0 ([#163](https://github.com/chrysaor/JayPay/issues/163))
