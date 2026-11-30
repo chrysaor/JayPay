@@ -2,18 +2,18 @@ package com.jaypay.payment.application.service;
 
 import com.jaypay.common.UseCase;
 import com.jaypay.payment.application.port.in.FindPaymentHistoryUseCase;
-import com.jaypay.payment.application.port.in.FinishSettlementUseCase;
 import com.jaypay.payment.application.port.in.RequestPaymentCommand;
 import com.jaypay.payment.application.port.in.RequestPaymentUseCase;
 import com.jaypay.payment.application.port.in.ResumeUnconfirmedPaymentsUseCase;
-import com.jaypay.payment.application.port.in.SettlementOutcome;
-import com.jaypay.payment.application.port.out.DecreaseMoneyPort;
 import com.jaypay.payment.application.port.out.GetMembershipPort;
 import com.jaypay.payment.application.port.out.MembershipStatus;
+import com.jaypay.payment.application.port.out.MerchantPort;
+import com.jaypay.payment.application.port.out.MoneyPort;
 import com.jaypay.payment.application.port.out.PaymentFlowPort;
 import com.jaypay.payment.application.port.out.PaymentPort;
 import com.jaypay.payment.application.port.out.PaymentPort.SweptPayment;
 import com.jaypay.payment.domain.FeeRate;
+import com.jaypay.payment.domain.Merchant;
 import com.jaypay.payment.domain.NewPayment;
 import com.jaypay.payment.domain.Payment;
 import com.jaypay.payment.domain.PaymentRejectedException;
@@ -28,13 +28,14 @@ import java.util.Optional;
 
 @UseCase
 @Slf4j
-public class PaymentService implements RequestPaymentUseCase, FinishSettlementUseCase, ResumeUnconfirmedPaymentsUseCase, FindPaymentHistoryUseCase {
+public class PaymentService implements RequestPaymentUseCase, ResumeUnconfirmedPaymentsUseCase, FindPaymentHistoryUseCase {
 
     private static final int HISTORY_SIZE = 50;
 
     private final PaymentPort paymentPort;
     private final GetMembershipPort getMembershipPort;
-    private final DecreaseMoneyPort decreaseMoneyPort;
+    private final MerchantPort merchantPort;
+    private final MoneyPort moneyPort;
     private final PaymentFlowPort paymentFlowPort;
     private final FeeRate feeRate;
     private final Duration sweepRetryAfter;
@@ -42,14 +43,16 @@ public class PaymentService implements RequestPaymentUseCase, FinishSettlementUs
 
     public PaymentService(PaymentPort paymentPort,
                           GetMembershipPort getMembershipPort,
-                          DecreaseMoneyPort decreaseMoneyPort,
+                          MerchantPort merchantPort,
+                          MoneyPort moneyPort,
                           PaymentFlowPort paymentFlowPort,
                           @Value("${payment.fee-rate-basis-points}") int feeRateBasisPoints,
                           @Value("${payment.sweep.retry-after}") Duration sweepRetryAfter,
                           @Value("${payment.sweep.attempts}") int sweepAttempts) {
         this.paymentPort = paymentPort;
         this.getMembershipPort = getMembershipPort;
-        this.decreaseMoneyPort = decreaseMoneyPort;
+        this.merchantPort = merchantPort;
+        this.moneyPort = moneyPort;
         this.paymentFlowPort = paymentFlowPort;
         this.feeRate = new FeeRate(feeRateBasisPoints);
         this.sweepRetryAfter = sweepRetryAfter;
@@ -63,10 +66,8 @@ public class PaymentService implements RequestPaymentUseCase, FinishSettlementUs
 
     @Override
     public Payment requestPayment(RequestPaymentCommand command) {
-        NewPayment requested = NewPayment.of(command.requestId(), command.requestMembershipId(), command.franchiseId(),
-                command.requestPrice(), feeRate);
-        Payment payment = paymentPort.findByRequestId(requested.requestId()).orElseGet(() -> claim(requested));
-        if (!payment.sameRequestAs(requested)) {
+        Payment payment = paymentPort.findByRequestId(command.requestId()).orElseGet(() -> claim(command));
+        if (!payment.sameRequestAs(command.requestMembershipId(), command.franchiseId(), command.requestPrice())) {
             throw new PaymentRejectedException(Reason.REQUEST_ID_REUSED);
         }
         if (payment.paymentStatus() != PaymentStatus.REQUESTED) {
@@ -91,7 +92,7 @@ public class PaymentService implements RequestPaymentUseCase, FinishSettlementUs
     }
 
     private Optional<Payment> resume(Payment payment) {
-        Optional<PaymentStatus> outcome = switch (decreaseMoneyPort.decreaseMoney(payment.debitRequestId(), payment.requestMembershipId(), payment.requestPrice())) {
+        Optional<PaymentStatus> outcome = switch (moneyPort.decreaseMoney(payment)) {
             case SUCCEEDED -> Optional.of(PaymentStatus.PAID);
             case FAILED -> Optional.of(PaymentStatus.FAILED);
             case UNCONFIRMED -> Optional.empty();
@@ -103,42 +104,33 @@ public class PaymentService implements RequestPaymentUseCase, FinishSettlementUs
         });
     }
 
-    private Payment claim(NewPayment requested) {
-        Optional<Reason> refusal = refusal(requested);
-        if (refusal.isPresent()) {
-            paymentFlowPort.refused(requested, refusal.get());
-            throw new PaymentRejectedException(refusal.get());
-        }
-        Payment claimed = paymentPort.claim(requested);
-        if (claimed.sameRequestAs(requested)) {
+    private Payment claim(RequestPaymentCommand command) {
+        Merchant merchant = payee(command);
+        Payment claimed = paymentPort.claim(NewPayment.of(command.requestId(), command.requestMembershipId(), command.franchiseId(),
+                command.requestPrice(), merchant.feeRate()));
+        if (claimed.sameRequestAs(command.requestMembershipId(), command.franchiseId(), command.requestPrice())) {
             paymentFlowPort.requested(claimed);
         }
         return claimed;
     }
 
-    private Optional<Reason> refusal(NewPayment requested) {
-        if (!getMembershipPort.getMembership(requested.requestMembershipId()).valid()) {
-            return Optional.of(Reason.INVALID_PAYER);
+    private Merchant payee(RequestPaymentCommand command) {
+        if (!getMembershipPort.getMembership(command.requestMembershipId()).valid()) {
+            throw refused(command, Reason.INVALID_PAYER);
         }
-        MembershipStatus merchant = getMembershipPort.getMembership(requested.franchiseId());
-        if (!merchant.valid() || !merchant.corp()) {
-            return Optional.of(Reason.INVALID_MERCHANT);
+        MembershipStatus member = getMembershipPort.getMembership(command.franchiseId());
+        if (!member.valid() || !member.corp()) {
+            throw refused(command, Reason.INVALID_MERCHANT);
         }
-        return Optional.empty();
+        Merchant merchant = merchantPort.enroll(command.franchiseId(), feeRate);
+        if (!merchant.switchedOn()) {
+            throw refused(command, Reason.MERCHANT_SUSPENDED);
+        }
+        return merchant;
     }
 
-    @Override
-    public List<Payment> getPaidPayments() {
-        return paymentPort.findPaid();
-    }
-
-    @Override
-    public SettlementOutcome finishSettlement(long paymentId) {
-        boolean settledNow = paymentPort.settle(paymentId);
-        Payment payment = paymentPort.find(paymentId).orElseThrow(() -> new PaymentRejectedException(Reason.PAYMENT_NOT_FOUND));
-        if (payment.paymentStatus() != PaymentStatus.SETTLED) {
-            throw new PaymentRejectedException(Reason.PAYMENT_NOT_PAID);
-        }
-        return new SettlementOutcome(payment, !settledNow);
+    private PaymentRejectedException refused(RequestPaymentCommand command, Reason reason) {
+        paymentFlowPort.refused(command.requestId(), command.requestMembershipId(), command.requestPrice(), reason);
+        return new PaymentRejectedException(reason);
     }
 }

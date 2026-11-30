@@ -8,11 +8,12 @@ A new component is added to this page in the PR that introduces it.
 
 | Component | Role | Version pinned in |
 | --- | --- | --- |
-| Java | Language of the ten services. The images run a `jlink` runtime cut from the Temurin JDK with only the modules the services load | `backend/gradle/libs.versions.toml`, `backend/Dockerfile` |
+| Java | Language of the eight services. The images run a `jlink` runtime cut from the Temurin JDK with only the modules the services load | `backend/gradle/libs.versions.toml`, `backend/Dockerfile` |
 | Distroless base, glibc without OpenSSL | Base of the service images: glibc, CA certificates, time zones and `/etc/passwd`, no shell or package manager | `backend/Dockerfile` |
 | Debian | Source of the `C.UTF-8` locale the service images copy, the same glibc as the distroless base | `backend/Dockerfile` |
 | Gradle | Backend build | `backend/gradle/wrapper/gradle-wrapper.properties` |
 | Spring Boot | Web, data access, Kafka, Actuator | `backend/gradle/libs.versions.toml` |
+| Flyway | Changes the schema of each service that uses PostgreSQL when the service starts, from the migrations in its image | Spring Boot BOM, `backend/gradle/libs.versions.toml` |
 | Spring Vault | Reads the encryption key of membership-service | `backend/gradle/libs.versions.toml` |
 | Axon Framework | Event sourcing and the money top-up saga | `backend/gradle/libs.versions.toml` |
 | AWS SDK for Java | DynamoDB access of money-query-service | `backend/gradle/libs.versions.toml` |
@@ -28,13 +29,14 @@ A new component is added to this page in the PR that introduces it.
 
 ## Stateful dependencies and messaging
 
-They run in the compose stack and, as StatefulSets, in the local cluster. The cluster reads the image from `deploy/envs/local/dependency/<name>.yaml`, and `make verify` fails when it differs from compose.
+They run in the compose stack and, as StatefulSets, in the local cluster, keycloak-config-cli as a Job. The cluster reads the image from `deploy/envs/local/dependency/<name>.yaml`, and `make verify` fails when it differs from compose.
 
 | Component | Role | Version pinned in |
 | --- | --- | --- |
 | PostgreSQL | One database per service with data, and one for Keycloak | `infra/docker/compose.yaml` |
 | Keycloak | Staff accounts and sign-in of the admin console in the realm `staff`, and customer accounts and sign-in of the customer site in the realm `customer`, which also signs members in on the partner test site over OIDC and, through the realm `partner`, over SAML: the Authorization Code flow with PKCE, brute force protection, the password policy, optional authenticator apps for staff, and the login theme `jaypay`. Keeps its data in the `keycloak` database of PostgreSQL | `infra/docker/compose.yaml` |
-| Apache Kafka | Logging events and the flow events of saga top-ups between services | `infra/docker/compose.yaml` |
+| keycloak-config-cli | Applies the realm files in `infra/docker/keycloak/import` to a running Keycloak and exits: the container `keycloak-config` at each `make up` in Compose, and a Job of the `keycloak` release after each change of the files in the local cluster. Decision [0049](decisions/0049-realm-files-applied-by-keycloak-config-cli.md) | `infra/docker/compose.yaml`, `deploy/envs/local/dependency/keycloak.yaml` |
+| Apache Kafka | The flow events of saga top-ups, remittances, payments and settlements between services | `infra/docker/compose.yaml` |
 | Axon Server | Event store and command and event routing | `infra/docker/compose.yaml` |
 | HashiCorp Vault | Holds the encryption key of membership-service, which reads it with a token that may read nothing else, dev mode | `infra/docker/compose.yaml` |
 | DynamoDB Local | Regional money totals, stands in for the AWS table | `infra/docker/compose.yaml` |
@@ -64,7 +66,7 @@ The local cluster mounts the same configuration files as compose, and `make veri
 | Valkey | Holds the request counts of the gateway's rate limit service, in memory only | local cluster | `deploy/envoy-gateway/local/valkey.yaml` |
 | kubectl | Applies the bootstrap manifests and builds the Argo CD and Envoy Gateway overlays | developer machine, gate | installed by the developer, `scripts/verify.sh` |
 | kubeconform | Validates rendered manifests against the Kubernetes, Argo CD, Gateway API and Envoy Gateway schemas | gate | `scripts/verify.sh` |
-| BusyBox | Probe pods of `make k8s-policy-check`, and the `wget` of the health checks in the service and Collector images | local cluster, compose | `infra/docker/otel-collector/Dockerfile`, `backend/Dockerfile` |
+| BusyBox | Probe pods of `make k8s-policy-check`, and the `wget` of the health checks in the service, Collector and gateway images | local cluster, compose | `infra/docker/otel-collector/Dockerfile`, `backend/Dockerfile`, `infra/docker/gateway/Dockerfile` |
 
 Approved for the cloud phases and not in the repository yet: External Secrets with AWS Secrets Manager, CloudNativePG, Strimzi, Amazon EKS.
 
@@ -83,6 +85,7 @@ Approved for the cloud phases and not in the repository yet: External Secrets wi
 | actionlint | Checks the workflows | `scripts/verify.sh` |
 | Trivy | Filesystem, config and image scans | `Makefile`, `.github/workflows` |
 | gitleaks | Secret scan over the whole history | `Makefile`, `.github/workflows` |
+| curl image | Sends the Compose smoke test's calls to the services from inside the Compose network, because Compose publishes no service port | `scripts/smoke.sh` |
 | CodeQL | Static analysis of Java and TypeScript | `.github/workflows` |
 | Dependabot | Dependency update PRs | `.github/dependabot.yml` |
 | GitHub Actions | CI, release candidates and releases | `.github/workflows` |

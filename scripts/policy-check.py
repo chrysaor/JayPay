@@ -4,13 +4,16 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 import network_policy
 
 PROBE = "policy-probe"
 OUTSIDE_NAMESPACE = "jaypay-policy-probe"
 OUTSIDE_LABEL = "frontend-admin"
+STRANGER = f"a pod labelled {OUTSIDE_LABEL} in the namespace {OUTSIDE_NAMESPACE}"
 CONTROL = "127.0.0.1:8079"
+RATE_LIMIT_STORE = "valkey.envoy-gateway-system.svc.cluster.local:6379"
 REACH = r'''
 if command -v nc >/dev/null 2>&1; then tool=nc
 elif command -v bash >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then tool=bash
@@ -90,14 +93,81 @@ def running_pods(context, namespace, selector=None):
     return pods
 
 
-def reach(context, namespace, pod, targets):
+def outcome_of(output):
+    if output.strip() == "untestable":
+        return None
+    return dict(line.rsplit(" ", 1) for line in output.splitlines() if line.strip())
+
+
+def guest_container(name, image, targets):
+    return {"spec": {"ephemeralContainers": [{
+        "name": name,
+        "image": image,
+        "command": ["sh", "-c", REACH, "reach", *targets],
+        "securityContext": {
+            "runAsNonRoot": True, "runAsUser": 65534, "runAsGroup": 65534, "allowPrivilegeEscalation": False,
+            "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}, "seccompProfile": {"type": "RuntimeDefault"},
+        },
+    }]}}
+
+
+def reach_as_guest(context, namespace, pod, targets, image):
+    name = f"{PROBE}-{os.urandom(3).hex()}"
+    patched = kubectl(context, "--namespace", namespace, "patch", "pod", pod, "--subresource", "ephemeralcontainers",
+                      "--patch", json.dumps(guest_container(name, image, targets)), check=False)
+    if patched.returncode != 0:
+        print(f"policy-check: no guest container in {pod}: {patched.stderr.strip()}")
+        return None
+    finished = f'jsonpath={{.status.ephemeralContainerStatuses[?(@.name=="{name}")].state.terminated.exitCode}}'
+    deadline = time.monotonic() + 120
+    while kubectl(context, "--namespace", namespace, "get", "pod", pod, "--output", finished, check=False).stdout.strip() != "0":
+        if time.monotonic() > deadline:
+            print(f"policy-check: the guest container {name} in {pod} did not finish in 120s")
+            return None
+        time.sleep(1)
+    return outcome_of(kubectl(context, "--namespace", namespace, "logs", pod, "--container", name).stdout)
+
+
+def reach(context, namespace, pod, targets, image):
     for shell in (["sh"], ["/busybox", "sh"]):
         result = kubectl(context, "--namespace", namespace, "exec", pod, "--", *shell, "-c", REACH, "reach", *targets, check=False)
         if result.returncode not in (126, 127):
             break
     if result.returncode != 0 or result.stdout.strip() == "untestable":
-        return None
-    return dict(line.rsplit(" ", 1) for line in result.stdout.splitlines() if line.strip())
+        return reach_as_guest(context, namespace, pod, targets, image)
+    return outcome_of(result.stdout)
+
+
+def required_callers(root):
+    apps = os.path.join(root, "frontend", "apps")
+    sites = {f"frontend-{app}" for app in os.listdir(apps) if os.path.isdir(os.path.join(apps, app))}
+    return {PROBE, STRANGER, network_policy.GATEWAY, *sites}
+
+
+def judge(results, targets, allowed, required):
+    failures, opened, refused, tested = [], 0, 0, set()
+    for name, identity, probe, outcome in results:
+        if outcome is None:
+            continue
+        tested.add(name)
+        if probe and outcome.get(CONTROL) != "open":
+            failures.append(f"{name} cannot open its own listener on {CONTROL}, so its refused connections prove nothing")
+        for target, (service, port) in targets.items():
+            want = "open" if (service, port, identity) in allowed else "closed"
+            got = outcome.get(target, "missing")
+            if got != want:
+                failures.append(f"{name} -> {target}: {got}, expected {want}")
+            elif want == "open":
+                opened += 1
+            else:
+                refused += 1
+    present = {name for name, *_ in results}
+    for name in sorted(required - tested):
+        if name in present:
+            failures.append(f"{name} has neither nc nor bash and took no guest container, so the check could not run from it")
+        else:
+            failures.append(f"{name} has no running pod, so the check could not run from it")
+    return failures, opened, refused
 
 
 def main():
@@ -113,6 +183,7 @@ def main():
         for port, target in spec["ports"].items():
             if isinstance(port, int):
                 targets[f"{service}.{namespace}.svc.cluster.local:{port}"] = (service, target)
+    targets[RATE_LIMIT_STORE] = ("valkey", "valkey")
 
     outside = outside_callers(manifests)
     kubectl(context, "apply", "--filename", "-", stdin=json.dumps({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": OUTSIDE_NAMESPACE}}))
@@ -123,34 +194,20 @@ def main():
             kubectl(context, "--namespace", probe_namespace, "wait", "--for=condition=Ready", f"pod/{PROBE}", "--timeout=180s")
 
         callers = [(name, namespace, pod, name) for name, pod in sorted(running_pods(context, namespace).items())]
-        callers.append((f"a pod labelled {OUTSIDE_LABEL} in the namespace {OUTSIDE_NAMESPACE}", OUTSIDE_NAMESPACE, PROBE, None))
-        stranger = callers[-1][0]
+        callers.append((STRANGER, OUTSIDE_NAMESPACE, PROBE, None))
         for caller, (caller_namespace, selector) in sorted(outside.items()):
             callers.append((caller, caller_namespace, first_running_pod(context, caller_namespace, selector), caller))
 
-        failures, untestable, opened, refused = [], [], 0, 0
+        results = []
         for name, pod_namespace, pod, identity in callers:
-            outcome = reach(context, pod_namespace, pod, [*targets, *([CONTROL] if pod == PROBE else [])])
-            if outcome is None:
-                untestable.append(name)
-                continue
-            if pod == PROBE and outcome.get(CONTROL) != "open":
-                failures.append(f"{name} cannot open its own listener on {CONTROL}, so its refused connections prove nothing")
-            for target, (service, port) in targets.items():
-                want = "open" if (service, port, identity) in allowed else "closed"
-                got = outcome.get(target, "missing")
-                if got != want:
-                    failures.append(f"{name} -> {target}: {got}, expected {want}")
-                elif want == "open":
-                    opened += 1
-                else:
-                    refused += 1
-            print(f"policy-check: {name}: reaches {sorted({service for target, (service, port) in targets.items() if outcome.get(target) == 'open'})}")
-        required = {PROBE, "frontend-web", "frontend-admin", stranger}
-        for name in sorted(required & set(untestable)):
-            failures.append(f"{name} has neither nc nor bash, so the check could not run from it")
+            outcome = reach(context, pod_namespace, pod, [*targets, *([CONTROL] if pod == PROBE else [])], image)
+            results.append((name, identity, pod == PROBE, outcome))
+            if outcome is not None:
+                print(f"policy-check: {name}: reaches {sorted({service for target, (service, port) in targets.items() if outcome.get(target) == 'open'})}")
+        untestable = [name for name, _, _, outcome in results if outcome is None]
         if untestable:
-            print(f"policy-check: no nc or bash in {', '.join(untestable)}, skipped as callers")
+            print(f"policy-check: no nc or bash and no guest container in {', '.join(untestable)}, skipped as callers")
+        failures, opened, refused = judge(results, targets, allowed, required_callers(root))
         for failure in failures:
             print(f"policy-check: {failure}")
         if failures:

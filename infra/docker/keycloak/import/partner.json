@@ -101,7 +101,7 @@
         "validateSignature": "true",
         "useMetadataDescriptorUrl": "true",
         "metadataDescriptorUrl": "http://localhost:8080/realms/customer/protocol/saml/descriptor",
-        "nameIDPolicyFormat": "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified",
+        "nameIDPolicyFormat": "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
         "principalType": "SUBJECT",
         "syncMode": "FORCE",
         "allowCreate": "true"
@@ -109,6 +109,16 @@
     }
   ],
   "identityProviderMappers": [
+    {
+      "name": "username",
+      "identityProviderAlias": "jaypay",
+      "identityProviderMapper": "saml-username-idp-mapper",
+      "config": {
+        "syncMode": "INHERIT",
+        "template": "$${ATTRIBUTE.email}",
+        "target": "LOCAL"
+      }
+    },
     {
       "name": "email",
       "identityProviderAlias": "jaypay",

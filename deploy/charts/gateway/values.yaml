@@ -13,13 +13,17 @@ listeners:
   partner: 8094
 backendPort: 8080
 connectTimeout: 5s
+dns: {}
 staff:
   issuer: ""
   jwksUri: ""
   audience: jaypay-admin-console
+  nameClaim: preferred_username
+  nameHeader: X-JayPay-Staff
   roles:
     viewer: [viewer, operator, admin]
     operator: [operator, admin]
+    admin: [admin]
 adminConsole:
   site: frontend-admin
   identity:
@@ -46,6 +50,10 @@ adminConsole:
     - { role: viewer, service: money-aggregation, method: POST, path: /money/aggregation/get-money-sum-by-address }
     - { role: viewer, service: money-query, method: GET, path: "/money/query/get-money-sum-by-address/[^/]+" }
     - { role: viewer, service: payment, method: GET, path: /payment/normal-status }
+    - { role: viewer, service: payment, method: GET, path: "/merchants/[0-9]+" }
+    - { role: operator, service: payment, method: PUT, path: "/merchants/[0-9]+" }
+    - { role: viewer, service: payment, method: GET, path: /settlement/payout-stop }
+    - { role: admin, service: payment, method: POST, path: /settlement/payout-stop/lift }
     - { role: viewer, service: event-flow, method: GET, path: /flows }
     - { role: viewer, service: event-flow, method: GET, path: "/flows/[^/]+/[^/]+" }
 customerSite:

@@ -19,12 +19,10 @@ include(
     ":libs:common",
     ":services:banking-service",
     ":services:event-flow-service",
-    ":services:logging-consumer",
     ":services:membership-service",
     ":services:money-aggregation-service",
     ":services:money-query-service",
     ":services:money-service",
     ":services:payment-service",
     ":services:remittance-service",
-    ":services:settlement-service",
 )

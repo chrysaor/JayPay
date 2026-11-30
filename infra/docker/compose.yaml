@@ -43,7 +43,17 @@ x-service-env: &service-env
 x-jpa-service-env: &jpa-service-env
   <<: *service-env
   SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/init-env.py}
-  SPRING_JPA_HIBERNATE_DDL_AUTO: update
+
+x-realm-env: &realm-env
+  STAFF_ADMIN_USERNAME: ${STAFF_ADMIN_USERNAME:?run scripts/init-env.py}
+  STAFF_ADMIN_PASSWORD: ${STAFF_ADMIN_PASSWORD:?run scripts/init-env.py}
+  STAFF_OPERATOR_USERNAME: ${STAFF_OPERATOR_USERNAME:?run scripts/init-env.py}
+  STAFF_OPERATOR_PASSWORD: ${STAFF_OPERATOR_PASSWORD:?run scripts/init-env.py}
+  STAFF_VIEWER_USERNAME: ${STAFF_VIEWER_USERNAME:?run scripts/init-env.py}
+  STAFF_VIEWER_PASSWORD: ${STAFF_VIEWER_PASSWORD:?run scripts/init-env.py}
+  CUSTOMER_SITE_URL: http://localhost:8090
+  PARTNER_SITE_URL: http://localhost:8094
+  CUSTOMER_ACCOUNTS_CLIENT_SECRET: ${CUSTOMER_ACCOUNTS_CLIENT_SECRET:?run scripts/init-env.py}
 
 services:
   kafka:
@@ -182,6 +192,7 @@ services:
     ports:
       - "127.0.0.1:8092:8080"
     environment:
+      <<: *realm-env
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: jaypay
@@ -195,15 +206,6 @@ services:
       KC_CACHE: local
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?run scripts/init-env.py}
-      STAFF_ADMIN_USERNAME: ${STAFF_ADMIN_USERNAME:?run scripts/init-env.py}
-      STAFF_ADMIN_PASSWORD: ${STAFF_ADMIN_PASSWORD:?run scripts/init-env.py}
-      STAFF_OPERATOR_USERNAME: ${STAFF_OPERATOR_USERNAME:?run scripts/init-env.py}
-      STAFF_OPERATOR_PASSWORD: ${STAFF_OPERATOR_PASSWORD:?run scripts/init-env.py}
-      STAFF_VIEWER_USERNAME: ${STAFF_VIEWER_USERNAME:?run scripts/init-env.py}
-      STAFF_VIEWER_PASSWORD: ${STAFF_VIEWER_PASSWORD:?run scripts/init-env.py}
-      CUSTOMER_SITE_URL: http://localhost:8090
-      PARTNER_SITE_URL: http://localhost:8094
-      CUSTOMER_ACCOUNTS_CLIENT_SECRET: ${CUSTOMER_ACCOUNTS_CLIENT_SECRET:?run scripts/init-env.py}
     volumes:
       - ./keycloak/import:/opt/keycloak/data/import:ro
       - ./keycloak/password-blacklists:/opt/keycloak/data/password-blacklists:ro
@@ -217,6 +219,30 @@ services:
       timeout: 5s
       start_period: 90s
       retries: 12
+
+  keycloak-config:
+    image: adorsys/keycloak-config-cli:6.6.0-26.8.1@sha256:1fafe0823820981c5d33d0e7682a27a817f4a178ab6933387a5c2fca366f92f2
+    <<: *hardened
+    user: "65534:65534"
+    tmpfs: [/tmp]
+    restart: "no"
+    mem_limit: 512m
+    logging: *logging
+    environment:
+      <<: *realm-env
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_USER: admin
+      KEYCLOAK_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?run scripts/init-env.py}
+      KEYCLOAK_AVAILABILITYCHECK_ENABLED: "true"
+      IMPORT_FILES_LOCATIONS: /config/*
+      IMPORT_VARSUBSTITUTION_ENABLED: "true"
+      IMPORT_VARSUBSTITUTION_PREFIX: "$${"
+      IMPORT_VARSUBSTITUTION_SUFFIX: "}"
+    volumes:
+      - ./keycloak/import:/config:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
 
   vault:
     image: hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6
@@ -350,6 +376,7 @@ services:
     volumes:
       - prometheus-data:/prometheus
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
       interval: 5s
@@ -396,8 +423,6 @@ services:
   membership-service:
     <<: *service
     image: jaypay/membership-service
-    ports:
-      - "127.0.0.1:8081:8080"
     environment:
       <<: *service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/membership
@@ -414,8 +439,6 @@ services:
   banking-service:
     <<: *service
     image: jaypay/banking-service
-    ports:
-      - "127.0.0.1:8082:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/banking
@@ -425,8 +448,6 @@ services:
   money-service:
     <<: *service
     image: jaypay/money-service
-    ports:
-      - "127.0.0.1:8083:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/money
@@ -437,8 +458,6 @@ services:
   remittance-service:
     <<: *service
     image: jaypay/remittance-service
-    ports:
-      - "127.0.0.1:8084:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/remittance
@@ -450,11 +469,10 @@ services:
   payment-service:
     <<: *service
     image: jaypay/payment-service
-    ports:
-      - "127.0.0.1:8085:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment
+      SERVICE_BANKING_URL: http://banking-service:8080
       SERVICE_MEMBERSHIP_URL: http://membership-service:8080
       SERVICE_MONEY_URL: http://money-service:8080
     depends_on: *jpa-service-depends-on
@@ -462,8 +480,6 @@ services:
   money-aggregation-service:
     <<: *service
     image: jaypay/money-aggregation-service
-    ports:
-      - "127.0.0.1:8086:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/money_aggregation
@@ -474,8 +490,6 @@ services:
   money-query-service:
     <<: *service
     image: jaypay/money-query-service
-    ports:
-      - "127.0.0.1:8087:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/money_query
@@ -489,33 +503,13 @@ services:
       dynamodb:
         condition: service_healthy
 
-  settlement-service:
-    <<: *service
-    image: jaypay/settlement-service
-    ports:
-      - "127.0.0.1:8088:8080"
-    environment:
-      <<: *jpa-service-env
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/settlement
-      SERVICE_BANKING_URL: http://banking-service:8080
-      SERVICE_PAYMENT_URL: http://payment-service:8080
-    depends_on: *jpa-service-depends-on
-
   event-flow-service:
     <<: *service
     image: jaypay/event-flow-service
-    ports:
-      - "127.0.0.1:8093:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/event_flow
     depends_on: *jpa-service-depends-on
-
-  logging-consumer:
-    <<: *service
-    image: jaypay/logging-consumer
-    mem_limit: 384m
-    environment: *service-env
 
   frontend-web:
     image: jaypay/frontend-web
@@ -598,8 +592,8 @@ services:
     depends_on:
       gateway-certificates:
         condition: service_completed_successfully
-      keycloak:
-        condition: service_healthy
+      keycloak-config:
+        condition: service_completed_successfully
 
 volumes:
   gateway-state:

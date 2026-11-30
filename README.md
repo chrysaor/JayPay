@@ -64,7 +64,7 @@ The admin console asks for a staff account. The first `make up` creates an admin
 
 ## Architecture
 
-- Ten Spring Boot services. Nine have a host port and their own PostgreSQL database: eight of them serve HTTP endpoints and settlement-service runs a batch job. logging-consumer only consumes a Kafka topic.
+- Eight Spring Boot services. Each has a host port, serves HTTP endpoints and uses its own PostgreSQL database, and payment-service also settles the paid payments every 30 seconds.
 - Three nginx containers serve the customer site, the admin console and the partner test site.
 - One gateway, Envoy Gateway, is the entry of the sites and forwards `/api/<service>/...` to the services.
 - Keycloak signs staff in for the admin console and customers in for the customer site and the partner test site.
@@ -74,47 +74,46 @@ The admin console asks for a staff account. The first `make up` creates an admin
 The browser calls only its own site, and each site is a port of the gateway: 8090 for the customer site, 8091 for the admin console and 8094 for the partner test site.
 
 - The gateway strips `/api/<service>` and forwards the rest of the path to that service, for the methods and paths in the route table of the site. A path without a route gets the 404 of the site.
-- For the customer site it checks the customer's Keycloak token on every route but the sign-up, answers 401 without a valid one, and tells the service which member signed in.
+- For the customer site it checks the customer's Keycloak token on every route but the sign-up, answers 401 without a valid one, and tells the service which member signed in. It also passes the sign-in pages of the Keycloak realm `customer`.
 - For the admin console it first checks the Keycloak token: it answers 401 without a valid token and 403 when the role is not enough. It also passes the sign-in pages of the Keycloak realm `staff`, so the browser and the tokens see one origin.
+- For the partner test site it passes the sign-in pages of the Keycloak realm `partner` and forwards no API route.
 - In the cluster it limits how many requests one address may send to the customer API.
-- settlement-service starts its own requests from a batch job.
+- payment-service starts the requests of the settlement on its own.
 
-![The gateway serves the customer site from frontend-web and forwards to banking, money, remittance, membership and payment. It serves the admin console from frontend-admin, passes the staff sign-in to Keycloak, checks the token and the role against the realm keys and forwards to membership, banking, money, remittance, payment, money-aggregation, money-query and event-flow. settlement-service calls banking and payment from its batch job.](docs/diagrams/request-path.svg)
+![The gateway serves the customer site from frontend-web on port 8090, passes the sign-in of the realm customer to Keycloak, checks the customer token against the realm keys on every route but the sign-up, and forwards the API routes of its screens to banking-service, membership-service, money-service, payment-service, remittance-service. On port 8091 it serves the admin console from frontend-admin, passes the sign-in of the realm staff to Keycloak, checks the staff token and the role of every call against the realm keys, and then forwards to banking-service, event-flow-service, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service. On port 8094 it serves the partner test site from frontend-partner and passes the sign-in of the realm partner to Keycloak.](docs/diagrams/request-path.svg)
 
 The services then call each other over HTTP. Each row is a caller, each column the service it calls, and each cell what the caller asks for.
 
-![The calls between services: seven callers and the four services they call, with the purpose of every call.](docs/diagrams/service-calls.svg)
+![The calls between services: six callers and the three services they call, with the purpose of every call.](docs/diagrams/service-calls.svg)
 
-[docs/api-contract.md](docs/api-contract.md) lists every endpoint, and `make verify` fails when the code no longer matches it.
+[docs/api-contract.md](docs/api-contract.md) lists every endpoint with the fields and types of its query, request body and response body, and `make verify` fails when the code no longer matches it.
 
 ### Messaging and storage
 
-Kafka carries a log record for each web request and a record for each step of a saga top-up, which the admin console shows as the event flow.
+Kafka carries a record for each step of a saga top-up, a remittance, a payment and its settlement, which the admin console shows as the event flow.
 
-![Three services write one record per saga top-up step to jaypay.flow.events, which event-flow-service reads. Eight services write one record per web request to jaypay.logging.out.stdout, which logging-consumer reads.](docs/diagrams/kafka.svg)
+![Five services write one record for each flow step to jaypay.flow.events, which event-flow-service reads.](docs/diagrams/kafka.svg)
 
 Axon Server routes the commands and events of the money top-up saga and stores the events of the Axon aggregates.
 
-![Axon Server connects membership-service, banking-service, money-service and money-query-service. membership-service reads a key from Vault, money-query-service writes to DynamoDB, and ten services each use their own PostgreSQL database.](docs/diagrams/axon-and-storage.svg)
+![Axon Server connects membership-service, banking-service, money-service and money-query-service. membership-service reads a key from Vault, money-query-service writes to DynamoDB, and eight services each use their own PostgreSQL database.](docs/diagrams/axon-and-storage.svg)
 
 `make diagrams` draws these four pictures from `deploy/envs/local/network-policy/calls.yaml`, `infra/docker/compose.yaml` and the service code, and `make verify` fails when a committed picture differs from what the script draws. [docs/architecture.md](docs/architecture.md) walks through the saga top-up step by step and shows the layers inside a service.
 
 ## Services
 
-Every service and site has a section in [docs/services.md](docs/services.md) with what it does, its endpoints, data, calls, messaging, memory limit and configuration keys. The log topic is `jaypay.logging.out.stdout`, and the flow topic is `jaypay.flow.events`.
+Every service and site has a section in [docs/services.md](docs/services.md) with what it does, its endpoints, data, calls, messaging, memory limit and configuration keys. The flow topic is `jaypay.flow.events`.
 
 | Service | Role | Host port | Storage | Messaging |
 | --- | --- | --- | --- | --- |
-| [membership-service](docs/services.md#membership-service) | Sign up, look members up by id or address, edit members, issue and check member JWTs, and check the member of a saga top-up | 8081 | PostgreSQL `membership`, Vault for the key that encrypts member email | Axon command handler for the member check, writes the log and flow topics |
-| [banking-service](docs/services.md#banking-service) | Register bank accounts and run firm banking requests against a fake bank | 8082 | PostgreSQL `banking` | Axon aggregates for bank accounts and firm banking, writes the log and flow topics |
-| [money-service](docs/services.md#money-service) | Wallet balances and top-ups: synchronous or through the Axon saga | 8083 | PostgreSQL `money` | Axon aggregate and recharge saga, writes the log and flow topics |
-| [remittance-service](docs/services.md#remittance-service) | Send money to a member or a bank account through money-service and banking-service | 8084 | PostgreSQL `remittance` | Writes the log topic |
-| [payment-service](docs/services.md#payment-service) | Take payments from wallets to corporate merchants at a server-set fee, list paid payments, and mark each settled once | 8085 | PostgreSQL `payment` | Writes the log topic |
-| [money-aggregation-service](docs/services.md#money-aggregation-service) | Sum the wallet balances of the members at one address | 8086 | PostgreSQL `money_aggregation`, no tables | Writes the log topic |
-| [money-query-service](docs/services.md#money-query-service) | Read model of saga top-ups per address, read over HTTP | 8087 | DynamoDB `MoneyIncreaseEventByRegion`, PostgreSQL `money_query` with no tables | Axon event handler, writes the log topic |
-| [settlement-service](docs/services.md#settlement-service) | Spring Batch job every 30 seconds that settles each paid payment once and pays its payout through firm banking | 8088 | PostgreSQL `settlement` for the batch tables | none |
-| [event-flow-service](docs/services.md#event-flow-service) | Collects the steps of each saga top-up and serves the flows and their timelines to the admin console | 8093 | PostgreSQL `event_flow` | Kafka `jaypay.flow.events` in, writes the log topic |
-| [logging-consumer](docs/services.md#logging-consumer) | Writes each record of the log topic to its own log | none | none | Kafka `jaypay.logging.out.stdout` in |
+| [membership-service](docs/services.md#membership-service) | Sign up, look members up by id or address, edit members, issue and check member JWTs, and check the member of a saga top-up | none | PostgreSQL `membership`, Vault for the key that encrypts member email | Axon command handler for the member check, writes the flow topic |
+| [banking-service](docs/services.md#banking-service) | Register bank accounts and run firm banking requests against a fake bank | none | PostgreSQL `banking` | Axon aggregates for bank accounts and firm banking, writes the flow topic |
+| [money-service](docs/services.md#money-service) | Wallet balances and top-ups, synchronous or through the Axon saga, and the double-entry ledger | none | PostgreSQL `money` | Axon aggregate and recharge saga, writes the flow topic |
+| [remittance-service](docs/services.md#remittance-service) | Send money to a member or a bank account through money-service and banking-service | none | PostgreSQL `remittance` | Writes the flow topic |
+| [payment-service](docs/services.md#payment-service) | Take payments from wallets to corporate merchants at a server-set fee, and every 30 seconds pay each paid payment's payout through firm banking once and mark it settled | none | PostgreSQL `payment` | Writes the flow topic |
+| [money-aggregation-service](docs/services.md#money-aggregation-service) | Sum the wallet balances of the members at one address | none | PostgreSQL `money_aggregation`, no tables | none |
+| [money-query-service](docs/services.md#money-query-service) | Read model of saga top-ups per address, read over HTTP | none | DynamoDB `MoneyIncreaseEventByRegion`, PostgreSQL `money_query` with no tables | Axon event handler |
+| [event-flow-service](docs/services.md#event-flow-service) | Collects the steps of each saga top-up and serves the flows and their timelines to the admin console | none | PostgreSQL `event_flow` | Kafka `jaypay.flow.events` in |
 | [frontend-web](docs/services.md#frontend-web) | Customer site: nginx serves the React app | none | The session in the browser | none |
 | [frontend-admin](docs/services.md#frontend-admin) | Admin console: nginx serves the React app | none | The staff tokens in the tab's memory | none |
 | [frontend-partner](docs/services.md#frontend-partner) | Partner test site: nginx serves the React app that signs in with a JayPay account over OIDC or SAML | none | The tokens in the tab's memory | none |
@@ -149,13 +148,13 @@ Every command runs from the repository root. Run `make` to list all of them.
 | Command | What it does |
 | --- | --- |
 | `make build`, `make test` | Compiles and tests the backend, with PostgreSQL through Testcontainers, and the frontend |
-| `make verify` | Runs the gate that CI runs: `changelog contract docs english env terraform actionlint charts frontend backend`. `make verify STEPS="contract backend"` runs only the named steps |
+| `make verify` | Runs the gate that CI runs: `changelog contract migrations docs english env scripts terraform actionlint charts frontend backend`. `make verify STEPS="contract backend"` runs only the named steps |
 | `make verify-selftest` | Plants errors and proves that the gate fails on each of them |
 | `make e2e` | Drives the three sites of the running stack in a browser |
 | `make coverage`, `make scorecard` | Prints the line coverage, or writes [docs/scorecard.md](docs/scorecard.md) |
 | `make scan`, `make scan-images` | Runs the Trivy and gitleaks scans, or the Trivy image scan |
 | `make lock` | Refreshes every `gradle.lockfile` and `frontend/package-lock.json` after a version change |
-| `make contract`, `make diagrams` | Regenerates `docs/api-contract.md` after an intended endpoint change, or `docs/diagrams/*.svg` after a change to the calls, `compose.yaml` or the Kafka and Axon code |
+| `make contract`, `make diagrams` | Regenerates `docs/api-contract.md` after an intended change of an endpoint or of a field it reads or writes, or `docs/diagrams/*.svg` after a change to the calls, `compose.yaml` or the Kafka and Axon code |
 | `make release-branch VERSION=X.Y.Z` | Cuts `release/X.Y.Z` from `origin/develop` |
 
 Docker must be running for `make test` and `make verify`. The terraform, actionlint, Helm, kubeconform, Trivy and gitleaks checks run from images pinned by digest, so you install none of them.
@@ -195,7 +194,7 @@ JayPay is a study project and is not safe to run with real money or real users.
 
 **Services trust the machine and the network**
 
-- The service ports `127.0.0.1:8081` to `8088` and `8093` check no caller. Anyone on the machine can call a service directly, internal endpoints included.
+- Compose publishes no service port on the host, so a request without the customer site mark reaches a service only from a container in the Compose network. A service still checks no caller; the Rust version designs that check ([#325](https://github.com/chrysaor/JayPay/issues/325)).
 - Actuator answers only on the management port 9080, which no host port publishes, but any container in the Compose network reaches it.
 
 **Staff sign-in**
@@ -224,7 +223,7 @@ JayPay is a study project and is not safe to run with real money or real users.
 | --- | --- |
 | [docs/services.md](docs/services.md) | What each service and site does, with its endpoints, data, calls and configuration |
 | [docs/architecture.md](docs/architecture.md) | How the saga top-up runs step by step, and the layers inside a service |
-| [docs/api-contract.md](docs/api-contract.md) | Every HTTP endpoint |
+| [docs/api-contract.md](docs/api-contract.md) | Every HTTP endpoint, with the fields of its requests and responses |
 | [docs/components.md](docs/components.md) | Every component, what it is for and where its version is pinned |
 | [infra/docker/README.md](infra/docker/README.md) | The Compose stack: addresses, staff accounts, environment keys |
 | [deploy/README.md](deploy/README.md) | The Helm charts, the gateway, the network policy, the local cluster and GitOps |

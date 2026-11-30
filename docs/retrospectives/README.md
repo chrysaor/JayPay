@@ -58,5 +58,19 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | 2026-11-29 | [The event flow reversed the steps of a flow when a clock stepped back](2026-11-29-flow-steps-ordered-by-wall-clock.md) | [#263](https://github.com/chrysaor/JayPay/issues/263) |
 | 2026-11-29 | [A sign-up without a name or an email answered 500](2026-11-29-sign-up-without-a-name-or-an-email-answered-500.md) | [#257](https://github.com/chrysaor/JayPay/issues/257) |
 | 2026-11-29 | [The sign-up form trimmed the password and marked the email as verified](2026-11-29-sign-up-trimmed-the-password.md) | [#271](https://github.com/chrysaor/JayPay/issues/271) |
+| 2026-11-29 | [The sign-up limit of the cluster did not count a sign-up with a query string](2026-11-29-sign-up-limit-missed-a-query-string.md) | [#273](https://github.com/chrysaor/JayPay/issues/273) |
 | 2026-11-29 | [The smoke test failed when the settlement job ran before its history check](2026-11-29-smoke-expected-a-payment-not-yet-settled.md) | [#271](https://github.com/chrysaor/JayPay/issues/271) |
 | 2026-11-29 | [Compose reported Keycloak healthy before it had started](2026-11-29-keycloak-reported-healthy-before-it-started.md) | [#278](https://github.com/chrysaor/JayPay/issues/278) |
+| 2026-11-29 | [The Compose gateway kept the address of a recreated container for minutes](2026-11-29-gateway-kept-the-address-of-a-recreated-container.md) | [#284](https://github.com/chrysaor/JayPay/issues/284) |
+| 2026-11-29 | [make k8s-up failed when the certificate Job of Envoy Gateway failed at the start](2026-11-29-k8s-up-failed-on-a-failed-certificate-job.md) | [#293](https://github.com/chrysaor/JayPay/pull/293) |
+| 2026-11-29 | [A failed sign-up or an edit left the Keycloak account and the member apart](2026-11-29-sign-up-and-edit-left-account-and-member-apart.md) | [#272](https://github.com/chrysaor/JayPay/issues/272) |
+| 2026-11-29 | [The smoke test of the cluster failed when one call to the rate limit service failed](2026-11-29-smoke-failed-on-one-uncounted-sign-up.md) | [#290](https://github.com/chrysaor/JayPay/issues/290) |
+| 2026-11-29 | [The lockout check of the smoke test failed when Keycloak locked the account early](2026-11-29-lockout-check-slept-instead-of-waiting.md) | [#303](https://github.com/chrysaor/JayPay/issues/303) |
+| 2026-11-29 | [The sign-up limit check of the cluster smoke could straddle the start of a minute](2026-11-29-sign-up-limit-check-straddled-a-minute.md) | [#301](https://github.com/chrysaor/JayPay/issues/301) |
+| 2026-11-29 | [The smoke test failed when the settlement job ran before its repeated payment](2026-11-29-repeated-payment-compared-with-a-settled-one.md) | [#307](https://github.com/chrysaor/JayPay/issues/307) |
+| 2026-11-30 | [Two recharge saga tests failed on a loaded machine](2026-11-30-recharge-saga-tests-failed-on-a-loaded-machine.md) | [#320](https://github.com/chrysaor/JayPay/issues/320) |
+| 2026-11-30 | [The ledger reconciliation read the ledger and the wallets at different moments](2026-11-30-reconciliation-read-several-snapshots.md) | [#328](https://github.com/chrysaor/JayPay/issues/328) |
+| 2026-11-30 | [Keycloak refused about 1 in 1700 good passwords as listed](2026-11-30-password-list-refused-good-passwords.md) | [#332](https://github.com/chrysaor/JayPay/issues/332) |
+| 2026-11-30 | [A restart of money-service stopped the payouts of a ledger that balanced](2026-11-30-restart-stopped-the-payouts.md) | [#331](https://github.com/chrysaor/JayPay/issues/331) |
+| 2026-11-30 | [The first request after a start built the Kafka clients and timed out at the gateway](2026-11-30-first-request-built-the-kafka-clients.md) | [#327](https://github.com/chrysaor/JayPay/issues/327) |
+| 2026-11-30 | [The trace picker of Grafana hid a request that one service answered alone](2026-11-30-trace-picker-hid-single-service-requests.md) | [#338](https://github.com/chrysaor/JayPay/issues/338) |

@@ -1,4 +1,5 @@
 import base64
+import secrets
 import copy
 import io
 import json
@@ -17,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import seed
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
-PASSWORD = "Seed-Test-Pass-42!"
+PASSWORD = secrets.token_urlsafe(18)
 
 SMALL = {
     "bankName": "Jay Bank",

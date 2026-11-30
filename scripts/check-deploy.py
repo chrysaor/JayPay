@@ -9,6 +9,9 @@ import network_policy
 
 SECRET_REFERENCE = re.compile(r"^\$\{([A-Z][A-Z0-9_]*)")
 QUANTITY = re.compile(r"^(\d+)([a-zA-Z]*)$")
+PASSWORD_LIST = re.compile(r"passwordBlacklist\(([^)]*)\)")
+PASSWORD_LIST_LINES = 10000
+SITE_URLS = {"CUSTOMER_SITE_URL": "web", "KC_HOSTNAME": "admin", "PARTNER_SITE_URL": "partner"}
 UNITS = {"": 1, "b": 1, "k": 1024, "m": 1024**2, "g": 1024**3, "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3}
 
 
@@ -47,6 +50,16 @@ def rendered_pods(manifests_path, kind):
         if manifest.get("kind") == kind:
             pods[manifest["metadata"]["name"]] = manifest["spec"]["template"]["spec"]
     return pods
+
+
+def rendered_jobs(manifests_path):
+    jobs = {}
+    for line in read(manifests_path).splitlines():
+        manifest = json.loads(line)
+        if manifest.get("kind") == "Job":
+            template = manifest["spec"]["template"]
+            jobs[template["metadata"]["labels"]["app.kubernetes.io/name"]] = template["spec"]
+    return jobs
 
 
 def pods_blind_to_their_files(manifests_path):
@@ -133,7 +146,7 @@ def unpulled_images(rendered_dir):
         env, extension = os.path.splitext(file_name)
         if extension != ".json" or env == "local":
             continue
-        for kind in ("Deployment", "StatefulSet"):
+        for kind in ("Deployment", "StatefulSet", "Job"):
             for name, container in sorted(rendered_containers(os.path.join(rendered_dir, file_name), kind).items()):
                 if container.get("imagePullPolicy") == "Never":
                     problems.append(f"{env}: {name} uses imagePullPolicy Never, which only deploy/envs/local may use")
@@ -229,6 +242,95 @@ def gateway_config(root, rendered_dir, write):
     return []
 
 
+def sample_path(pattern):
+    return re.sub(r"\[[^\]]*\]\+", lambda part: next(text for text in ("1", "x") if re.fullmatch(part.group(0), text)), pattern)
+
+
+def limits_that_miss_query_strings(local):
+    manifests = network_policy.load(local)
+    routes = {manifest["metadata"]["name"]: manifest for manifest in manifests if manifest.get("kind") == "HTTPRoute"}
+    problems = []
+    for policy in manifests:
+        if policy.get("kind") != "BackendTrafficPolicy":
+            continue
+        matches = [match for target in policy["spec"].get("targetRefs", []) if target["kind"] == "HTTPRoute"
+                   for rule in routes.get(target["name"], {}).get("spec", {}).get("rules", []) for match in rule.get("matches", [])
+                   if match.get("path", {}).get("type") == "RegularExpression"]
+        for number, rule in enumerate(policy["spec"].get("rateLimit", {}).get("global", {}).get("rules", []), 1):
+            for selector in rule.get("clientSelectors", []):
+                if selector.get("path", {}).get("type") != "RegularExpression":
+                    continue
+                methods = {method["value"] for method in selector.get("methods", [])}
+                for match in matches:
+                    path = sample_path(match["path"]["value"])
+                    if (not methods or match.get("method") in methods) and re.fullmatch(selector["path"]["value"], path) \
+                            and not re.fullmatch(selector["path"]["value"], f"{path}?planted=1"):
+                        problems.append(f"{policy['metadata']['name']}: rate limit rule {number} counts {match.get('method')} {path}, but not the same request with a query string")
+    return problems
+
+
+def password_lists_too_short(root):
+    keycloak = os.path.join(root, "infra", "docker", "keycloak")
+    problems = []
+    for realm_file in sorted(os.listdir(os.path.join(keycloak, "import"))):
+        policy = json.loads(read(os.path.join(keycloak, "import", realm_file))).get("passwordPolicy", "")
+        for name in PASSWORD_LIST.findall(policy):
+            lines = len(read(os.path.join(keycloak, "password-blacklists", name)).splitlines())
+            if lines < PASSWORD_LIST_LINES:
+                problems.append(f"keycloak: {realm_file} refuses the passwords of {name}, which has {lines} lines, but Keycloak sizes the Bloom filter of the list by its line count, "
+                                f"and below {PASSWORD_LIST_LINES} lines the filter refuses good passwords it was never given, about 1 in 1700 at 30 lines. Pad the list with empty lines")
+    return problems
+
+
+def image_values(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "image" and isinstance(item, str):
+                yield item
+            else:
+                yield from image_values(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from image_values(item)
+
+
+def gateway_images_by_tag(rendered_dir):
+    images = set()
+    for path in (os.path.join(rendered_dir, "envoy-gateway.json"), os.path.join(rendered_dir, "config", "envoy-gateway.json")):
+        for line in read(path).splitlines():
+            images.update(image_values(json.loads(line)))
+    return [f"envoy-gateway: deploy/envoy-gateway/local runs {image} by tag, pin it by digest" for image in sorted(images) if "@sha256:" not in image]
+
+
+def site_urls(root, services, local):
+    containers = rendered_containers(local, "StatefulSet")
+    deployed_env = {entry["name"]: entry.get("value") for entry in containers.get("keycloak", {}).get("env") or []}
+    compose_env = services.get("keycloak", {}).get("environment") or {}
+    partner = re.search(r"^const jayPayUrl = '([^']*)'$", read(os.path.join(root, "frontend", "apps", "partner", "src", "keycloak.ts")), re.MULTILINE)
+    return [
+        ("frontend/apps/partner/src/keycloak.ts: jayPayUrl", partner.group(1) if partner else None, "web"),
+        *((f"compose.yaml: keycloak {key}", compose_env.get(key), listener) for key, listener in SITE_URLS.items()),
+        *((f"deploy/envs/local: keycloak {key}", deployed_env.get(key), listener) for key, listener in SITE_URLS.items()),
+    ]
+
+
+def site_ports(root, services, local):
+    listeners = {listener["name"]: listener["port"] for manifest in network_policy.load(local)
+                 if manifest.get("kind") == "Gateway" for listener in manifest["spec"]["listeners"]}
+    published = {(int(port["published"]), port["target"]) for port in services.get("gateway", {}).get("ports") or []}
+    problems = []
+    for name, port in sorted(listeners.items()):
+        if (port, port) not in published:
+            problems.append(f"gateway: the listener {name} of deploy/charts/gateway is on port {port}, but compose.yaml does not publish {port}:{port}")
+    for host, container in sorted(published - {(port, port) for port in listeners.values()}):
+        problems.append(f"gateway: compose.yaml publishes {host}:{container}, which is no listener of deploy/charts/gateway")
+    for where, url, listener in site_urls(root, services, local):
+        want = f"http://localhost:{listeners.get(listener)}"
+        if url != want:
+            problems.append(f"{where} is {url}, but the gateway listener {listener} is {want}")
+    return problems
+
+
 def report(problems, summary):
     for problem in problems:
         print(problem)
@@ -252,6 +354,7 @@ def main():
     dependency_pods = rendered_pods(local, "StatefulSet")
     deployed = {name: pod["containers"][0] for name, pod in deployed_pods.items()}
     dependencies = {name: pod["containers"][0] for name, pod in dependency_pods.items()}
+    job_pods = rendered_jobs(local)
     services = compose_services(os.path.join(root, "infra", "docker"))
     secret_keys = {line.split("=", 1)[0] for line in read(os.path.join(root, "infra", "docker", ".env.example")).splitlines() if "=" in line}
 
@@ -270,6 +373,13 @@ def main():
         problems += compare_dependency(name, services.get(name), container)
         if name in services:
             problems += compare_security(name, services[name], dependency_pods[name])
+    for name, pod in sorted(job_pods.items()):
+        container = pod["containers"][0]
+        if name not in services:
+            problems.append(f"{name}: deploy/envs/local runs the Job {name} but compose.yaml does not")
+            continue
+        problems += sorted(set(compare(name, services[name], container, secret_keys) + compare_dependency(name, services[name], container)))
+        problems += compare_security(name, services[name], pod)
     problems += compose_hardening(services)
     problems += pods_blind_to_their_files(local)
     problems += unpulled_images(rendered_dir)
@@ -277,7 +387,11 @@ def main():
     problems += repo_server_mount(rendered_dir)
     problems += network_policies(root, rendered_dir, write=False)
     problems += gateway_config(root, rendered_dir, write=False)
-    report(problems, f"check-deploy: deploy/envs/local and compose.yaml agree on {len(expected)} workloads and {len(dependencies)} dependencies, and every NetworkPolicy matches the calls")
+    problems += site_ports(root, services, local)
+    problems += limits_that_miss_query_strings(local)
+    problems += password_lists_too_short(root)
+    problems += gateway_images_by_tag(rendered_dir)
+    report(problems, f"check-deploy: deploy/envs/local and compose.yaml agree on {len(expected)} workloads, {len(dependencies)} dependencies and {len(job_pods)} job{'' if len(job_pods) == 1 else 's'}, every NetworkPolicy matches the calls, and the site addresses match the gateway listeners")
 
 
 if __name__ == "__main__":

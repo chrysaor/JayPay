@@ -5,13 +5,11 @@ plugins {
 }
 
 dependencies {
-    api(libs.spring.boot.starter.aspectj)
     api(libs.spring.boot.starter.kafka)
     api(libs.spring.boot.starter.opentelemetry)
     api(libs.jackson2.databind)
     api(libs.jackson2.datatype.jsr310)
     api(libs.axon.spring.boot.starter)
-    compileOnly(libs.spring.boot.starter.data.jpa)
     compileOnly(libs.spring.boot.starter.webmvc)
     implementation(libs.micrometer.java11)
     implementation(libs.opentelemetry.logback.appender)

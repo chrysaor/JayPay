@@ -52,6 +52,20 @@ Drop the old column only when going back past that release is no longer needed. 
 
 Restoring a database to an earlier state is a matter of backup and recovery. The local stacks have neither.
 
+### Migrations
+
+Flyway changes the schema when a service starts, from the files in `src/main/resources/db/migration` of that service, named `V<version>__<description>.sql`. Hibernate only checks that the entities match the schema (`ddl-auto: validate`), so an entity change without its migration fails the service tests. `V1` is the schema that 0.7.0 left. A database that 0.7.0 made is taken over at version 1 and gets only the later migrations.
+
+The rules per stage:
+
+- A feature branch may rewrite its own migrations until it is merged.
+- On `develop` a migration is corrected with a new migration. A later migration may drop what the same release added.
+- A migration file that a release contains is fixed for good. `make verify STEPS=migrations` fails when it changes or goes, and when a new migration does not take a higher number than every released one of its service.
+- A release branch only adds the migrations that a fix needs.
+- The release PR lists the schema changes and the oldest release it can go back to.
+
+`SchemaUpgradeTest` in each service starts the new version on the tables and rows that the last release left, from `schema-0.7.0.sql` in its test resources, and runs every migration on them.
+
 ## Logging
 
 Each backend log line takes the level of what it tells the operator:
@@ -61,7 +75,7 @@ Each backend log line takes the level of what it tells the operator:
 | `ERROR` | An operator has to act: money may be wrong, or the system gave up | The rollback of a top-up failed, a bank account registration was lost, a merchant cannot be paid |
 | `WARN` | Something outside the service failed, and the system recovers by itself through a retry, a deadline or the next run | banking-service did not answer the transfer |
 | `INFO` | One line for each business state change, and for each expected refusal with its reason | Member 7 has no registered account, banking-service refused the transfer as invalid |
-| `DEBUG` | Detail of one call, off by default | The command a handler received, each record sent to the logging topic |
+| `DEBUG` | Detail of one call, off by default | The command a handler received |
 
 - An expected refusal, such as a member that is not valid, no registered account, a charge the bank refused or a transfer refused as invalid, is `INFO`, not `WARN`, so the count of `WARN` lines says that something is broken.
 - A refusal is expected only when the caller who asked gets it as the answer. A refusal inside a scheduled run, such as a payout the bank refused or a merchant without a bank account, reaches nobody, so it is `ERROR`.
@@ -87,12 +101,12 @@ The `changelog` step of `make verify` checks the format. On a PR into `develop`,
 ## Releasing
 
 1. `make release-branch VERSION=X.Y.Z`, then `git push -u origin release/X.Y.Z`. It stops before it does anything when the working tree or the index holds uncommitted changes, which would end up in the release commit, and it fails when Unreleased is empty. Otherwise the branch starts with one commit, `chore: release X.Y.Z`, that sets the backend version and turns Unreleased into `## [X.Y.Z] - <today>` with an empty Unreleased above it.
-2. On the release branch, turn `## X.Y.Z (unreleased)` in [docs/news.md](docs/news.md) into `## X.Y.Z (<today>)` and complete that section and the In progress table, and drop `(unreleased)` from the decision records of the release and from the index in `docs/decisions/README.md`. `make release-branch` does not change these files. Commit and push.
-3. Each push to the release branch runs `release.yml`. It runs the smoke of `smoke.yml` against the Compose stack, verifies, builds every image, fails on HIGH or CRITICAL findings, and only once the smoke passed publishes `ghcr.io/chrysaor/jaypay-<name>:X.Y.Z-rc.<sha>`. Deploy the candidate and check it.
+2. On the release branch, add the section `## X.Y.Z (<today>)` to [docs/news.md](docs/news.md) above the newest release, because `develop` has none, write it like the sections below it, update the In progress table, and drop `(unreleased)` from the decision records of the release and from the index in `docs/decisions/README.md`. `make release-branch` does not change these files. Commit and push.
+3. Each push to the release branch runs `release.yml`. It runs the smoke of `smoke.yml` against the Compose stack, verifies, builds every image for `linux/amd64` and `linux/arm64` on a runner of each architecture, fails on HIGH or CRITICAL findings in either, and only once the smoke passed publishes `ghcr.io/chrysaor/jaypay-<name>:X.Y.Z-rc.<sha>` as an image list of the two. The images of one architecture stay in the registry as `X.Y.Z-rc.<sha>-amd64` and `X.Y.Z-rc.<sha>-arm64`. Deploy the candidate and check it.
 4. Open a PR from `release/X.Y.Z` into `master`, and merge it once the owner confirms.
 5. After the merge, and with the owner's confirmation, tag the merge commit and push the tag:
    `git tag vX.Y.Z <merge-commit> && git push origin vX.Y.Z`
-   `release.yml` runs the smoke again, rebuilds and scans the images, publishes `ghcr.io/chrysaor/jaypay-<name>:vX.Y.Z` once the smoke passed, and creates the GitHub Release with the `## [X.Y.Z]` section of `CHANGELOG.md` as its notes. On both the release branch and the tag, the release job reads that section first and fails before it builds anything when it is missing. Creating the Release is retried, and a rerun passes when the Release exists.
+   `release.yml` runs the smoke again, rebuilds and scans the images of both architectures, publishes `ghcr.io/chrysaor/jaypay-<name>:vX.Y.Z` once the smoke passed, and creates the GitHub Release with the `## [X.Y.Z]` section of `CHANGELOG.md` as its notes. On both the release branch and the tag, the release job reads that section first and fails before it builds anything when it is missing. Creating the Release is retried, and a rerun passes when the Release exists.
 6. Merge `release/X.Y.Z` back into `develop`.
 
 ## Running locally
@@ -104,6 +118,6 @@ make smoke
 make down
 ```
 
-The first `make up` writes `infra/docker/.env` with random secrets. `make smoke` drives the running stack end to end, and `make e2e` drives the two sites of the running stack in a browser. CI runs the same targets in `smoke.yml` on every push to `develop` and in `release.yml` on every push to a release branch or a tag, but not on pull requests, and uploads the service logs with the values of `.env` redacted when the smoke fails.
+The first `make up` writes `infra/docker/.env` with random secrets. `make smoke` drives the running stack end to end, and `make e2e` drives the three sites of the running stack in a browser and deletes the accounts it signed up from the Keycloak realms `customer` and `partner` when it ends. CI runs the same targets in `smoke.yml` on every push to `develop` and in `release.yml` on every push to a release branch or a tag, but not on pull requests, and uploads the service logs with the values of `.env` redacted when the smoke fails.
 
 `make scan` runs the Trivy filesystem scan and the gitleaks history scan from `SECURITY.md`.

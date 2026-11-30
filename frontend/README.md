@@ -10,7 +10,7 @@ Three sites in one npm workspace:
 | `@jaypay/api` | `packages/api` | Typed fetch client that parses responses with zod, the schemas the sites read, the Keycloak sign-in flow, and the fake server tests use |
 | `@jaypay/ui` | `packages/ui` | Form reader, money and date formatting, and the card and error notice both sites render |
 
-The customer site and the admin console only call same-origin `/api/<service>/...`. The Vite dev server and the nginx image strip `/api/<service>` and forward the rest to that service.
+The customer site and the admin console only call same-origin `/api/<service>/...`. The nginx image strips `/api/<service>` and forwards the rest to that service. The Vite dev servers forward `/api` unchanged to the site of the running stack, so a request from a dev server passes the gateway as one from the site does.
 
 ## Development
 
@@ -32,18 +32,12 @@ npm run build
 
 Copy `.env.example` to `.env` to point the dev servers somewhere else. Both dev servers read `frontend/.env`, and variables set in the shell win over the file. Only the dev servers read these variables. The images read none: they serve files, and the gateway forwards the API requests of both sites and the sign-in of the admin console. Each dev server reads only the variables of the services its site calls.
 
-| Variable | Path | Read by | Dev default |
-| --- | --- | --- | --- |
-| `JAYPAY_MEMBERSHIP_URL` | `/api/membership` | web, admin | `http://localhost:8081` |
-| `JAYPAY_BANKING_URL` | `/api/banking` | web | `http://localhost:8082` |
-| `JAYPAY_MONEY_URL` | `/api/money` | web | `http://localhost:8083` |
-| `JAYPAY_REMITTANCE_URL` | `/api/remittance` | web | `http://localhost:8084` |
-| `JAYPAY_PAYMENT_URL` | `/api/payment` | web, admin | `http://localhost:8085` |
-| `JAYPAY_MONEY_AGGREGATION_URL` | `/api/money-aggregation` | admin | `http://localhost:8086` |
-| `JAYPAY_MONEY_QUERY_URL` | `/api/money-query` | admin | `http://localhost:8087` |
-| `JAYPAY_EVENT_FLOW_URL` | `/api/event-flow` | admin | `http://localhost:8093` |
+| Variable | Read by | Dev default |
+| --- | --- | --- |
+| `JAYPAY_WEB_URL` | web | `http://localhost:8090` |
+| `JAYPAY_ADMIN_URL` | admin | `http://localhost:8091` |
 
-The dev defaults match the host ports in `infra/docker/compose.yaml`.
+The dev defaults are the site ports in `infra/docker/compose.yaml`. Compose publishes no service port, so a dev server reaches a service only through the gateway. Keycloak accepts the sign-in redirect of the site addresses only, so a page that needs a signed-in user does not load from a dev server.
 
 ## Admin roles
 
@@ -55,7 +49,7 @@ The admin console signs staff in through Keycloak with the Authorization Code fl
 | Operator | Read and edit | Read |
 | Admin | Read and edit | Read |
 
-The Settlement screen only lists the payments awaiting payout. settlement-service pays each merchant and settles a payment once the bank confirms the transfer, and the gateway has no route for `POST /payment/finish-settlement`, so it answers 404 to every staff role.
+The Settlement screen only lists the payments awaiting payout. payment-service pays each merchant and settles a payment once the bank confirms the transfer, and the gateway has no route for `POST /payment/finish-settlement`, so it answers 404 to every staff role.
 
 Staff change their password and add an authenticator app in the Keycloak account console, linked from My account. Admins manage staff accounts in the Keycloak admin console. The server decides every request on its own, so the console only hides what a role cannot do. On a running stack, the gateway checks the staff token and the role of every `/api` request before it forwards it.
 

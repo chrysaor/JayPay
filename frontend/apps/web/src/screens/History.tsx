@@ -6,6 +6,7 @@ import { ErrorNotice } from '@jaypay/ui/ErrorNotice'
 import { formatDateTime, formatWon } from '@jaypay/ui/format'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
+import { findMerchants } from '../api/members'
 import { findTopUps } from '../api/money'
 import { findPayments } from '../api/payment'
 import { findRemittances, toMembership } from '../api/remittance'
@@ -14,17 +15,18 @@ import { useMember } from '../session'
 
 const shown = 50
 
-type Outcome = { label: string; tone: 'ok' | 'warn' | 'error' }
+type Outcome = { label: string; tone: 'ok' | 'warn' | 'error'; moved: boolean }
 
-const done: Outcome = { label: 'Done', tone: 'ok' }
-const inProgress: Outcome = { label: 'In progress', tone: 'warn' }
-const declined: Outcome = { label: 'Declined', tone: 'error' }
+const done: Outcome = { label: 'Done', tone: 'ok', moved: true }
+const inProgress: Outcome = { label: 'In progress', tone: 'warn', moved: true }
+const declined: Outcome = { label: 'Declined', tone: 'error', moved: false }
+const failed: Outcome = { label: 'Failed', tone: 'error', moved: false }
 
 const topUpOutcomes: Record<TopUp['status'], Outcome> = {
   PENDING: inProgress,
   SUCCEEDED: done,
-  FAILED: { label: 'Failed', tone: 'error' },
-  ROLLBACK_UNCONFIRMED: { label: 'Failed', tone: 'error' },
+  FAILED: failed,
+  ROLLBACK_UNCONFIRMED: failed,
 }
 
 const remittanceOutcomes: Record<Remittance['remittanceStatus'], Outcome> = {
@@ -34,7 +36,7 @@ const remittanceOutcomes: Record<Remittance['remittanceStatus'], Outcome> = {
   REFUNDING: inProgress,
   COMPLETED: done,
   FAILED: declined,
-  REFUNDED: { label: 'Returned to your wallet', tone: 'error' },
+  REFUNDED: { label: 'Returned to your wallet', tone: 'error', moved: false },
 }
 
 const paymentOutcomes: Record<MadePayment['paymentStatus'], Outcome> = {
@@ -45,6 +47,11 @@ const paymentOutcomes: Record<MadePayment['paymentStatus'], Outcome> = {
 }
 
 type Entry = { key: string; at: string | number; title: string; amount: number; incoming: boolean; outcome: Outcome }
+
+type Activity =
+  | { kind: 'top-up'; at: string | number; topUp: TopUp }
+  | { kind: 'remittance'; at: string | number; remittance: Remittance }
+  | { kind: 'payment'; at: string | number; payment: MadePayment }
 
 type NameOf = (membershipId: string) => string
 
@@ -76,28 +83,34 @@ function remittanceEntry(remittance: Remittance, membershipId: string, nameOf: N
   }
 }
 
-function paymentEntry(payment: MadePayment, nameOf: NameOf): Entry {
+function paymentEntry(payment: MadePayment, merchantOf: NameOf): Entry {
   return {
     key: `payment-${String(payment.paymentId)}`,
     at: payment.requestedAt,
-    title: `Paid ${nameOf(payment.franchiseId)}`,
+    title: `Paid ${merchantOf(payment.franchiseId)}`,
     amount: payment.requestPrice,
     incoming: false,
     outcome: paymentOutcomes[payment.paymentStatus],
   }
 }
 
-function counterparties(membershipId: string, remittances: readonly Remittance[], payments: readonly MadePayment[]) {
-  return [
-    ...remittances.map((remittance) =>
-      remittance.fromMembershipId === membershipId ? remittance.toMembershipId : remittance.fromMembershipId,
-    ),
-    ...payments.map((payment) => payment.franchiseId),
-  ].filter((id): id is string => typeof id === 'string')
+function newestFirst(activities: Activity[]) {
+  return activities.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
 }
 
-function newestFirst(entries: Entry[]) {
-  return entries.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()).slice(0, shown)
+function signOf(entry: Entry) {
+  if (!entry.outcome.moved) return ''
+  return entry.incoming ? '+' : '-'
+}
+
+function otherMembers(membershipId: string, activities: readonly Activity[]) {
+  return activities
+    .map((activity) => {
+      if (activity.kind !== 'remittance') return null
+      const { fromMembershipId, toMembershipId } = activity.remittance
+      return fromMembershipId === membershipId ? toMembershipId : fromMembershipId
+    })
+    .filter((id): id is string => typeof id === 'string')
 }
 
 function EntryRow({ entry }: { entry: Entry }) {
@@ -108,8 +121,8 @@ function EntryRow({ entry }: { entry: Entry }) {
         <p className="muted history-time">{formatDateTime(entry.at)}</p>
       </div>
       <div className="history-side">
-        <p className={entry.incoming ? 'history-amount history-in' : 'history-amount'}>
-          {entry.incoming ? '+' : '-'}
+        <p className={entry.outcome.moved && entry.incoming ? 'history-amount history-in' : 'history-amount'}>
+          {signOf(entry)}
           {formatWon(entry.amount)}
         </p>
         <span className={`badge badge-${entry.outcome.tone}`}>{entry.outcome.label}</span>
@@ -123,17 +136,35 @@ export function History() {
   const topUps = useQuery({ queryKey: ['top-ups', membershipId], queryFn: () => findTopUps(membershipId) })
   const remittances = useQuery({ queryKey: ['remittances', membershipId], queryFn: () => findRemittances(membershipId) })
   const payments = useQuery({ queryKey: ['payments', membershipId], queryFn: () => findPayments(membershipId) })
-  const nameOf = useMemberNames(counterparties(membershipId, remittances.data ?? [], payments.data ?? []))
   const sources = [topUps, remittances, payments]
   const loading = sources.some((source) => source.isPending)
-  const entries = loading
+  const everything = loading
     ? []
     : newestFirst([
-        ...(topUps.data ?? []).map(topUpEntry),
-        ...(remittances.data ?? []).map((remittance) => remittanceEntry(remittance, membershipId, nameOf)),
-        ...(payments.data ?? []).map((payment) => paymentEntry(payment, nameOf)),
+        ...(topUps.data ?? []).map((topUp): Activity => ({ kind: 'top-up', at: topUp.requestedAt, topUp })),
+        ...(remittances.data ?? []).map((remittance): Activity => ({ kind: 'remittance', at: remittance.requestedAt, remittance })),
+        ...(payments.data ?? []).map((payment): Activity => ({ kind: 'payment', at: payment.requestedAt, payment })),
       ])
-  const failed = sources.some((source) => source.isError)
+  const activities = everything.slice(0, shown)
+  const nameOf = useMemberNames(otherMembers(membershipId, activities))
+  const merchants = useQuery({
+    queryKey: ['merchants'],
+    queryFn: findMerchants,
+    enabled: activities.some((activity) => activity.kind === 'payment'),
+  })
+  const merchantOf = (franchiseId: string) =>
+    merchants.data?.find((merchant) => merchant.membershipId === franchiseId)?.name ?? `member ${franchiseId}`
+  const entries = activities.map((activity) => {
+    switch (activity.kind) {
+      case 'top-up':
+        return topUpEntry(activity.topUp)
+      case 'remittance':
+        return remittanceEntry(activity.remittance, membershipId, nameOf)
+      case 'payment':
+        return paymentEntry(activity.payment, merchantOf)
+    }
+  })
+  const unanswered = sources.some((source) => source.isError)
   return (
     <>
       <h1>History</h1>
@@ -142,7 +173,7 @@ export function History() {
         {sources.map((source, index) => (
           <ErrorNotice key={index} error={source.error} />
         ))}
-        {!loading && !failed && entries.length === 0 ? (
+        {!loading && !unanswered && entries.length === 0 ? (
           <p className="muted">
             Nothing has happened in your wallet yet. <Link to="/">Add money</Link>, then send it or pay a merchant.
           </p>
@@ -153,6 +184,11 @@ export function History() {
               <EntryRow key={entry.key} entry={entry} />
             ))}
           </ul>
+        ) : null}
+        {everything.length > shown ? (
+          <p className="muted">
+            Showing the newest {shown} of {everything.length} entries.
+          </p>
         ) : null}
       </Card>
     </>

@@ -50,6 +50,7 @@ The cases:
 | Request a payment | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest (money-service, membership-service) |
 | Resume unconfirmed payments | PaymentInvariantsTest, SchemaUpgradeTest | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest | PaymentInvariantsTest |
 | List paid payments and finish a settlement | PaymentInvariantsTest, PaymentPersistenceTest | PaymentPersistenceTest | PaymentPersistenceTest | - | - |
+| Settle paid payments | SettlementServiceTest, SettlementTest | SettlementServiceTest, SettlementTest | SettlementTest, SettlementServiceTest | SettlementTest | SettlementTest |
 | Payments of a member | PaymentHistoryTest | PaymentHistoryTest (another member) | - | - | - |
 
 ## remittance-service
@@ -60,12 +61,6 @@ The cases:
 | Resume unfinished remittances | RemittanceInvariantsTest, SchemaUpgradeTest | - | RemittanceInvariantsTest | RemittanceInvariantsTest | RemittanceInvariantsTest |
 | Remittances of a member | RemittanceInvariantsTest, RemittanceHistoryTest | RemittanceHistoryTest (another member) | - | - | - |
 
-## settlement-service
-
-| Use case | Normal | Refused | Repeated | Lost answer | Outage |
-| --- | --- | --- | --- | --- | --- |
-| Settle paid payments | SettlementServiceTest | SettlementServiceTest, SettlementAfterAccountChangeTest | SettlementJobTest, SettlementServiceTest | SettlementWhenAServiceFailsTest | SettlementWhenAServiceFailsTest |
-
 ## money-query-service and money-aggregation-service
 
 | Use case | Normal | Refused | Repeated | Lost answer | Outage |
@@ -74,14 +69,13 @@ The cases:
 | Read the region total | MoneySumByAddressServicesTest | - | - | - | DynamoDBAdapterTest |
 | Sum the balances at an address | GetMoneySumByAggregationServiceTest, GetMoneySumControllerTest | - | - | - | GetMoneySumControllerTest |
 
-## event-flow-service and logging-consumer
+## event-flow-service
 
 | Use case | Normal | Refused | Repeated | Lost answer | Outage |
 | --- | --- | --- | --- | --- | --- |
 | Record a flow step | EventFlowKafkaTest, FlowTest | EventFlowKafkaTest (not a flow step, another type) | EventFlowKafkaTest | - | - |
 | Find flows | EventFlowKafkaTest | EventFlowKafkaTest | - | - | - |
 | Forget old flows | EventFlowKafkaTest | - | - | - | - |
-| Log every message of the logging topic | LoggingConsumerKafkaTest | - | - | - | - |
 
 ## Code no test reaches
 
@@ -92,11 +86,11 @@ From the JaCoCo report of all modules at the time of the audit, 293 classes with
 | `GetMoneySumByAggregationService`, `GetMoneySumController` | every line | Closed here by GetMoneySumByAggregationServiceTest. The controller is covered by GetMoneySumControllerTest |
 | `AuthMembershipService` | 9 of 12 branches | Closed at the time by AuthMembershipControllerTest. The class is gone since customers sign in through Keycloak, decision [0044](decisions/0044-customers-sign-in-through-keycloak.md), and NoSignInOfItsOwnTest checks that its endpoints are |
 | `RegisterBankAccountService`, `BankAccountAdapter` | 3 of 6 and 4 of 4 branches | The refusals of a registration are closed by [#225](https://github.com/chrysaor/JayPay/issues/225). The branches of `BankAccountAdapter` are the fake bank's refusal of a transfer, which `BankTransferTest` replaces with its own bank |
-| `FlowRetentionScheduler`, `SettlementBatchScheduler` | every line, 5 each | Each only calls its use case on a schedule. The use cases are tested, the schedule is not |
+| `FlowRetentionScheduler`, `SettlementBatchScheduler` | every line, 5 each | Each only calls its use case on a schedule. The use cases are tested, the schedule is not. `SettlementBatchScheduler` is gone since payment-service settles the payments with `SettlementScheduler`, [#163](https://github.com/chrysaor/JayPay/issues/163), which only calls its use case too |
 | `DummyDataGenerator`, `DummyMoneyDataSimulator` in `tools/utility` | every line, 130 | Developer tools that filled a running stack. They are gone since `make seed` fills it through the gateway, [#251](https://github.com/chrysaor/JayPay/issues/251), and `scripts/test_seed.py` tests it |
 | `FlowEventListener` | 7 of 22 branches | The checks that a step names its flow, service, outcome and time. The tests send two kinds of malformed step |
 | `ChangeMoneyService`, `MoneyRechargeSaga` | 7 of 40 and 5 of 25 branches | Not read branch by branch in this audit |
-| `BankingServiceAdapter` in settlement-service and remittance-service | 6 of 16 and 5 of 16 branches | Not read branch by branch in this audit |
+| `BankingServiceAdapter` in settlement-service and remittance-service | 6 of 16 and 5 of 16 branches | Not read branch by branch in this audit. The one of settlement-service is in payment-service since [#163](https://github.com/chrysaor/JayPay/issues/163) |
 
 ## What the audit changed
 

@@ -66,6 +66,11 @@ class PaymentInvariantsTest {
     private static final Set<String> LOSE_NEXT_DEBIT_ANSWER = ConcurrentHashMap.newKeySet();
     private static final Set<String> FAIL_NEXT_DEBIT = ConcurrentHashMap.newKeySet();
     private static final Set<String> MONEY_SILENT = ConcurrentHashMap.newKeySet();
+    private static final Map<String, JsonNode> DEBIT_BODIES = new ConcurrentHashMap<>();
+    private static final List<JsonNode> PAYOUTS = new CopyOnWriteArrayList<>();
+    private static final Set<String> LEDGER_SILENT = ConcurrentHashMap.newKeySet();
+    private static final Set<String> CONFIRMATION_LOST = ConcurrentHashMap.newKeySet();
+    private static final List<String> CONFIRMED_PAYOUTS = new CopyOnWriteArrayList<>();
     private static final HttpServer JAYPAY = startFakeJayPay();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -106,6 +111,66 @@ class PaymentInvariantsTest {
         assertThat(payment.get("payout").asLong()).isEqualTo(2925);
         assertThat(BALANCES.get(payer)).isEqualTo(7000);
         assertThat(DECREASES).contains("payment-" + payment.get("paymentId").asLong() + "-decrease");
+    }
+
+    @Test
+    void theDebitNamesTheMerchantAndTheFeeSoThatTheLedgerSplitsThePrice() throws Exception {
+        String merchant = corporateMember();
+
+        JsonNode payment = pay(UUID.randomUUID().toString(), memberWithBalance(10000), merchant, "3000");
+
+        JsonNode debit = DEBIT_BODIES.get("payment-" + payment.get("paymentId").asLong() + "-decrease");
+        assertThat(debit.get("merchantId").asText()).isEqualTo(merchant);
+        assertThat(debit.get("fee").asLong()).isEqualTo(75);
+        assertThat(debit.get("amount").asLong()).isEqualTo(3000);
+    }
+
+    @Test
+    void settlingAPaymentRecordsItsPayoutToItsMerchantOnce() throws Exception {
+        String merchant = corporateMember();
+        long paymentId = pay(UUID.randomUUID().toString(), memberWithBalance(10000), merchant, "3000").get("paymentId").asLong();
+
+        finishSettlement(paymentId);
+        finishSettlement(paymentId);
+
+        assertThat(payoutsOf(paymentId)).singleElement().satisfies(payout -> {
+            assertThat(payout.get("merchantId").asText()).isEqualTo(merchant);
+            assertThat(payout.get("debitRequestId").asText()).isEqualTo("payment-" + paymentId + "-decrease");
+            assertThat(payout.get("amount").asLong()).isEqualTo(2925);
+        });
+        assertThat(CONFIRMED_PAYOUTS).containsOnlyOnce(String.valueOf(paymentId));
+    }
+
+    @Test
+    void aPayoutTheLedgerDidNotConfirmLeavesThePaymentPaidUntilTheSettlementComesAgain() throws Exception {
+        String merchant = corporateMember();
+        long paymentId = pay(UUID.randomUUID().toString(), memberWithBalance(10000), merchant, "3000").get("paymentId").asLong();
+        CONFIRMATION_LOST.add(String.valueOf(paymentId));
+
+        HttpResponse<String> unconfirmed = post("/payment/finish-settlement", "{\"paymentId\":\"" + paymentId + "\"}");
+
+        assertThat(unconfirmed.statusCode()).isEqualTo(503);
+        assertThat(JSON.readTree(unconfirmed.body()).get("error").asText()).isEqualTo("PAYOUT_NOT_RECORDED");
+        assertThat(paidPaymentIds()).contains(paymentId);
+        assertThat(finishSettlement(paymentId).get("alreadySettled").asBoolean()).isFalse();
+        assertThat(paidPaymentIds()).doesNotContain(paymentId);
+        assertThat(CONFIRMED_PAYOUTS).containsOnlyOnce(String.valueOf(paymentId));
+    }
+
+    @Test
+    void aPayoutTheLedgerDidNotRecordLeavesThePaymentPaidUntilTheSettlementComesAgain() throws Exception {
+        String merchant = corporateMember();
+        long paymentId = pay(UUID.randomUUID().toString(), memberWithBalance(10000), merchant, "3000").get("paymentId").asLong();
+        LEDGER_SILENT.add(merchant);
+
+        HttpResponse<String> unrecorded = post("/payment/finish-settlement", "{\"paymentId\":\"" + paymentId + "\"}");
+
+        assertThat(unrecorded.statusCode()).isEqualTo(503);
+        assertThat(JSON.readTree(unrecorded.body()).get("error").asText()).isEqualTo("PAYOUT_NOT_RECORDED");
+        assertThat(paidPaymentIds()).contains(paymentId);
+        LEDGER_SILENT.remove(merchant);
+        assertThat(finishSettlement(paymentId).get("alreadySettled").asBoolean()).isFalse();
+        assertThat(paidPaymentIds()).doesNotContain(paymentId);
     }
 
     @Test
@@ -504,6 +569,122 @@ class PaymentInvariantsTest {
         assertThat(step.get("membershipId").asText()).isEqualTo(payer);
     }
 
+    @Test
+    void aMerchantIsRecordedAtItsFirstPaymentWithTheServerFeeRateAndSwitchedOn() throws Exception {
+        String merchant = corporateMember();
+        assertThat(merchantResponse(merchant).statusCode()).isEqualTo(404);
+
+        pay(UUID.randomUUID().toString(), memberWithBalance(10000), merchant, "3000");
+
+        JsonNode recorded = JSON.readTree(merchantResponse(merchant).body());
+        assertThat(recorded.get("merchantId").asText()).isEqualTo(merchant);
+        assertThat(recorded.get("feeRateBasisPoints").asInt()).isEqualTo(250);
+        assertThat(recorded.get("merchantStatus").asText()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void aPaymentChargesTheFeeRateOfItsMerchantAndKeepsTheRateItWasTakenAt() throws Exception {
+        String payer = memberWithBalance(10000);
+        String merchant = corporateMember();
+        pay(UUID.randomUUID().toString(), payer, merchant, "3000");
+
+        assertThat(putMerchant(merchant, "{\"feeRateBasisPoints\":100,\"merchantStatus\":\"ACTIVE\"}").statusCode()).isEqualTo(200);
+        JsonNode after = pay(UUID.randomUUID().toString(), payer, merchant, "3000");
+
+        assertThat(after.get("feeRateBasisPoints").asInt()).isEqualTo(100);
+        assertThat(after.get("fee").asLong()).isEqualTo(30);
+        assertThat(after.get("payout").asLong()).isEqualTo(2970);
+        assertThat(JSON.readTree(history(payer)).findValuesAsText("fee")).containsExactly("30", "75");
+    }
+
+    @Test
+    void aSwitchedOffMerchantGetsNoPayoutUntilItIsSwitchedOnAgain() throws Exception {
+        String merchant = corporateMember();
+        long paymentId = pay(UUID.randomUUID().toString(), memberWithBalance(10000), merchant, "3000").get("paymentId").asLong();
+        long otherMerchantsPayment = pay(UUID.randomUUID().toString(), memberWithBalance(10000), corporateMember(), "3000")
+                .get("paymentId").asLong();
+
+        HttpResponse<String> switchedOff = putMerchant(merchant, "{\"feeRateBasisPoints\":250,\"merchantStatus\":\"SUSPENDED\"}");
+
+        assertThat(switchedOff.statusCode()).as(switchedOff.body()).isEqualTo(200);
+        assertThat(JSON.readTree(switchedOff.body()).get("merchantStatus").asText()).isEqualTo("SUSPENDED");
+        assertThat(paidPaymentIds()).contains(otherMerchantsPayment).doesNotContain(paymentId);
+        assertThat(storedStatus(paymentId)).isEqualTo("PAID");
+
+        putMerchant(merchant, "{\"feeRateBasisPoints\":250,\"merchantStatus\":\"ACTIVE\"}");
+
+        assertThat(paidPaymentIds()).contains(paymentId, otherMerchantsPayment);
+    }
+
+    @Test
+    void refusesAPaymentToASwitchedOffMerchantAndTakesNothing() throws Exception {
+        String payer = memberWithBalance(10000);
+        String merchant = corporateMember();
+        assertThat(putMerchant(merchant, "{\"feeRateBasisPoints\":250,\"merchantStatus\":\"SUSPENDED\"}").statusCode()).isEqualTo(200);
+        String requestId = UUID.randomUUID().toString();
+
+        HttpResponse<String> refused = request(requestId, payer, merchant, "1000");
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(JSON.readTree(refused.body()).get("error").asText()).isEqualTo("MERCHANT_SUSPENDED");
+        assertThat(BALANCES.get(payer)).isEqualTo(10000);
+        assertThat(database.queryForObject("SELECT count(*) FROM payment WHERE request_id = ?", Integer.class, requestId)).isZero();
+        JsonNode step = flowSteps(requestId, 1).getFirst();
+        assertThat(stepAndOutcome(step)).isEqualTo("PAYMENT_REQUESTED FAILED");
+        assertThat(step.get("reason").asText()).isEqualTo("The merchant is switched off");
+    }
+
+    @Test
+    void recordsOnlyACorporateMemberAsAMerchant() throws Exception {
+        String personal = String.valueOf(MEMBERS.incrementAndGet());
+        String closedCorporate = corporateMember();
+        INVALID.add(closedCorporate);
+
+        HttpResponse<String> refused = putMerchant(personal, "{\"feeRateBasisPoints\":250,\"merchantStatus\":\"ACTIVE\"}");
+
+        assertThat(refused.statusCode()).isEqualTo(404);
+        assertThat(JSON.readTree(refused.body()).get("error").asText()).isEqualTo("MERCHANT_NOT_FOUND");
+        assertThat(merchantResponse(personal).statusCode()).isEqualTo(404);
+        assertThat(putMerchant(closedCorporate, "{\"feeRateBasisPoints\":250,\"merchantStatus\":\"SUSPENDED\"}").statusCode()).isEqualTo(200);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"feeRateBasisPoints\":-1,\"merchantStatus\":\"ACTIVE\"}",
+            "{\"feeRateBasisPoints\":10001,\"merchantStatus\":\"ACTIVE\"}",
+            "{\"feeRateBasisPoints\":1.5,\"merchantStatus\":\"ACTIVE\"}",
+            "{\"merchantStatus\":\"ACTIVE\"}",
+            "{\"feeRateBasisPoints\":250,\"merchantStatus\":\"CLOSED\"}",
+            "{\"feeRateBasisPoints\":250}"})
+    void refusesAFeeRateOrAStatusThatAMerchantCannotHave(String body) throws Exception {
+        String merchant = corporateMember();
+
+        HttpResponse<String> refused = putMerchant(merchant, body);
+
+        assertThat(refused.statusCode()).as(refused.body()).isEqualTo(400);
+        assertThat(JSON.readTree(refused.body()).get("error").asText()).isIn("INVALID_FEE_RATE", "INVALID_MERCHANT_STATUS");
+        assertThat(merchantResponse(merchant).statusCode()).isEqualTo(404);
+    }
+
+    private HttpResponse<String> merchantResponse(String merchant) throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(uri("/merchants/" + merchant)).GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> putMerchant(String merchant, String body) throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(uri("/merchants/" + merchant))
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(body))
+                .build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private String history(String member) throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(uri("/payment/history/" + member)).GET().build(), HttpResponse.BodyHandlers.ofString()).body();
+    }
+
+    private String storedStatus(long paymentId) {
+        return database.queryForObject("SELECT payment_status FROM payment WHERE payment_id = ?", String.class, paymentId);
+    }
+
     private String storedStatus(String requestId) {
         return database.queryForObject("SELECT payment_status FROM payment WHERE request_id = ?", String.class, requestId);
     }
@@ -523,6 +704,10 @@ class PaymentInvariantsTest {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static List<JsonNode> payoutsOf(long paymentId) {
+        return PAYOUTS.stream().filter(payout -> payout.get("paymentId").asText().equals(String.valueOf(paymentId))).toList();
     }
 
     private static String stepAndOutcome(JsonNode step) {
@@ -617,6 +802,7 @@ class PaymentInvariantsTest {
                 String requestId = change.get("requestId").asText();
                 String payer = change.get("targetMembershipId").asText();
                 DECREASES.add(requestId);
+                DEBIT_BODIES.put(requestId, change);
                 if (FAIL_NEXT_DEBIT.remove(payer) || MONEY_SILENT.contains(payer)) {
                     respond(exchange, 500, "{\"status\":500}");
                     return;
@@ -627,6 +813,30 @@ class PaymentInvariantsTest {
                 } else {
                     respond(exchange, 200, answer);
                 }
+            });
+            server.createContext("/ledger/payouts", exchange -> {
+                JsonNode payout = JSON.readTree(exchange.getRequestBody().readAllBytes());
+                if (LEDGER_SILENT.contains(payout.get("merchantId").asText())) {
+                    respond(exchange, 503, "{}");
+                    return;
+                }
+                if (payoutsOf(payout.get("paymentId").asLong()).isEmpty()) {
+                    PAYOUTS.add(payout);
+                }
+                respond(exchange, 200, JSON.writeValueAsString(payout));
+            });
+            server.createContext("/ledger/payouts/confirm", exchange -> {
+                String paymentId = JSON.readTree(exchange.getRequestBody().readAllBytes()).get("paymentId").asText();
+                if (CONFIRMATION_LOST.remove(paymentId) || payoutsOf(Long.parseLong(paymentId)).isEmpty()) {
+                    respond(exchange, 503, "{}");
+                    return;
+                }
+                synchronized (CONFIRMED_PAYOUTS) {
+                    if (!CONFIRMED_PAYOUTS.contains(paymentId)) {
+                        CONFIRMED_PAYOUTS.add(paymentId);
+                    }
+                }
+                respond(exchange, 200, "{\"paymentId\":\"" + paymentId + "\"}");
             });
             server.start();
             return server;

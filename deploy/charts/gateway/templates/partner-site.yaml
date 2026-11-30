@@ -1,4 +1,5 @@
 {{- $site := .Values.partnerSite }}
+{{- $customer := urlParse .Values.customerSite.issuer }}
 {{- $parent := dict "name" .Release.Name "sectionName" "partner" }}
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -14,6 +15,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: partner-site
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: {{ .Values.connectTimeout }}
@@ -47,5 +49,7 @@ spec:
   parentRefs:
     - {{- toYaml $parent | nindent 6 }}
   rules:
-    - backendRefs:
+    - filters:
+        {{- include "gateway.siteHeaders" (printf "%s://%s" $customer.scheme $customer.host) | nindent 8 }}
+      backendRefs:
         {{- include "gateway.backendRef" $site.site | nindent 8 }}

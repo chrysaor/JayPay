@@ -1,6 +1,6 @@
 SERVICES := $(notdir $(wildcard backend/services/*))
 FRONTEND_APPS := web admin partner
-IMAGES ?= $(SERVICES) $(addprefix frontend-,$(FRONTEND_APPS))
+IMAGES ?= $(SERVICES) $(addprefix frontend-,$(FRONTEND_APPS)) gateway
 REGISTRY ?= ghcr.io/chrysaor
 TAG ?=
 VERSION ?=
@@ -14,7 +14,7 @@ BACKEND_VERSION_FILE := backend/build-logic/src/main/kotlin/jaypay.java.gradle.k
 GIT_COMMON_DIR :=$(shell git rev-parse --path-format=absolute --git-common-dir)
 
 .DEFAULT_GOAL := help
-.PHONY: help build test coverage scorecard verify verify-selftest images scan scan-images push up seed smoke e2e down k8s-up k8s-smoke k8s-gitops-check k8s-policy-check k8s-down network-policy gateway-config diagrams lock dependencies contract release-branch
+.PHONY: help build test coverage scorecard verify verify-selftest images scan scan-images push push-manifest up seed smoke e2e down k8s-up k8s-smoke k8s-gitops-check k8s-policy-check k8s-down network-policy gateway-config diagrams lock dependencies contract release-branch
 
 help:
 	@echo "make build                     compile the backend and build the frontend"
@@ -27,10 +27,11 @@ help:
 	@echo "make scan                      trivy fs scan and gitleaks history scan"
 	@echo "make scan-images [IMAGES=...]  trivy image scan, fails on HIGH or CRITICAL"
 	@echo "make push TAG=<tag>            push images to $(REGISTRY)/jaypay-<name>:<tag>"
+	@echo "make push-manifest TAG=<tag>   join <tag>-amd64 and <tag>-arm64 into the image list <tag>"
 	@echo "make up | down                 start or stop the local stack in infra/docker"
 	@echo "make seed                      empty the databases of the stack, then fill it with the customers, accounts and transactions of scripts/seed.json"
 	@echo "make smoke                     drive the running stack end to end"
-	@echo "make e2e                       drive the web site and the admin console of the running stack in a browser"
+	@echo "make e2e                       drive the three sites of the running stack in a browser, then delete its accounts"
 	@echo "make k8s-up | k8s-down         start or delete the local minikube cluster, profile jaypay"
 	@echo "make k8s-smoke                 drive the cluster end to end through its gateway"
 	@echo "make k8s-gitops-check          prove that Argo CD follows a commit and reverts a manual change"
@@ -89,22 +90,31 @@ scan-images:
 
 push:
 	@test -n "$(TAG)" || { echo "usage: make push TAG=<tag>"; exit 2; }
-	@for name in $(IMAGES); do \
+	@for name in $(filter-out gateway,$(IMAGES)); do \
 	  docker tag jaypay/$$name $(REGISTRY)/jaypay-$$name:$(TAG) && \
 	  docker push $(REGISTRY)/jaypay-$$name:$(TAG) || exit 1; \
+	done
+
+ARCHITECTURES ?= amd64 arm64
+
+push-manifest:
+	@test -n "$(TAG)" || { echo "usage: make push-manifest TAG=<tag>"; exit 2; }
+	@for name in $(filter-out gateway,$(IMAGES)); do \
+	  docker buildx imagetools create --tag $(REGISTRY)/jaypay-$$name:$(TAG) \
+	    $(foreach arch,$(ARCHITECTURES),$(REGISTRY)/jaypay-$$name:$(TAG)-$(arch)) || exit 1; \
 	done
 
 infra/docker/.env: infra/docker/.env.example
 	python3 scripts/init-env.py
 
 up: infra/docker/.env
-	cd infra/docker && docker compose up -d --wait
+	cd infra/docker && docker compose up -d --wait --remove-orphans
 	scripts/wait-for-gateway.sh
 
 SEED_VOLUMES := postgres-data axon-data axon-events axon-log axon-config kafka-data dynamodb-data clickhouse-data
 
 seed: infra/docker/.env
-	cd infra/docker && docker compose down && docker volume rm -f $(addprefix jaypay_,$(SEED_VOLUMES)) && docker compose up -d --wait
+	cd infra/docker && docker compose down && docker volume rm -f $(addprefix jaypay_,$(SEED_VOLUMES)) && docker compose up -d --wait --remove-orphans
 	scripts/wait-for-gateway.sh
 	python3 scripts/seed.py
 

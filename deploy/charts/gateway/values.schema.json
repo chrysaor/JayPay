@@ -10,6 +10,7 @@
     "listeners",
     "backendPort",
     "connectTimeout",
+    "dns",
     "staff",
     "adminConsole",
     "customerSite",
@@ -90,6 +91,19 @@
       "type": "string",
       "pattern": "^[0-9]+(ms|s)$"
     },
+    "dns": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dnsRefreshRate": {
+          "type": "string",
+          "pattern": "^[0-9]+(ms|s)$"
+        },
+        "respectDnsTtl": {
+          "type": "boolean"
+        }
+      }
+    },
     "staff": {
       "type": "object",
       "additionalProperties": false,
@@ -97,6 +111,8 @@
         "issuer",
         "jwksUri",
         "audience",
+        "nameClaim",
+        "nameHeader",
         "roles"
       ],
       "properties": {
@@ -111,6 +127,14 @@
         "audience": {
           "type": "string",
           "minLength": 1
+        },
+        "nameClaim": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nameHeader": {
+          "type": "string",
+          "pattern": "^X-[A-Za-z0-9-]+$"
         },
         "roles": {
           "type": "object",

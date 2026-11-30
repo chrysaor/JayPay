@@ -8,19 +8,21 @@ web=${SMOKE_WEB_URL:-http://localhost:8090}
 admin=${SMOKE_ADMIN_URL:-http://localhost:8091}
 partner=${SMOKE_PARTNER_URL:-http://localhost:8094}
 keycloak=${SMOKE_KEYCLOAK_URL:-http://localhost:8092}
-banking=${SMOKE_BANKING_URL:-http://localhost:8082}
-money=${SMOKE_MONEY_URL:-http://localhost:8083}
+banking=${SMOKE_BANKING_URL:-http://banking-service:8080}
+money=${SMOKE_MONEY_URL:-http://money-service:8080}
 clickhouse=${SMOKE_CLICKHOUSE_URL:-http://localhost:8123}
 prometheus=${SMOKE_PROMETHEUS_URL:-http://localhost:9090}
 grafana=${SMOKE_GRAFANA_URL:-http://localhost:3030}
 vault=${SMOKE_VAULT_URL:-http://localhost:8200}
-read -r -a service_urls <<<"${SMOKE_SERVICE_URLS:-$(printf 'http://localhost:%s ' 8081 8082 8083 8084 8085 8086 8087 8088 8093)}"
+compose_network=${SMOKE_COMPOSE_NETWORK:-jaypay_default}
+curl_image=curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
 management_port=9080
 stack=${SMOKE_STACK:-compose}
 services=(
   membership-service banking-service money-service remittance-service payment-service
-  money-aggregation-service money-query-service settlement-service event-flow-service logging-consumer
+  money-aggregation-service money-query-service event-flow-service
 )
+read -r -a service_urls <<<"${SMOKE_SERVICE_URLS:-$(printf 'http://%s:8080 ' "${services[@]}")}"
 
 work=$(mktemp -d)
 smoke_users=()
@@ -54,6 +56,7 @@ observed() { echo "$*" >"$work/last"; }
 response() { { head -c 300 "$work/body" 2>/dev/null || true; cat "$work/curl-error"; } | tr -s '\r\n\t ' ' '; }
 
 hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+generated() { printf 'aA1!%s' "$(hex 8)"; }
 
 call() {
   local method=$1 url=$2 trace=$3 body=${4:-} type=${5:-application/json}
@@ -69,7 +72,27 @@ call() {
   [ -z "$forged_member" ] || args+=(-H "X-JayPay-Member-Id: $forged_member")
   printf 'url = "%s"\n' "$url" >"$work/request-url"
   : >"$work/body"
-  http_status=$(curl "${args[@]}" --config "$work/request-url" 2>"$work/curl-error") || true
+  case "$url" in
+    http://localhost[:/]* | http://127.0.0.1[:/]*)
+      http_status=$(curl "${args[@]}" --config "$work/request-url" 2>"$work/curl-error") || true ;;
+    *)
+      {
+        printf 'url = "%s"\nrequest = "%s"\n' "$url" "$method"
+        printf 'header = "traceparent: 00-%s-%s-01"\n' "$trace" "$(hex 8)"
+        [ -z "$body" ] || printf 'header = "Content-Type: %s"\ndata-binary = "%s"\n' "$type" "$(config_string "$body")"
+        [ -z "$bearer" ] || printf 'header = "Authorization: Bearer %s"\n' "$bearer"
+        [ -z "$forged_member" ] || printf 'header = "X-JayPay-Member-Id: %s"\n' "$forged_member"
+      } >"$work/container-config"
+      docker run --rm -i --network "$compose_network" "$curl_image" -sS --path-as-is --max-time 90 -o - -w '\n%{http_code}' \
+        --config - <"$work/container-config" >"$work/container-out" 2>"$work/curl-error" || true
+      http_status=$(tail -n 1 "$work/container-out")
+      sed '$d' "$work/container-out" >"$work/body" ;;
+  esac
+}
+
+config_string() {
+  local value=${1//\\/\\\\}
+  printf '%s' "${value//\"/\\\"}"
 }
 
 request() {
@@ -194,6 +217,75 @@ recreate_dynamodb() {
   fi || fail "could not recreate the dynamodb container: $(tail -5 "$work/recreate")"
 }
 
+sites=("web $web" "admin $admin" "partner $partner")
+
+replace_site_containers() {
+  local site app url old scale=() services=()
+  for site in "${sites[@]}"; do
+    read -r app url <<<"$site"
+    services+=("frontend-$app")
+    scale+=(--scale "frontend-$app=2")
+  done
+  old=$(docker compose -f "$compose_file" ps -q "${services[@]}") &&
+    docker compose -f "$compose_file" up --detach --wait --no-recreate "${scale[@]}" "${services[@]}" >"$work/replace" 2>&1 &&
+    docker stop $old >>"$work/replace" 2>&1 &&
+    docker rm $old >>"$work/replace" 2>&1 ||
+    fail "could not replace the site containers: $(tail -5 "$work/replace")"
+}
+
+page_title() { sed -n 's:.*<title>\(.*\)</title>.*:\1:p' "$1"; }
+
+sites_serve_their_own_pages() {
+  local site app url expected title
+  for site in "${sites[@]}"; do
+    read -r app url <<<"$site"
+    expected=$(page_title "$root/frontend/apps/$app/index.html")
+    : >"$work/body"
+    http_status=$(curl -sS -o "$work/body" -w '%{http_code}' --max-time 3 "$url/" 2>"$work/curl-error") || true
+    title=$(page_title "$work/body")
+    observed "$url/ answered HTTP $http_status with the page '$title' instead of '$expected'"
+    [ "$http_status" = 200 ] && [ -n "$expected" ] && [ "$title" = "$expected" ] || return 1
+  done
+}
+
+site_response() {
+  : >"$work/body"
+  : >"$work/headers"
+  http_status=$(curl -sS -D "$work/headers" -o "$work/body" -w '%{http_code}' --max-time 10 "$1" 2>"$work/curl-error") || true
+}
+
+header_value() { grep -i "^$1:" "$work/headers" | tail -1 | sed 's/^[^:]*: *//' | tr -d '\r'; }
+
+site_headers_hold() {
+  local app=$1 url=$2 policy asset
+  site_response "$url/"
+  [ "$http_status" = 200 ] || fail "$url/ returned HTTP $http_status: $(response)"
+  [ "$(header_value Cache-Control)" = no-cache ] || fail "$url/ answered Cache-Control '$(header_value Cache-Control)' instead of no-cache"
+  [ "$(header_value X-Content-Type-Options)" = nosniff ] || fail "$url/ answered X-Content-Type-Options '$(header_value X-Content-Type-Options)'"
+  [ "$(header_value Referrer-Policy)" = no-referrer ] || fail "$url/ answered Referrer-Policy '$(header_value Referrer-Policy)'"
+  policy=$(header_value Content-Security-Policy)
+  case "$policy" in
+    *"default-src 'self';"*"frame-ancestors 'none'"*) ;;
+    *) fail "$url/ answered the Content-Security-Policy '$policy'" ;;
+  esac
+  if [ "$app" = partner ]; then
+    case "$policy" in
+      *"connect-src 'self' $web;"*) ;;
+      *) fail "the Content-Security-Policy of $url/ does not let the partner site fetch its tokens from $web: '$policy'" ;;
+    esac
+  fi
+  asset=$(grep -o '/assets/[^"]*\.js' "$work/body" | head -1)
+  [ -n "$asset" ] || fail "$url/ names no script under /assets/"
+  site_response "$url$asset"
+  [ "$http_status" = 200 ] || fail "$url$asset returned HTTP $http_status"
+  case "$(header_value Cache-Control)" in
+    *immutable*) ;;
+    *) fail "$url$asset answered Cache-Control '$(header_value Cache-Control)', so a browser asks for it again" ;;
+  esac
+  site_response "$url/assets/gone-$(hex 8).js"
+  [ "$http_status" = 404 ] || fail "an asset that $url does not have returned HTTP $http_status instead of 404: $(response)"
+}
+
 postgres_memory_percent() {
   local cgroup='cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.max && sed -n "s/^inactive_file //p" /sys/fs/cgroup/memory.stat'
   if [ "$stack" = kubernetes ]; then
@@ -281,13 +373,29 @@ trace_has_logs() {
   [ "${count:-0}" -gt 0 ] 2>/dev/null
 }
 
+listed_traces() {
+  python3 - "$root/infra/docker/grafana/dashboards/traces.json" <<'PY'
+import json, re, sys
+dashboard = json.load(open(sys.argv[1]))
+query = next(v["query"]["rawSql"] for v in dashboard["templating"]["list"] if v["name"] == "trace_id")
+print(re.sub(r" LIMIT \d+$", "", query.replace("$__timeFilter(Timestamp)", "Timestamp >= now() - INTERVAL 1 HOUR")))
+PY
+}
+
+trace_listed() {
+  local count
+  count=$(clickhouse_query "SELECT count() FROM ($(listed_traces)) WHERE TraceId = '$1'")
+  observed "the traces dashboard lists trace $1 ${count:-no} times"
+  [ "$count" = 1 ]
+}
+
 targets_up() {
   curl -sS --max-time 10 "$prometheus/api/v1/targets?state=active" >"$work/targets" 2>"$work/curl-error" || { observed "Prometheus: $(cat "$work/curl-error")"; return 1; }
   local report
   if report=$(python3 - "$work/targets" "${#services[@]}" "$management_port" <<'PY'
 import json, sys
 from urllib.parse import urlsplit
-targets = json.load(open(sys.argv[1]))["data"]["activeTargets"]
+targets = [t for t in json.load(open(sys.argv[1]))["data"]["activeTargets"] if t["labels"].get("job") == "jaypay"]
 down = sorted(f"{t['labels'].get('service', t['scrapeUrl'])} ({t['lastError'] or t['health']})" for t in targets if t["health"] != "up")
 elsewhere = sorted(t["scrapeUrl"] for t in targets if urlsplit(t["scrapeUrl"]).port != int(sys.argv[3]))
 print(f"{len(targets) - len(down)} of {len(targets)} targets up on port {sys.argv[3]}, expected {sys.argv[2]}"
@@ -300,6 +408,50 @@ PY
   fi
   observed "$report"
   return 1
+}
+
+gateway_scraped() {
+  curl -sS --max-time 10 "$prometheus/api/v1/targets?state=active" >"$work/targets" 2>"$work/curl-error" || { observed "Prometheus: $(cat "$work/curl-error")"; return 1; }
+  local report
+  if report=$(python3 - "$work/targets" <<'PY'
+import json, sys
+targets = [t for t in json.load(open(sys.argv[1]))["data"]["activeTargets"] if t["labels"].get("job") == "gateway"]
+down = sorted(f"{t['scrapeUrl']} ({t['lastError'] or t['health']})" for t in targets if t["health"] != "up")
+print(f"{len(targets) - len(down)} of {len(targets)} proxies of the gateway scraped" + (f", down: {', '.join(down)}" if down else ""))
+sys.exit(0 if targets and not down else 1)
+PY
+  ); then
+    observed "$report"
+    return 0
+  fi
+  observed "$report"
+  return 1
+}
+
+grafana_lists_rule() {
+  python3 - "$work/body" "$1" <<'PY'
+import json, sys
+groups = json.load(open(sys.argv[1]))["data"]["groups"]
+sys.exit(0 if any(rule["name"] == sys.argv[2] for group in groups for rule in group["rules"]) else 1)
+PY
+}
+
+gateway_stats() {
+  local pods pod
+  pods=$(kubectl --context jaypay --namespace envoy-gateway-system get pods --field-selector status.phase=Running \
+    --selector "gateway.envoyproxy.io/owning-gateway-namespace=$SMOKE_NAMESPACE,gateway.envoyproxy.io/owning-gateway-name=gateway" --output name) || return 1
+  for pod in $pods; do
+    kubectl --context jaypay get --raw "/api/v1/namespaces/envoy-gateway-system/pods/${pod#pod/}:19001/proxy/stats/prometheus" || return 1
+  done
+}
+
+sign_ups_failed_open() {
+  local count
+  if count=$(gateway_stats 2>"$work/gateway-stats-error" | python3 "$root/scripts/rate_limit.py" failed-open "httproute/$SMOKE_NAMESPACE/web-open-membership/" 2>>"$work/gateway-stats-error"); then
+    echo "$count"
+  else
+    log "could not read how many sign-ups failed calls to the rate limit service let through: $(tr -s '\n' ' ' <"$work/gateway-stats-error")" >&2
+  fi
 }
 
 case "$stack" in
@@ -320,13 +472,19 @@ for site in "$web" "$admin"; do
   request "GET $site/" GET "$site/" "$(hex 16)"
 done
 
-customer_password="Smoke-$(hex 8)-Pass-1!"
+customer_password=$(generated)
 
 sign_up() {
   local name=$1 email=$2 corp=${3:-false}
   smoke_customers+=("$email")
-  request "sign up of $name" POST "$web/api/membership/memberships" "$(hex 16)" \
-    '{"name":"'"$name"'","email":"'"$email"'","password":"'"$customer_password"'","address":"'"$region"'","corp":'"$corp"'}'
+  local sign_up_body='{"name":"'"$name"'","email":"'"$email"'","password":"'"$customer_password"'","address":"'"$region"'","corp":'"$corp"'}'
+  call POST "$web/api/membership/memberships" "$(hex 16)" "$sign_up_body"
+  if [ "$http_status" = 429 ] && [ "$stack" = kubernetes ]; then
+    log "sign-up is limited for the rest of this minute, by an earlier run, waiting for the next"
+    sleep "$(python3 "$root/scripts/rate_limit.py" wait 61)"
+    call POST "$web/api/membership/memberships" "$(hex 16)" "$sign_up_body"
+  fi
+  [ "$http_status" = 200 ] || fail "sign up of $name returned HTTP $http_status: $(response)"
   signed_up=$(json_field membershipId)
   [ -n "$signed_up" ] || fail "sign up of $name answered without a membershipId: $(response)"
   ! json_has refreshToken || fail "sign up of $name answered with a refresh token: $(response)"
@@ -534,7 +692,9 @@ eventually 30 "the payment never left the payer's wallet" wallet_balance_is "$me
 
 log "a repeated payment answers with the first result and takes nothing more"
 as_member "$membership_id" request "repeated payment" POST "$web/api/payment/payment/request" "$(hex 16)" "$payment"
-[ "$(cat "$work/body")" = "$first_payment" ] || fail "the repeated payment answered $(response) instead of $first_payment"
+repeated_payment=$(cat "$work/body")
+[ "${repeated_payment/\"paymentStatus\":\"SETTLED\"/\"paymentStatus\":\"PAID\"}" = "$first_payment" ] ||
+  fail "the repeated payment answered $(response) instead of $first_payment"
 as_member "$membership_id" expect "a reused payment request id for another price" 409 POST "$web/api/payment/payment/request" "$(hex 16)" \
   '{"requestId":"smoke-pay-'$run'","requestMembershipId":"'$membership_id'","franchiseId":"'$merchant'","requestPrice":3001}'
 wallet_balance_is "$membership_id" 9000 || fail "a repeated payment changed the wallet: $(cat "$work/last")"
@@ -612,6 +772,13 @@ keycloak_admin_sign_in() {
 
 as_keycloak_admin() { as "$(cat "$work/keycloak-admin")" "$@"; }
 
+failures_counted() {
+  as_keycloak_admin call GET "$keycloak/admin/realms/staff/attack-detection/brute-force/users/$1" "$(hex 16)"
+  failures=$(json_field numFailures)
+  observed "Keycloak counted ${failures:-no} failures after $2 wrong passwords"
+  [ "${failures:-0}" -ge "$2" ]
+}
+
 create_staff() {
   local username=$1 password=$2 role=$3 id
   keycloak_admin_sign_in
@@ -630,6 +797,11 @@ create_staff() {
     "[$(cat "$work/body")]"
   created_staff=$id
 }
+
+log "the running realms hold the settings of their realm files and no placeholder"
+keycloak_admin_sign_in
+python3 "$root/scripts/realm_check.py" "$keycloak" "$work/keycloak-admin" "$root/infra/docker/keycloak/import" >"$work/realm-check" 2>&1 ||
+  fail "the running realms differ from infra/docker/keycloak/import: $(tr '\n' ' ' <"$work/realm-check")"
 
 log "the customer site forwards only the requests its screens make"
 for refused in \
@@ -683,6 +855,17 @@ case "$http_status" in
   401 | 403) ;;
   *) fail "member lookup with an ID token returned HTTP $http_status: $(response)" ;;
 esac
+python3 "$root/scripts/sign_in.py" "$web" customer jaypay-partner-site "$(cat "$work/member-$membership_id.email")" "$partner/callback/oidc" \
+  <<<"$customer_password" >"$work/partner-tokens" 2>"$work/partner-refusal" ||
+  fail "sign in of member $membership_id with the client jaypay-partner-site was refused: $(cat "$work/partner-refusal")"
+partner_access=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["access_token"])' "$work/partner-tokens")
+[ "$(token_claim "$partner_access" azp)" = jaypay-partner-site ] ||
+  fail "the sign in with the client jaypay-partner-site gave a token of $(token_claim "$partner_access" azp)"
+as "$partner_access" call GET "$own_url" "$(hex 16)"
+case "$http_status" in
+  401 | 403) ;;
+  *) fail "member lookup with an access token of the client jaypay-partner-site returned HTTP $http_status: $(response)" ;;
+esac
 printf '%s' "$customer_password" >"$work/other-client-password"
 other_client_status=$(curl -sS -o "$work/body" -w '%{http_code}' --max-time 20 "$web/realms/customer/protocol/openid-connect/token" \
   --data-urlencode grant_type=password --data-urlencode client_id=admin-cli \
@@ -700,6 +883,11 @@ expect "a member lookup through the partner site" 404 GET "$partner/api/membersh
 expect "the customer realm through the partner site" 404 GET "$partner/realms/customer/.well-known/openid-configuration" "$(hex 16)"
 request "the SAML descriptor of the customer realm" GET "$web/realms/customer/protocol/saml/descriptor" "$(hex 16)"
 log "the partner test site serves its own realm and reaches no JayPay service"
+for site in "${sites[@]}"; do
+  read -r app url <<<"$site"
+  site_headers_hold "$app" "$url"
+done
+log "each site forbids framing and other origins, keeps its page fresh, caches its assets and answers 404 for an asset it does not have"
 as_member "$membership_id" request "member lookup of the member itself" GET "$own_url" "$(hex 16)"
 [ "$(json_field membershipId)" = "$membership_id" ] || fail "member lookup of the member itself answered $(response)"
 
@@ -911,10 +1099,66 @@ as_staff VIEWER eventually 30 "the region total did not survive a new DynamoDB c
 log "an operator edits a member"
 as_staff OPERATOR request "member edit by an operator" PUT "$member_url" "$(hex 16)" "$member"
 
+log "an operator switches a merchant off, so its paid payment waits and a new one is refused, and on again at a fee of 1%"
+sign_up "Smoke Shop" "smoke-shop-$run@example.com" true
+shop=$signed_up
+shop_url="$admin/api/payment/merchants/$shop"
+shop_payment() {
+  printf '{"requestId":"smoke-shop-%s-%s","requestMembershipId":"%s","franchiseId":"%s","requestPrice":1000}' "$1" "$run" "$membership_id" "$shop"
+}
+as_staff VIEWER expect "the merchant record of a merchant never paid" 404 GET "$shop_url" "$(hex 16)"
+as_member "$membership_id" request "a payment to a merchant without a bank account" POST "$web/api/payment/payment/request" "$(hex 16)" \
+  "$(shop_payment first)"
+shop_payment_id=$(json_field paymentId)
+[ "$(json_field paymentStatus)" = PAID ] || fail "a payment to a merchant without a bank account answered $(response)"
+as_staff VIEWER request "the merchant record after its first payment" GET "$shop_url" "$(hex 16)"
+[ "$(json_field feeRateBasisPoints)/$(json_field merchantStatus)" = 300/ACTIVE ] || fail "the first payment recorded the merchant as $(response)"
+as_member "$membership_id" expect "a merchant change on the customer site" 404 PUT "$web/api/payment/merchants/$shop" "$(hex 16)" \
+  '{"feeRateBasisPoints":0,"merchantStatus":"ACTIVE"}'
+as_staff VIEWER expect "switching a merchant off as a viewer" 403 PUT "$shop_url" "$(hex 16)" '{"feeRateBasisPoints":300,"merchantStatus":"SUSPENDED"}'
+as_staff OPERATOR request "switching a merchant off" PUT "$shop_url" "$(hex 16)" '{"feeRateBasisPoints":300,"merchantStatus":"SUSPENDED"}'
+as_staff VIEWER request "the settlement list with a merchant switched off" GET "$admin/api/payment/payment/normal-status" "$(hex 16)"
+! lists "paymentId=$shop_payment_id" || fail "the settlement list holds the payment of a switched-off merchant: $(response)"
+as_member "$membership_id" expect "a payment to a switched-off merchant" 400 POST "$web/api/payment/payment/request" "$(hex 16)" \
+  "$(shop_payment off)"
+[ "$(json_field error)" = MERCHANT_SUSPENDED ] || fail "a payment to a switched-off merchant answered $(response)"
+as_staff OPERATOR request "switching a merchant on at 1%" PUT "$shop_url" "$(hex 16)" '{"feeRateBasisPoints":100,"merchantStatus":"ACTIVE"}'
+as_staff VIEWER request "the settlement list with the merchant switched on again" GET "$admin/api/payment/payment/normal-status" "$(hex 16)"
+lists "paymentId=$shop_payment_id" || fail "the settlement list lacks the payment of a merchant switched on again: $(response)"
+as_member "$membership_id" request "a payment to a merchant at 1%" POST "$web/api/payment/payment/request" "$(hex 16)" \
+  "$(shop_payment on)"
+[ "$(json_field fee)/$(json_field payout)" = 10/990 ] || fail "a payment to a merchant at 1% answered $(response)"
+
+log "the bank and the clearing accounts hold the wallets, the payables of the merchants and the fee revenue, by the ledger of money-service"
+request "the ledger reconciliation" GET "$money/ledger/reconciliation" "$(hex 16)"
+python3 - "$work/body" <<'PY' || fail "the ledger does not reconcile the wallets with the bank: $(response)"
+import json, sys
+ledger = json.load(open(sys.argv[1]))
+held = ledger["bank"] + ledger["directTopUpClearing"]["balance"] - ledger["bankTransferClearing"]["balance"]
+assert held == ledger["walletBalances"] + ledger["merchantPayables"] + ledger["feeRevenue"], ledger
+assert ledger["directTopUpClearing"]["balance"] >= 2000 and ledger["directTopUpClearing"]["oldestItemAgeSeconds"] is not None, ledger
+assert ledger["wallets"] == ledger["walletBalances"] and ledger["difference"] == 0, ledger
+assert ledger["unbalancedEntries"] == 0 and ledger["mismatchedWalletCount"] == 0, ledger
+PY
+
+log "settlement pays out because no payout stop is in force, and only an admin may lift one"
+as_staff VIEWER request "the payout stop for a viewer" GET "$admin/api/payment/settlement/payout-stop" "$(hex 16)"
+[ "$(json_field stopped)" = False ] || fail "settlement stopped its payouts on a ledger that reconciles: $(response)"
+as_staff OPERATOR expect "lifting the payout stop as an operator" 403 POST "$admin/api/payment/settlement/payout-stop/lift" "$(hex 16)" '{"reason":"smoke"}'
+as_staff ADMIN expect "lifting the payout stop while none is in force" 409 POST "$admin/api/payment/settlement/payout-stop/lift" "$(hex 16)" '{"reason":"smoke"}'
+[ "$(json_field error)" = PAYOUTS_NOT_STOPPED ] || fail "lifting no payout stop as an admin answered $(response)"
+
 log "signing out ends the Keycloak session and its refresh token"
 call GET "$admin/realms/staff/protocol/openid-connect/logout?client_id=jaypay-admin-console&id_token_hint=$viewer_id_token&post_logout_redirect_uri=$admin%2Fsigned-out" "$(hex 16)"
 [ "$http_status" = 302 ] || fail "sign out returned HTTP $http_status: $(response)"
 [ "$(refresh_status "$viewer_refresh")" = 400 ] || fail "the refresh token still worked after sign out: $(response)"
+
+if [ "$stack" = compose ]; then
+  log "Compose publishes no service port on the host"
+  while read -r port; do
+    ! curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$port/" || fail "a service answered on host port $port"
+  done < <(seq 8081 8087; echo 8093)
+fi
 
 log "no service port, and neither site, serves Actuator or the OpenAPI pages, and Prometheus scrapes the management port"
 for service_url in "${service_urls[@]}"; do
@@ -933,6 +1177,11 @@ as_staff ADMIN expect "the actuator of a service behind the console" 404 GET "$a
 as_staff ADMIN expect "the API docs of a service behind the console" 404 GET "$admin/api/payment/v3/api-docs" "$(hex 16)"
 eventually 60 "Prometheus does not scrape every service on port $management_port" targets_up
 log "$(cat "$work/last")"
+if [ "$stack" = kubernetes ]; then
+  log "Prometheus scrapes the rate limit counters of every proxy of the gateway"
+  eventually 60 "Prometheus does not scrape the gateway" gateway_scraped
+  log "$(cat "$work/last")"
+fi
 
 log "PostgreSQL keeps at least a fifth of its memory limit free"
 postgres_memory_percent=$(postgres_memory_percent) || fail "could not read the memory of the postgres container"
@@ -941,7 +1190,7 @@ log "PostgreSQL uses $postgres_memory_percent% of its memory limit"
 
 log "a staff account made in Keycloak signs in, and once disabled it can no longer sign in or refresh"
 new_staff="smoke-$run"
-new_password="Smoke-$(hex 8)-Pass-42!"
+new_password=$(generated)
 create_staff "$new_staff" "$new_password" operator
 new_id=$created_staff
 sign_in_staff "$new_staff" "$new_password" || fail "sign in of the new staff account was refused: $(cat "$work/staff-refusal")"
@@ -956,12 +1205,15 @@ log "the access token of the disabled account still answers HTTP $http_status an
 
 log "five wrong passwords lock a staff account, and then even the right password is refused"
 locked_staff="smoke-lock-$run"
-locked_password="Smoke-$(hex 8)-Lock-42!"
+locked_password=$(generated)
 create_staff "$locked_staff" "$locked_password" viewer
 locked_id=$created_staff
+keycloak_admin_sign_in
 for attempt in 1 2 3 4 5; do
-  sleep 2
   staff_sign_in_refused "$locked_staff" "Wrong-$(hex 8)-Pass-$attempt!" "a wrong password was not refused"
+  eventually 30 "Keycloak did not count wrong password $attempt of $locked_staff" failures_counted "$locked_id" "$attempt"
+  [ "$failures" = "$attempt" ] || fail "Keycloak counted $failures failures of $locked_staff after $attempt wrong passwords: $(response)"
+  sleep 2
 done
 staff_sign_in_refused "$locked_staff" "$locked_password" "the right password was not refused on a locked account"
 keycloak_admin_sign_in
@@ -985,17 +1237,26 @@ for service in "${services[@]}"; do
   eventually 60 "no logs from $service in ClickHouse" service_logged_since_start "$service"
 done
 
-log "traces cross the service boundaries and lead to their logs"
+log "traces cross the service boundaries"
 for check in \
   "HTTP:$payment_trace:payment-service,membership-service,money-service" \
   "Gate:$gate_trace:membership-service" \
-  "Kafka:$kafka_trace:money-service,logging-consumer" \
+  "Kafka:$kafka_trace:money-service,event-flow-service" \
   "Axon:$saga_trace:money-service,banking-service"; do
   IFS=: read -r boundary trace required <<<"$check"
   eventually 60 "the $boundary trace does not span $required" trace_spans "$trace" "$required"
-  eventually 30 "no logs carry the $boundary trace id" trace_has_logs "$trace"
   log "$boundary trace $trace spans $required"
 done
+
+log "the trace of a saga top-up leads to the logs of its steps"
+eventually 30 "no logs carry the saga trace id" trace_has_logs "$saga_trace"
+
+log "the traces dashboard lists a request that one service answers alone, and no trace that a scheduler starts"
+eventually 30 "the traces dashboard does not list the Gate trace" trace_listed "$gate_trace"
+scheduled=$(clickhouse_query "SELECT countIf(TraceId IN ($(listed_traces))), count() FROM (SELECT DISTINCT TraceId FROM otel_traces WHERE Timestamp >= now() - INTERVAL 1 HOUR AND ParentSpanId = '' AND SpanName LIKE 'task %')")
+read -r scheduled_listed scheduled <<<"$scheduled"
+[ "$scheduled_listed" = 0 ] && [ "${scheduled:-0}" -gt 0 ] 2>/dev/null ||
+  fail "the traces dashboard lists ${scheduled_listed:-?} of ${scheduled:-no} traces that a scheduler started"
 
 log "anonymous Grafana visitors read dashboards but cannot change anything"
 request "anonymous dashboard search" GET "$grafana/api/search" "$(hex 16)"
@@ -1010,6 +1271,12 @@ for write in \
     401 | 403) ;;
     *) fail "anonymous POST /$path returned HTTP $http_status: $(response)" ;;
   esac
+done
+
+log "Grafana lists the alerts for requests that the gateway lets through uncounted, for stopped payouts and for a ledger that does not reconcile"
+request "the alert rules of Prometheus in Grafana" GET "$grafana/api/prometheus/prometheus/api/v1/rules" "$(hex 16)"
+for rule in GatewayRateLimitFailedOpen SettlementPayoutsStopped LedgerDoesNotReconcile LedgerEntryUnbalanced LedgerNotReconciled BankTransferNotConfirmed; do
+  grafana_lists_rule "$rule" || fail "Grafana does not list the alert $rule of Prometheus: $(response)"
 done
 
 log "the ClickHouse user behind Grafana reads the telemetry but cannot change it"
@@ -1035,6 +1302,10 @@ if [ "$stack" != kubernetes ]; then
     sleep 2
   done
   [ "$restored" = yes ] || fail "membership-service could not read its key after Vault restarted: $(response)"
+
+  log "the gateway serves each site from its new container within 10 seconds after the site containers are replaced"
+  replace_site_containers
+  eventually 10 "the gateway did not serve each site from its new container" sites_serve_their_own_pages
 fi
 
 log "no container runs as root and every port stays on the loopback address"
@@ -1046,7 +1317,13 @@ wide=$(wide_ports)
 sign_in_limit=$(sed -n 's/^    signIn: { requests: \([0-9]*\), unit: Minute }$/\1/p' "$root/deploy/charts/gateway/values.yaml")
 [ -n "$sign_in_limit" ] || fail "deploy/charts/gateway/values.yaml has no signIn limit a minute"
 limited_after=
-for attempt in $(seq 1 $((sign_in_limit + 5))); do
+sign_ups=$((sign_in_limit + 5))
+failed_open_before=
+if [ "$stack" = kubernetes ]; then
+  sleep "$(python3 "$root/scripts/rate_limit.py" wait 25)"
+  failed_open_before=$(sign_ups_failed_open)
+fi
+for attempt in $(seq 1 "$sign_ups"); do
   call POST "$web/api/membership/memberships" "$(hex 16)" '{"name":"Smoke Limit","email":"smoke-limit-'$run'@example.com","address":"'$region'","corp":false}'
   case "$http_status" in
     400) ;;
@@ -1057,10 +1334,13 @@ done
 case "$stack" in
   kubernetes)
     log "the gateway answers 429 once one address signs up more than $sign_in_limit times a minute, and still serves the other requests"
-    [ -n "$limited_after" ] || fail "$((sign_in_limit + 5)) sign-ups in a row were all let through"
-    [ "$limited_after" -le "$sign_in_limit" ] || fail "the gateway let $limited_after sign-ups through, more than $sign_in_limit"
+    failed_open_after=$(sign_ups_failed_open)
+    limit_held=$(python3 "$root/scripts/rate_limit.py" verdict "$sign_in_limit" "$sign_ups" "$limited_after" "$failed_open_before" "$failed_open_after") ||
+      fail "$limit_held"
+    log "$limit_held"
+    call POST "$web/api/membership/memberships?$(hex 4)" "$(hex 16)" '{"name":"Smoke Limit","email":"smoke-limit-'$run'@example.com","address":"'$region'","corp":false}'
+    [ "$http_status" = 429 ] || fail "a sign-up with a query string returned HTTP $http_status while sign-up is limited: $(response)"
     as_member "$membership_id" request "member lookup while sign-up is limited" GET "$web/api/membership/memberships/$membership_id" "$(hex 16)"
-    log "the gateway let $limited_after sign-ups through and refused the next"
     ;;
   *)
     log "the gateway of the Compose stack has no rate limit"

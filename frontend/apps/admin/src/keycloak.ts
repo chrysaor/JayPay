@@ -24,8 +24,8 @@ const keycloak = oidcClient({
   realm: 'staff',
   clientId: 'jaypay-admin-console',
   pendingKey: 'jaypay.admin.sign-in',
-  leave: (url) => {
-    leaveFor(url)
+  leave: (url, departure) => {
+    leaveFor(url, departure)
   },
 })
 

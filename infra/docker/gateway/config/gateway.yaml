@@ -178,7 +178,13 @@ spec:
   targetRefs:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
+      name: admin-admin-payment
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
       name: admin-operator-membership
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: admin-operator-payment
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: admin-viewer-banking
@@ -203,6 +209,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: admin-viewer-remittance
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: 5s
@@ -239,6 +246,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: admin-identity
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: 5s
@@ -271,6 +279,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: web-open-membership
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: 5s
@@ -298,9 +307,27 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: web-identity
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: 5s
+
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: gateway
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: gateway
+  dns:
+    dnsRefreshRate: 1s
+    respectDnsTtl: false
 
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
@@ -318,9 +345,29 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: partner-site
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: 5s
+
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: admin
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: gateway
+      sectionName: admin
+  headers:
+    earlyRequestHeaders:
+      remove:
+        - X-JayPay-Staff
 
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
@@ -386,6 +433,36 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
+  name: admin-admin-payment
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  parentRefs:
+    -
+      name: gateway
+      sectionName: admin
+  rules:
+    - matches:
+        - method: POST
+          path:
+            type: RegularExpression
+            value: /api/payment/settlement/payout-stop/lift
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: admin-api-payment
+      backendRefs:
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: payment-service
+
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
   name: admin-operator-membership
   labels:
     app.kubernetes.io/name: gateway
@@ -411,6 +488,36 @@ spec:
         - group: gateway.envoyproxy.io
           kind: Backend
           name: membership-service
+
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: admin-operator-payment
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  parentRefs:
+    -
+      name: gateway
+      sectionName: admin
+  rules:
+    - matches:
+        - method: PUT
+          path:
+            type: RegularExpression
+            value: /api/payment/merchants/[0-9]+
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: admin-api-payment
+      backendRefs:
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: payment-service
 
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -627,6 +734,14 @@ spec:
           path:
             type: RegularExpression
             value: /api/payment/payment/normal-status
+        - method: GET
+          path:
+            type: RegularExpression
+            value: /api/payment/merchants/[0-9]+
+        - method: GET
+          path:
+            type: RegularExpression
+            value: /api/payment/settlement/payout-stop
       filters:
         - type: ExtensionRef
           extensionRef:
@@ -708,7 +823,17 @@ spec:
       name: gateway
       sectionName: admin
   rules:
-    - backendRefs:
+    - filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Content-Security-Policy
+                value: "default-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
+              - name: Referrer-Policy
+                value: no-referrer
+              - name: X-Content-Type-Options
+                value: nosniff
+      backendRefs:
         - group: gateway.envoyproxy.io
           kind: Backend
           name: frontend-admin
@@ -961,7 +1086,17 @@ spec:
       name: gateway
       sectionName: web
   rules:
-    - backendRefs:
+    - filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Content-Security-Policy
+                value: "default-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
+              - name: Referrer-Policy
+                value: no-referrer
+              - name: X-Content-Type-Options
+                value: nosniff
+      backendRefs:
         - group: gateway.envoyproxy.io
           kind: Backend
           name: frontend-web
@@ -1006,7 +1141,17 @@ spec:
       name: gateway
       sectionName: partner
   rules:
-    - backendRefs:
+    - filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Content-Security-Policy
+                value: "default-src 'self'; connect-src 'self' http://localhost:8090; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
+              - name: Referrer-Policy
+                value: no-referrer
+              - name: X-Content-Type-Options
+                value: nosniff
+      backendRefs:
         - group: gateway.envoyproxy.io
           kind: Backend
           name: frontend-partner
@@ -1223,6 +1368,44 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
+  name: admin-admin
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: jaypay
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: admin-admin-payment
+  jwt:
+    providers:
+      - name: staff
+        issuer: http://localhost:8091/realms/staff
+        audiences:
+          - jaypay-admin-console
+        remoteJWKS:
+          uri: http://keycloak:8080/realms/staff/protocol/openid-connect/certs
+        claimToHeaders:
+          - claim: preferred_username
+            header: X-JayPay-Staff
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: admin-or-above
+        action: Allow
+        principal:
+          jwt:
+            provider: staff
+            claims:
+              - name: realm_access.roles
+                valueType: StringArray
+                values:
+                  - admin
+
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
   name: admin-operator
   labels:
     app.kubernetes.io/name: gateway
@@ -1232,6 +1415,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: admin-operator-membership
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: admin-operator-payment
   jwt:
     providers:
       - name: staff
@@ -1240,6 +1426,9 @@ spec:
           - jaypay-admin-console
         remoteJWKS:
           uri: http://keycloak:8080/realms/staff/protocol/openid-connect/certs
+        claimToHeaders:
+          - claim: preferred_username
+            header: X-JayPay-Staff
   authorization:
     defaultAction: Deny
     rules:
@@ -1297,6 +1486,9 @@ spec:
           - jaypay-admin-console
         remoteJWKS:
           uri: http://keycloak:8080/realms/staff/protocol/openid-connect/certs
+        claimToHeaders:
+          - claim: preferred_username
+            header: X-JayPay-Staff
   authorization:
     defaultAction: Deny
     rules:

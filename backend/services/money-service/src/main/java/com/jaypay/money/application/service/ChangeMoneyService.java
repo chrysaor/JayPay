@@ -13,14 +13,17 @@ import com.jaypay.money.application.port.out.CreateMemberMoneyPort;
 import com.jaypay.money.application.port.out.GetMemberMoneyPort;
 import com.jaypay.money.application.port.out.GetMembershipPort;
 import com.jaypay.money.application.port.out.GetRegisteredBankAccountPort;
+import com.jaypay.money.application.port.out.LedgerPort;
 import com.jaypay.money.application.port.out.RechargeFlowPort;
 import com.jaypay.money.application.port.out.RegisteredBankAccount;
 import com.jaypay.money.application.port.out.RequestMoneyRechargingPort;
+import com.jaypay.money.domain.LedgerEntry;
 import com.jaypay.money.domain.MemberMoney;
 import com.jaypay.money.domain.MoneyChangingRequest;
 import com.jaypay.money.domain.MoneyChangingRequest.MoneyChangingStatus;
 import com.jaypay.money.domain.MoneyChangingRequest.MoneyChangingType;
 import com.jaypay.money.domain.NotRefundableException;
+import com.jaypay.money.domain.Payee;
 import com.jaypay.money.domain.RechargeFailure;
 import com.jaypay.money.domain.RequestId;
 import com.jaypay.money.domain.RequestIdReusedException;
@@ -43,15 +46,32 @@ public class ChangeMoneyService implements ChangeMoneyUseCase, CreateMemberMoney
     private final CreateMemberMoneyAggregatePort createMemberMoneyAggregatePort;
     private final RequestMoneyRechargingPort requestMoneyRechargingPort;
     private final RechargeFlowPort rechargeFlowPort;
+    private final LedgerPort ledgerPort;
 
     @Override
     public MoneyChangingRequest increaseMoney(ChangeMoneyCommand command) {
-        return change(command, MoneyChangingType.INCREASE);
+        boolean creditOfARemittance = command.requestId().debitOfTheRemittance()
+                .flatMap(debit -> ledgerPort.find(debit.value()))
+                .filter(debit -> debit.creditsTheBank(command.amount()))
+                .isPresent();
+        return change(command, MoneyChangingType.INCREASE, creditOfARemittance
+                ? LedgerEntry.bankToWallet(command.requestId(), command.targetMembershipId(), command.amount())
+                : LedgerEntry.directTopUp(command.requestId(), command.targetMembershipId(), command.amount()));
     }
 
     @Override
     public MoneyChangingRequest decreaseMoney(ChangeMoneyCommand command) {
-        return change(command, MoneyChangingType.DECREASE);
+        return change(command, MoneyChangingType.DECREASE, LedgerEntry.walletToBank(command.requestId(), command.targetMembershipId(), command.amount()));
+    }
+
+    @Override
+    public MoneyChangingRequest transferToBankAccount(ChangeMoneyCommand command) {
+        return change(command, MoneyChangingType.DECREASE, LedgerEntry.walletToBankTransfer(command.requestId(), command.targetMembershipId(), command.amount()));
+    }
+
+    @Override
+    public MoneyChangingRequest payMerchant(ChangeMoneyCommand command, Payee payee) {
+        return change(command, MoneyChangingType.DECREASE, LedgerEntry.payment(command.requestId(), command.targetMembershipId(), command.amount(), payee));
     }
 
     @Override
@@ -70,6 +90,9 @@ public class ChangeMoneyService implements ChangeMoneyUseCase, CreateMemberMoney
             return earlier.get();
         }
         changeMoneyPort.increaseBalance(new MemberMoney.MembershipId(pending.targetMembershipId()), pending.amount());
+        ledgerPort.record(ledgerPort.find(refunded.requestId().value())
+                .map(decrease -> decrease.reversedAs(pending.requestId()))
+                .orElseGet(() -> LedgerEntry.bankToWallet(pending.requestId(), pending.targetMembershipId(), pending.amount())));
         return changeMoneyPort.settleRefund(pending.settled(true), refunded.requestId());
     }
 
@@ -133,19 +156,23 @@ public class ChangeMoneyService implements ChangeMoneyUseCase, CreateMemberMoney
                 return request.status() == MoneyChangingStatus.SUCCEEDED;
             }
             changeMoneyPort.increaseBalance(new MemberMoney.MembershipId(request.targetMembershipId()), request.amount());
+            ledgerPort.record(LedgerEntry.bankToWallet(request.requestId(), request.targetMembershipId(), request.amount()));
             changeMoneyPort.settle(request.settled(true));
             rechargeFlowPort.walletIncreased(request);
             return true;
         }).orElse(false);
     }
 
-    private MoneyChangingRequest change(ChangeMoneyCommand command, MoneyChangingType type) {
+    private MoneyChangingRequest change(ChangeMoneyCommand command, MoneyChangingType type, LedgerEntry entry) {
         MoneyChangingRequest pending = pending(command, type);
         Optional<MoneyChangingRequest> earlier = findEarlier(pending);
         if (earlier.isPresent()) {
             return earlier.get();
         }
         boolean applied = getMembershipPort.getMembership(command.targetMembershipId()).isValid() && apply(pending);
+        if (applied) {
+            ledgerPort.record(entry);
+        }
         return changeMoneyPort.settle(pending.settled(applied));
     }
 

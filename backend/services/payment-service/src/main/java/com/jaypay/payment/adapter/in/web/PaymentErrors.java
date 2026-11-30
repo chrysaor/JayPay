@@ -32,12 +32,23 @@ class PaymentErrors {
         return switch (refused.reason()) {
             case INVALID_PAYER -> error(HttpStatus.BAD_REQUEST, refused, "The paying member does not exist or is not valid.");
             case INVALID_MERCHANT -> error(HttpStatus.BAD_REQUEST, refused, "The merchant is not a valid corporate member.");
+            case MERCHANT_SUSPENDED -> error(HttpStatus.BAD_REQUEST, refused, "The merchant is switched off and takes no payments.");
+            case MERCHANT_NOT_FOUND -> error(HttpStatus.NOT_FOUND, refused, "The merchantId names no merchant.");
             case REQUEST_ID_REUSED -> error(HttpStatus.CONFLICT, refused, "This requestId was already used for a different payment.");
             case PAYMENT_NOT_FOUND -> error(HttpStatus.NOT_FOUND, refused, "No payment has this paymentId.");
             case PAYMENT_NOT_PAID -> error(HttpStatus.CONFLICT, refused, "Only a paid payment can be settled.");
             case PAYMENT_NOT_CONFIRMED -> error(HttpStatus.SERVICE_UNAVAILABLE, refused,
                     "The wallet did not confirm the payment. Send the same request again.");
+            case PAYOUT_NOT_RECORDED -> error(HttpStatus.SERVICE_UNAVAILABLE, refused,
+                    "The ledger did not record the payout, so the payment stays paid. Send the same request again.");
+            case PAYOUTS_NOT_STOPPED -> error(HttpStatus.CONFLICT, refused, "Settlement pays out, so there is no stop to lift.");
         };
+    }
+
+    @ExceptionHandler
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    Error staffNotNamed(StaffNotNamedException notNamed) {
+        return new Error("STAFF_NOT_NAMED", "Lift the stop through the admin console, which names the staff member who lifts it.");
     }
 
     @ExceptionHandler

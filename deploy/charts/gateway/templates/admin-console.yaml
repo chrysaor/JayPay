@@ -71,6 +71,9 @@ spec:
           - {{ $.Values.staff.audience }}
         remoteJWKS:
           uri: {{ $.Values.staff.jwksUri }}
+        claimToHeaders:
+          - claim: {{ $.Values.staff.nameClaim }}
+            header: {{ $.Values.staff.nameHeader }}
   authorization:
     defaultAction: Deny
     rules:
@@ -99,6 +102,7 @@ spec:
       kind: HTTPRoute
       name: {{ $name }}
     {{- end }}
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: {{ .Values.connectTimeout }}
@@ -123,6 +127,23 @@ spec:
           inline: '{"error":"FORBIDDEN","message":"Your role does not allow this."}'
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: admin
+  labels:
+    {{- include "gateway.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Release.Name }}
+      sectionName: admin
+  headers:
+    earlyRequestHeaders:
+      remove:
+        - {{ .Values.staff.nameHeader }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:
   name: admin-identity
@@ -133,6 +154,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: admin-identity
+  mergeType: StrategicMerge
   timeout:
     tcp:
       connectTimeout: {{ .Values.connectTimeout }}
@@ -166,5 +188,7 @@ spec:
   parentRefs:
     - {{- toYaml $parent | nindent 6 }}
   rules:
-    - backendRefs:
+    - filters:
+        {{- include "gateway.siteHeaders" "" | nindent 8 }}
+      backendRefs:
         {{- include "gateway.backendRef" $console.site | nindent 8 }}

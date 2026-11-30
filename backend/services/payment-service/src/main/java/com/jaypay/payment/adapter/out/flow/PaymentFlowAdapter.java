@@ -4,9 +4,9 @@ import com.jaypay.common.flow.FlowEventPublisher;
 import com.jaypay.common.flow.FlowOutcome;
 import com.jaypay.common.flow.FlowStep;
 import com.jaypay.payment.application.port.out.PaymentFlowPort;
-import com.jaypay.payment.domain.NewPayment;
 import com.jaypay.payment.domain.Payment;
 import com.jaypay.payment.domain.PaymentRejectedException.Reason;
+import com.jaypay.payment.domain.RequestId;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -18,14 +18,15 @@ class PaymentFlowAdapter implements PaymentFlowPort {
 
     private static final Map<Reason, String> REFUSALS = Map.of(
             Reason.INVALID_PAYER, "The payer does not exist or is not valid",
-            Reason.INVALID_MERCHANT, "The merchant does not exist, is not valid or is not a corporate member");
+            Reason.INVALID_MERCHANT, "The merchant does not exist, is not valid or is not a corporate member",
+            Reason.MERCHANT_SUSPENDED, "The merchant is switched off");
 
     private final FlowEventPublisher flowEvents;
 
     @Override
-    public void refused(NewPayment payment, Reason reason) {
-        flowEvents.publish(payment.requestId().value(), FlowStep.PAYMENT_REQUESTED, FlowOutcome.FAILED,
-                REFUSALS.getOrDefault(reason, reason.name()), payment.requestMembershipId(), payment.requestPrice());
+    public void refused(RequestId requestId, String payer, long price, Reason reason) {
+        flowEvents.publish(requestId.value(), FlowStep.PAYMENT_REQUESTED, FlowOutcome.FAILED,
+                REFUSALS.getOrDefault(reason, reason.name()), payer, price);
     }
 
     @Override

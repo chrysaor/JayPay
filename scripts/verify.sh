@@ -14,7 +14,7 @@ ARGOCD_VERSION=v3.5.9
 ARGOCD_INSTALL_SHA256=6eb366a0a0719a82ea084e382ce09ac67be53da3c3190c2ede8f82e4102e87d6
 ENVOY_GATEWAY_VERSION=v1.10.0
 ENVOY_GATEWAY_INSTALL_SHA256=f87f4d59b983aa760da52a2a0002c612028106fe69beefdf3d30cfb03905944e
-ALL_STEPS=(changelog contract docs english env terraform actionlint charts frontend backend)
+ALL_STEPS=(changelog contract migrations docs english env scripts terraform actionlint charts frontend backend)
 
 step_changelog() {
   python3 scripts/changelog.py check CHANGELOG.md &&
@@ -23,6 +23,10 @@ step_changelog() {
 
 step_contract() {
   python3 scripts/extract-endpoints.py backend | diff -u docs/api-contract.md -
+}
+
+step_migrations() {
+  python3 scripts/check-migrations.py .
 }
 
 step_docs() {
@@ -35,6 +39,10 @@ step_english() {
 
 step_env() {
   python3 scripts/check-env.py .
+}
+
+step_scripts() {
+  (cd scripts && python3 -m unittest discover --pattern 'test_*.py')
 }
 
 terraform_run() {
@@ -99,7 +107,16 @@ step_charts() {
     docker run --rm -v "$root/$out:/rendered:ro" -v "$root/$schemas:/schemas:ro" "$KUBECONFORM_IMAGE" \
       -strict -summary -kubernetes-version "$KUBERNETES_VERSION" -ignore-filename-pattern '\.json$' -skip CustomResourceDefinition \
       -schema-location default -schema-location '/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' /rendered &&
-    python3 scripts/check-deploy.py . "$out"
+    python3 scripts/check-deploy.py . "$out" &&
+    prometheus_rules
+}
+
+prometheus_rules() {
+  local image
+  image=$(sed -n 's/^ *image: *\(prom\/prometheus:.*\)$/\1/p' infra/docker/compose.yaml)
+  [ -n "$image" ] || { echo "verify: infra/docker/compose.yaml runs no prom/prometheus image" >&2; return 1; }
+  docker run --rm --entrypoint promtool -v "$root/infra/docker/prometheus:/config:ro" -w /config "$image" check config --lint-fatal prometheus.yml &&
+    docker run --rm --entrypoint promtool -v "$root/infra/docker/prometheus:/config:ro" -w /config "$image" test rules alerts.test.yml
 }
 
 step_frontend() {

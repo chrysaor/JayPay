@@ -13,10 +13,10 @@ gateway:
   remittance-service: [http]
 calls:
   axon-server:
-    grpc: [axon-server, banking-service, event-flow-service, logging-consumer, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service, settlement-service]
+    grpc: [axon-server, banking-service, event-flow-service, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
     http: [axon-server]
   banking-service:
-    http: [money-service, remittance-service, settlement-service]
+    http: [money-service, payment-service, remittance-service]
     management: [prometheus]
   clickhouse:
     native: [grafana, otel-collector]
@@ -25,11 +25,9 @@ calls:
   event-flow-service:
     management: [prometheus]
   kafka:
-    kafka: [banking-service, event-flow-service, kafka, logging-consumer, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service, settlement-service]
+    kafka: [banking-service, event-flow-service, kafka, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
   keycloak:
-    http: [membership-service]
-  logging-consumer:
-    management: [prometheus]
+    http: [keycloak-config, membership-service]
   membership-service:
     http: [banking-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
     management: [prometheus]
@@ -41,17 +39,14 @@ calls:
     http: [money-aggregation-service, payment-service, remittance-service]
     management: [prometheus]
   otel-collector:
-    otlp-http: [banking-service, event-flow-service, logging-consumer, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service, settlement-service]
+    otlp-http: [banking-service, event-flow-service, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
   payment-service:
-    http: [settlement-service]
     management: [prometheus]
   postgres:
-    postgres: [banking-service, event-flow-service, keycloak, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service, settlement-service]
+    postgres: [banking-service, event-flow-service, keycloak, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
   prometheus:
     http: [grafana]
   remittance-service:
-    management: [prometheus]
-  settlement-service:
     management: [prometheus]
   vault:
     http: [membership-service]

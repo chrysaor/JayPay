@@ -1,5 +1,0 @@
-spring:
-  application:
-    name: logging-consumer
-  config:
-    import: classpath:jaypay-common.yml

@@ -58,6 +58,11 @@ steps_of() { sed -nE "s/$1/\\1/p" "$2" | tr ' ' '\n' | sort -u; }
 expect_run "CI runs every step of verify.sh" pass "" diff <(steps_of '^ALL_STEPS=\((.*)\)$' "$root/scripts/verify.sh") \
   <(steps_of '.*make verify STEPS="?([^"]*)"?$' "$root/.github/workflows/ci.yml")
 
+compose_images() { sed -n 's/^ *image: jaypay\///p' "$root/infra/docker/compose.yaml" | sort -u; }
+scanned_images() { make -s --no-print-directory -C "$root" -n scan-images "$@" | sed -n 's/.*for name in \([^;]*\);.*/\1/p' | tr ' ' '\n' | sort -u; }
+expect_run "make scan-images scans every jaypay image that compose.yaml runs" pass "" diff <(compose_images) <(scanned_images)
+expect_run "make scan-images without the gateway" fail "< gateway" diff <(compose_images) <(scanned_images IMAGES="$(scanned_images | grep -vx gateway | tr '\n' ' ')")
+
 clean=$(copy_repo clean)
 expect changelog pass "$clean"
 expect contract pass "$clean"
@@ -65,27 +70,44 @@ expect docs pass "$clean"
 expect actionlint pass "$clean"
 expect english pass "$clean"
 expect env pass "$clean"
+expect scripts pass "$clean"
 expect charts pass "$clean"
 
 dir=$(copy_repo contract)
 echo '| banking-service | GET | /banking/not-in-code |' >>"$dir/docs/api-contract.md"
 expect contract fail "$dir" not-in-code
 
+dir=$(copy_repo contract-field-renamed)
+perl -pi -e 's/^(        String )email,$/${1}mail,/' "$dir/backend/libs/common/src/main/java/com/jaypay/common/membership/MembershipResponse.java"
+expect contract fail "$dir" '+| `mail` | `string` |'
+
+dir=$(copy_repo contract-field-type)
+perl -pi -e 's/(record PayoutDetail\(String paymentId, String merchantId, )long amount\)/${1}String amount)/' "$dir/backend/services/money-service/src/main/java/com/jaypay/money/adapter/in/web/LedgerController.java"
+expect contract fail "$dir" '+| `amount` | `string` |'
+
 dir=$(copy_repo docs-diagram)
 perl -pi -e 's/forwarded when the staff token carries the role/forwarded at once/' "$dir/docs/diagrams/request-path.svg"
 expect docs fail "$dir" "request-path.svg differs from what scripts/check-docs.py draws"
 
+dir=$(copy_repo docs-partner)
+perl -pi -e 's/partner test site, port 8094/partner test site/' "$dir/docs/diagrams/request-path.svg"
+expect docs fail "$dir" "request-path.svg differs from what scripts/check-docs.py draws"
+
+dir=$(copy_repo docs-alt)
+perl -pi -e 's/ On port 8094 it serves the partner test site from frontend-partner and passes the sign-in of the realm partner to Keycloak\.//' "$dir/README.md"
+expect docs fail "$dir" "README.md: the text of docs/diagrams/request-path.svg differs from its description"
+
 dir=$(copy_repo docs-call)
-perl -0pi -e 's/(\n  payment-service:\n    http: \[)/$1money-query-service, /' "$dir/deploy/envs/local/network-policy/calls.yaml"
-expect docs fail "$dir" "money-query-service calls payment-service"
+perl -0pi -e 's/(\n  banking-service:\n    http: \[)/$1money-query-service, /' "$dir/deploy/envs/local/network-policy/calls.yaml"
+expect docs fail "$dir" "money-query-service calls banking-service"
 
 dir=$(copy_repo docs-port)
-perl -pi -e 's/127\.0\.0\.1:8085:8080/127.0.0.1:8095:8080/' "$dir/infra/docker/compose.yaml"
-expect docs fail "$dir" "payment-service: Host port says"
+perl -pi -e 's/127\.0\.0\.1:8094:8094/127.0.0.1:8095:8094/' "$dir/infra/docker/compose.yaml"
+expect docs fail "$dir" "gateway: Host port says"
 
 dir=$(copy_repo docs-memory)
-perl -0pi -e 's/(\n  logging-consumer:\n(?:    .*\n)*?    mem_limit:) 384m/$1 256m/' "$dir/infra/docker/compose.yaml"
-expect docs fail "$dir" "logging-consumer: Memory limit says"
+perl -0pi -e 's/(\n  frontend-web:\n(?:    .*\n)*?    mem_limit:) 64m/$1 48m/' "$dir/infra/docker/compose.yaml"
+expect docs fail "$dir" "frontend-web: Memory limit says"
 
 dir=$(copy_repo english)
 printf '\xed\x95\x9c\xea\xb8\x80\n' >"$dir/docs/planted-hangul.md"
@@ -146,6 +168,47 @@ plant_unreleased_entry "$repo/CHANGELOG.md"
 changelog release "$repo/CHANGELOG.md" 9.0.0 2099-01-01 && in_repo commit --quiet -am "chore: release 9.0.0"
 expect_run "changelog entry of a back-merge" pass "" entry
 
+repo="$work/migrations"
+migrations="$repo/backend/services/planted-service/src/main/resources/db/migration"
+in_migrations() { git -C "$repo" -c user.name=selftest -c user.email=selftest@example.invalid "$@"; }
+check_migrations() { python3 "$root/scripts/check-migrations.py" "$repo"; }
+undo_migrations() { in_migrations checkout --quiet -- . && in_migrations clean --quiet -fd; }
+git init --quiet --initial-branch develop "$repo"
+mkdir -p "$migrations"
+echo 'create table planted (id bigint primary key);' >"$migrations/V1__schema.sql"
+echo 'alter table planted add column name text;' >"$migrations/V3__name.sql"
+in_migrations add . && in_migrations commit --quiet -m "feat: planted migrations"
+expect_run "migrations without a release tag" fail "no release tag" check_migrations
+in_migrations tag v9.0.0
+echo 'alter table planted add column city text;' >"$migrations/V4__city.sql"
+expect_run "migrations with a new one above the released" pass "" check_migrations
+undo_migrations
+echo '-- edited' >>"$migrations/V1__schema.sql"
+expect_run "migrations with a released one changed" fail "V1__schema.sql was released in v9.0.0 and changed" check_migrations
+undo_migrations
+rm "$migrations/V3__name.sql"
+expect_run "migrations with a released one removed" fail "V3__name.sql was released in v9.0.0 and is gone" check_migrations
+undo_migrations
+echo 'alter table planted add column city text;' >"$migrations/V2__city.sql"
+expect_run "migrations with a new one below a released" fail "V2__city.sql is numbered below or at V3" check_migrations
+undo_migrations
+echo 'alter table planted add column city text;' >"$migrations/V3__city.sql"
+expect_run "migrations with a new one at a released number" fail "V3__city.sql is numbered below or at V3" check_migrations
+undo_migrations
+echo 'alter table planted add column city text;' >"$migrations/V4_city.sql"
+expect_run "migrations with a misnamed new one" fail "V4_city.sql is not named" check_migrations
+undo_migrations
+
+dir=$(copy_repo schema)
+banking="$dir/backend/services/banking-service"
+banking_test() { (cd "$dir/backend" && ./gradlew :services:banking-service:test --tests "$1"); }
+account_entity="$banking/src/main/java/com/jaypay/banking/adapter/out/persistence/RegisteredBankAccountJpaEntity.java"
+perl -pi -e 's/^(    private String aggregateIdentifier;)$/$1\n    private String plantedColumn;/' "$account_entity"
+expect_run "an entity field without its migration" fail "missing column \[planted_column\]" banking_test com.jaypay.banking.BankingApplicationTest
+perl -ni -e 'print unless /plantedColumn/' "$account_entity"
+echo 'alter table bank_transfer add column planted_amount bigint not null;' >"$banking/src/main/resources/db/migration/V2__planted_amount.sql"
+expect_run "a migration that fails on the rows of the last release" fail 'column "planted_amount" of relation "bank_transfer" contains null values' banking_test com.jaypay.banking.SchemaUpgradeTest
+
 dir=$(copy_repo env-example)
 echo 'DOCKER_HOST_IP=127.0.0.1' >>"$dir/infra/docker/.env.example"
 expect env fail "$dir" DOCKER_HOST_IP
@@ -153,6 +216,10 @@ expect env fail "$dir" DOCKER_HOST_IP
 dir=$(copy_repo env-service)
 perl -0pi -e 's/(\n      SERVICE_BANKING_URL: [^\n]*)/$1\n      ZOOKEEPER_CONNECT: zookeeper:2181/' "$dir/infra/docker/compose.yaml"
 expect env fail "$dir" ZOOKEEPER_CONNECT
+
+dir=$(copy_repo scripts-seed)
+printf '\n\nclass PlantedTest(unittest.TestCase):\n    def test_planted(self):\n        self.fail("planted")\n' >>"$dir/scripts/test_seed.py"
+expect scripts fail "$dir" test_planted
 
 dir=$(copy_repo terraform)
 printf 'locals {\n  misaligned   = 1\n}\n' >>"$dir/infra/terraform/envs/dev/main.tf"
@@ -190,17 +257,31 @@ dir=$(copy_repo charts-built-dependency)
 perl -pi -e 's/^FROM otel\/opentelemetry-collector-contrib:0\.165\.0/FROM otel\/opentelemetry-collector-contrib:0.164.0/' "$dir/infra/docker/otel-collector/Dockerfile"
 expect charts fail "$dir" "differs from otel/opentelemetry-collector-contrib:0.164.0"
 
+dir=$(copy_repo charts-alert-misses-first-failure)
+perl -ni -e 'print unless /^\s*or \(envoy_cluster_ratelimit_failure_mode_allowed unless/' "$dir/infra/docker/prometheus/alerts.yml"
+expect charts fail "$dir" "the first failed call of a proxy creates the counter at 1"
+
 dir=$(copy_repo charts-dependency-file)
 rm "$dir/infra/docker/vault/encryption-key.sh"
 expect charts fail "$dir" "files/vault/encryption-key.sh is empty or missing"
 
 dir=$(copy_repo charts-workload)
-rm "$dir/deploy/envs/local/spring-service/logging-consumer.yaml"
-expect charts fail "$dir" "no workload logging-consumer"
+rm "$dir/deploy/envs/local/spring-service/event-flow-service.yaml"
+expect charts fail "$dir" "no workload event-flow-service"
 
 dir=$(copy_repo charts-env)
-perl -ni -e 'print unless /SERVICE_PAYMENT_URL/' "$dir/deploy/envs/local/spring-service/settlement-service.yaml"
-expect charts fail "$dir" "passes SERVICE_PAYMENT_URL but deploy/envs/local does not"
+perl -ni -e 'print unless /SERVICE_BANKING_URL/' "$dir/deploy/envs/local/spring-service/payment-service.yaml"
+expect charts fail "$dir" "passes SERVICE_BANKING_URL but deploy/envs/local does not"
+
+dir=$(copy_repo charts-job-env)
+perl -ni -e 'print unless /KEYCLOAK_PASSWORD: KEYCLOAK_ADMIN_PASSWORD/' "$dir/deploy/envs/local/dependency/keycloak.yaml"
+expect charts fail "$dir" "keycloak-config: compose.yaml passes KEYCLOAK_PASSWORD but deploy/envs/local does not"
+
+dir=$(copy_repo charts-job-policy)
+perl -pi -e 's/^(    http: \[)keycloak-config, (membership-service\])$/$1$2/' "$dir/deploy/envs/local/network-policy/calls.yaml"
+expect charts fail "$dir" "keycloak-config calls keycloak on port http, but no NetworkPolicy allows it"
+
+expect_run "the realm check against a fake Keycloak" pass "^OK$" python3 -m unittest discover -s "$root/scripts" -p test_realm_check.py
 
 dir=$(copy_repo charts-policy-extra)
 perl -0pi -e 's/(\n  banking-service:\n    http: \[)/$1event-flow-service, /' "$dir/deploy/envs/local/network-policy/calls.yaml"
@@ -215,8 +296,8 @@ perl -ni -e 'print unless /^  payment-service: \[http\]$/' "$dir/deploy/envs/loc
 expect charts fail "$dir" "the gateway calls payment-service on port http, but no NetworkPolicy allows it"
 
 dir=$(copy_repo charts-policy-gateway-extra)
-perl -pi -e 's/^(  payment-service: \[http\])$/$1\n  settlement-service: [http]/' "$dir/deploy/envs/local/network-policy/calls.yaml"
-expect charts fail "$dir" "lets the gateway reach settlement-service on port http, but nothing"
+perl -pi -e 's/^(  payment-service: \[http\])$/$1\n  axon-server: [http]/' "$dir/deploy/envs/local/network-policy/calls.yaml"
+expect charts fail "$dir" "lets the gateway reach axon-server on port http, but nothing"
 
 dir=$(copy_repo charts-gateway-config)
 perl -pi -e 's/^gatewayClassName: .*/$&\nconnectTimeout: 9s/' "$dir/infra/docker/gateway/values.yaml"
@@ -229,6 +310,18 @@ expect charts fail "$dir" "role"
 dir=$(copy_repo charts-gateway-limit)
 perl -pi -e 's/limit: signIn,/limit: signUp,/' "$dir/deploy/charts/gateway/values.yaml"
 expect charts fail "$dir" "names the limit signUp, which is not a limit of its own in customerSite.limits"
+
+dir=$(copy_repo charts-site-url)
+perl -pi -e "s{'http://localhost:8090'}{'http://localhost:8095'}" "$dir/frontend/apps/partner/src/keycloak.ts"
+expect charts fail "$dir" "jayPayUrl is http://localhost:8095, but the gateway listener web is http://localhost:8090"
+
+dir=$(copy_repo charts-site-port)
+perl -pi -e 's/"127\.0\.0\.1:8094:8094"/"127.0.0.1:8096:8094"/' "$dir/infra/docker/compose.yaml"
+expect charts fail "$dir" "the listener partner of deploy/charts/gateway is on port 8094, but compose.yaml does not publish 8094:8094"
+
+dir=$(copy_repo charts-site-realm)
+perl -pi -e 's{PARTNER_SITE_URL: http://localhost:8094}{PARTNER_SITE_URL: http://localhost:8095}' "$dir/deploy/envs/local/dependency/keycloak.yaml"
+expect charts fail "$dir" "deploy/envs/local: keycloak PARTNER_SITE_URL is http://localhost:8095"
 
 dir=$(copy_repo charts-files-checksum)
 perl -0pi -e 's/      \{\{- with include "dependency.filesChecksum" \. \}\}\n      annotations:\n        checksum\/files: \{\{ \. \}\}\n      \{\{- end \}\}\n//' "$dir/deploy/charts/dependency/templates/_helpers.tpl"
@@ -285,6 +378,18 @@ expect charts fail "$dir" "envoy-gateway: install.yaml of"
 dir=$(copy_repo charts-envoy-gateway-image)
 perl -pi -e 's{image: docker.io/envoyproxy/ratelimit:.*}{image: docker.io/envoyproxy/ratelimit:planted}' "$dir/deploy/envoy-gateway/local/envoy-gateway-config.yaml"
 expect charts fail "$dir" "does not run docker.io/envoyproxy/ratelimit"
+
+dir=$(copy_repo charts-envoy-gateway-tag)
+perl -pi -e 's{(image: docker.io/envoyproxy/ratelimit:5ae0682e)\@sha256:[0-9a-f]+}{$1}' "$dir/deploy/envoy-gateway/local/envoy-gateway-config.yaml"
+expect charts fail "$dir" "runs docker.io/envoyproxy/ratelimit:5ae0682e by tag, pin it by digest"
+
+dir=$(copy_repo charts-gateway-limit-query)
+perl -pi -e 's{printf "\(\?:%s\)\(\?:\\\\\?\.\*\)\?"}{printf "%s"}' "$dir/deploy/charts/gateway/templates/customer-site.yaml"
+expect charts fail "$dir" "counts POST /api/membership/memberships, but not the same request with a query string"
+
+dir=$(copy_repo charts-keycloak-password-list)
+perl -ni -e 'print if /./' "$dir/infra/docker/keycloak/password-blacklists/common-passwords.txt"
+expect charts fail "$dir" "customer.json refuses the passwords of common-passwords.txt, which has 30 lines"
 
 dir=$(copy_repo charts-gateway-field)
 perl -pi -e 's/^(\s*)protocol: HTTP/$1protocol: HTTP\n$1planted: true/' "$dir/deploy/charts/gateway/templates/gateway.yaml"

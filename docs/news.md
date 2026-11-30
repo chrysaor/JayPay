@@ -6,9 +6,73 @@ What each release was about, newest first: the theme, the changes that matter, t
 
 | Milestone | Theme | Issues |
 | --- | --- | --- |
-| 0.8.0 | Payment domain: merchant, ledger and settlement record, option B of [#135](https://github.com/chrysaor/JayPay/issues/135), steps 1 to 3 | [#135](https://github.com/chrysaor/JayPay/issues/135), [#161](https://github.com/chrysaor/JayPay/issues/161), [#162](https://github.com/chrysaor/JayPay/issues/162), [#163](https://github.com/chrysaor/JayPay/issues/163) |
+| 0.9.0 | The last Java release: the deployment flow, one release candidate promoted by digest through three namespaces of the local cluster | [#324](https://github.com/chrysaor/JayPay/issues/324), [#256](https://github.com/chrysaor/JayPay/issues/256), [#322](https://github.com/chrysaor/JayPay/issues/322), [#323](https://github.com/chrysaor/JayPay/issues/323), [#298](https://github.com/chrysaor/JayPay/issues/298), [#339](https://github.com/chrysaor/JayPay/issues/339) |
+| 0.10.0 | The Rust version in its own repository, with the settlement site, the service boundaries, the ledger checks against the bank and the checks of a running stack | [#325](https://github.com/chrysaor/JayPay/issues/325), [#135](https://github.com/chrysaor/JayPay/issues/135), [#164](https://github.com/chrysaor/JayPay/issues/164), [#166](https://github.com/chrysaor/JayPay/issues/166), [#312](https://github.com/chrysaor/JayPay/issues/312), [#313](https://github.com/chrysaor/JayPay/issues/313), [#315](https://github.com/chrysaor/JayPay/issues/315), [#316](https://github.com/chrysaor/JayPay/issues/316), [#317](https://github.com/chrysaor/JayPay/issues/317), [#159](https://github.com/chrysaor/JayPay/issues/159), [#160](https://github.com/chrysaor/JayPay/issues/160), [#190](https://github.com/chrysaor/JayPay/issues/190), [#202](https://github.com/chrysaor/JayPay/issues/202), [#259](https://github.com/chrysaor/JayPay/issues/259) |
 
 The decisions that wait for the owner are listed under [Open decisions](decisions/README.md#open-decisions).
+
+## 0.8.0 (2026-11-30)
+
+Money that adds up. payment-service keeps the merchants and settles their payments, money-service keeps a double-entry ledger of every wallet change and reconciles it every minute, and settlement pays nobody out while the ledger does not reconcile.
+
+### What changed
+
+- A merchant has a record in payment-service with its own fee rate and a status, and a switched-off merchant takes no new payment and gets no payout.
+- money-service writes a balanced ledger entry with every top-up, remittance, payment, refund and payout, and keeps money the bank has not confirmed in two clearing accounts.
+- money-service reconciles the ledger every minute from one snapshot, and Prometheus raises `LedgerDoesNotReconcile`, `LedgerEntryUnbalanced`, `LedgerNotReconciled` and `BankTransferNotConfirmed`.
+- payment-service settles the paid payments every 30 seconds, and settlement-service is gone. Settlement stops the payouts while the ledger does not reconcile, until an admin lifts the stop with a reason. A run that cannot read the reconciliation pays nothing out in that run and stops nothing.
+- The services change their schema with Flyway when they start, and Hibernate only checks it.
+- keycloak-config-cli applies the realm files to a Keycloak that already holds the realms, at each `make up`.
+- logging-consumer and its Kafka topic are gone.
+- Compose publishes no service port on the host. The sites, Keycloak and the tools keep theirs.
+- The release publishes every image for `linux/arm64` as well as `linux/amd64`.
+- `docs/api-contract.md` records every field of every request and response, and `make verify` fails when one changes without `make contract`.
+
+### Upgrading from 0.7.0
+
+- A database that 0.7.0 made is taken over by Flyway at version 1 on the first start and keeps its rows. The migration `V3` of money-service opens the payables of merchants whose payments came before the ledger.
+- settlement-service and logging-consumer have no image in 0.8.0. `make up` removes their containers from a running Compose stack.
+- A tool that called a service on `localhost:8081` to `8087` or `8093` goes through a site port, or runs on the Compose network. The frontend dev servers read `JAYPAY_WEB_URL` and `JAYPAY_ADMIN_URL`.
+- A partner account that was linked over SAML by the email address before 0.8.0 is linked again by the persistent id only after it is removed from the realm `partner`.
+
+### Decisions
+
+- [0048](decisions/0048-flyway-changes-the-schema-when-a-service-starts.md) Flyway changes the schema when a service starts, and Hibernate only checks it
+- [0049](decisions/0049-realm-files-applied-by-keycloak-config-cli.md) keycloak-config-cli applies the realm files to a running Keycloak
+- [0050](decisions/0050-member-stored-before-its-account.md) A sign-up stores the member before its account, and an edit changes the account before the member
+- [0051](decisions/0051-merchant-model-in-payment-service.md) Option B for the service boundaries, starting with a merchant record in payment-service that holds a fee rate and a status
+- [0052](decisions/0052-double-entry-ledger-in-money-service.md) A double-entry ledger in money-service, written with each wallet change, with the company account as its one bank account
+- [0053](decisions/0053-rate-limit-fails-open-in-sight.md) The rate limit lets a request through when its service fails, and Prometheus raises an alert when it does
+- [0054](decisions/0054-payables-of-earlier-payments-opened-at-their-payout.md) The payables of a payment from before the ledger are opened from the bank with its payout
+- [0055](decisions/0055-settlement-in-payment-service.md) payment-service settles the paid payments and keeps one payout row for each transfer, with the payments it covers
+- [0056](decisions/0056-payout-stop-on-an-unreconciled-ledger.md) Settlement pays nothing out while the ledger does not reconcile, until an admin lifts the stop
+- [0057](decisions/0057-ledger-clearing-accounts.md) The ledger keeps money the bank has not confirmed in two clearing accounts
+- [0058](decisions/0058-ledger-reconciled-on-a-schedule-for-its-alerts.md) money-service reconciles the ledger every minute, and Prometheus raises an alert when it is off or stops
+- [0059](decisions/0059-endpoint-contract-records-fields.md) The endpoint contract records the fields of every request and response, read from the Java sources
+- [0060](decisions/0060-logging-consumer-and-the-log-topic-removed.md) logging-consumer, the log topic and the aspect that wrote it are removed
+- [0061](decisions/0061-compose-publishes-no-service-port.md) Compose publishes no service port, and the services check no caller until the Rust version
+- [0062](decisions/0062-saml-link-by-a-persistent-name-id.md) The partner realm links a SAML account by a persistent name id
+
+### Retrospectives
+
+- [The Compose gateway kept the address of a recreated container for minutes](retrospectives/2026-11-29-gateway-kept-the-address-of-a-recreated-container.md)
+- [make k8s-up failed when the certificate Job of Envoy Gateway failed at the start](retrospectives/2026-11-29-k8s-up-failed-on-a-failed-certificate-job.md)
+- [The lockout check of the smoke test failed when Keycloak locked the account early](retrospectives/2026-11-29-lockout-check-slept-instead-of-waiting.md)
+- [The smoke test failed when the settlement job ran before its repeated payment](retrospectives/2026-11-29-repeated-payment-compared-with-a-settled-one.md)
+- [A failed sign-up or an edit left the Keycloak account and the member apart](retrospectives/2026-11-29-sign-up-and-edit-left-account-and-member-apart.md)
+- [The sign-up limit check of the cluster smoke could straddle the start of a minute](retrospectives/2026-11-29-sign-up-limit-check-straddled-a-minute.md)
+- [The sign-up limit of the cluster did not count a sign-up with a query string](retrospectives/2026-11-29-sign-up-limit-missed-a-query-string.md)
+- [The smoke test of the cluster failed when one call to the rate limit service failed](retrospectives/2026-11-29-smoke-failed-on-one-uncounted-sign-up.md)
+- [The first request after a start built the Kafka clients and timed out at the gateway](retrospectives/2026-11-30-first-request-built-the-kafka-clients.md)
+- [Keycloak refused about 1 in 1700 good passwords as listed](retrospectives/2026-11-30-password-list-refused-good-passwords.md)
+- [Two recharge saga tests failed on a loaded machine](retrospectives/2026-11-30-recharge-saga-tests-failed-on-a-loaded-machine.md)
+- [The ledger reconciliation read the ledger and the wallets at different moments](retrospectives/2026-11-30-reconciliation-read-several-snapshots.md)
+- [A restart of money-service stopped the payouts of a ledger that balanced](retrospectives/2026-11-30-restart-stopped-the-payouts.md)
+- [The trace picker of Grafana hid a request that one service answered alone](retrospectives/2026-11-30-trace-picker-hid-single-service-requests.md)
+
+### Documents
+
+- Updated: [CLAUDE.md](../CLAUDE.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [README.md](../README.md), [SECURITY.md](../SECURITY.md), [deploy/README.md](../deploy/README.md), [docs/api-contract.md](api-contract.md), [docs/architecture.md](architecture.md), [docs/components.md](components.md), [docs/services.md](services.md), [docs/test-audit.md](test-audit.md), [frontend/README.md](../frontend/README.md), [infra/docker/README.md](../infra/docker/README.md)
 
 ## 0.7.0 (2026-11-29)
 
@@ -38,7 +102,7 @@ One gateway and one sign-in. Envoy Gateway on the Kubernetes Gateway API stands 
 
 - [0040](decisions/0040-gateway-api-with-envoy-gateway.md) The gateway is the Kubernetes Gateway API with Envoy Gateway
 - [0041](decisions/0041-schema-changes-only-go-forward.md) A schema change only goes forward, and the previous release runs on the new schema
-- [0042](decisions/0042-rate-limits-of-the-customer-api.md) The customer API is limited to 300 requests a minute per address, and sign-in to 30
+- [0042](decisions/0042-rate-limits-of-the-customer-api.md) The customer API is limited to 300 requests a minute per address, and the sign-up to 30
 - [0043](decisions/0043-seed-data-in-plain-files-with-generated-credentials.md) Seed data is kept in plain files, and the credentials of its accounts are generated at install
 - [0044](decisions/0044-customers-sign-in-through-keycloak.md) Customers sign in through Keycloak, and the gateway names the member of a request
 - [0045](decisions/0045-customer-requests-marked-by-the-gateway.md) The gateway marks every request of the customer site, and a service refuses a marked request without a member

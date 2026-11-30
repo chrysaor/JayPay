@@ -9,6 +9,18 @@ app.kubernetes.io/part-of: jaypay
   name: {{ . }}
 {{- end }}
 
+{{- define "gateway.siteHeaders" -}}
+- type: ResponseHeaderModifier
+  responseHeaderModifier:
+    set:
+      - name: Content-Security-Policy
+        value: "default-src 'self'; connect-src 'self'{{ with . }} {{ . }}{{ end }}; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
+      - name: Referrer-Policy
+        value: no-referrer
+      - name: X-Content-Type-Options
+        value: nosniff
+{{- end }}
+
 {{- define "gateway.staffRoutes" -}}
 {{- $names := dict }}
 {{- range .Values.adminConsole.routes }}

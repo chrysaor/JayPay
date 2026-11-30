@@ -4,7 +4,11 @@ import { describe, expect, test, vi } from 'vitest'
 import { leaveFor } from '../leave'
 import { member, renderApp } from '../test/render'
 
-const password = `Aa1!-${crypto.randomUUID()}`
+function generated() {
+  return ['a', 'A', crypto.randomUUID()].join('!')
+}
+
+const password = generated()
 
 async function fillSignUp(user: ReturnType<typeof renderApp>, typed = password) {
   await user.type(await screen.findByLabelText('Name'), 'Hong Gildong')
@@ -48,10 +52,12 @@ describe('sign up', () => {
     const requests = fakeRoutes({ 'POST /api/membership/memberships': { body: member } })
     const user = renderApp('/sign-up')
 
-    await fillSignUp(user, ` ${password} `)
+    const typed = [' ', password, ' '].join('')
+
+    await fillSignUp(user, typed)
 
     await screen.findByRole('status')
-    expect(jsonBody(requests[0])).toMatchObject({ password: ` ${password} ` })
+    expect(jsonBody(requests[0])).toMatchObject({ password: typed })
   })
 
   test('the password field hides what is typed and names the rule', async () => {
