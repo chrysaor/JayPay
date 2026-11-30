@@ -102,8 +102,8 @@ perl -0pi -e 's/(\n  banking-service:\n    http: \[)/$1money-query-service, /' "
 expect docs fail "$dir" "money-query-service calls banking-service"
 
 dir=$(copy_repo docs-port)
-perl -pi -e 's/127\.0\.0\.1:8085:8080/127.0.0.1:8095:8080/' "$dir/infra/docker/compose.yaml"
-expect docs fail "$dir" "payment-service: Host port says"
+perl -pi -e 's/127\.0\.0\.1:8094:8094/127.0.0.1:8095:8094/' "$dir/infra/docker/compose.yaml"
+expect docs fail "$dir" "gateway: Host port says"
 
 dir=$(copy_repo docs-memory)
 perl -0pi -e 's/(\n  frontend-web:\n(?:    .*\n)*?    mem_limit:) 64m/$1 48m/' "$dir/infra/docker/compose.yaml"

@@ -106,14 +106,14 @@ Every service and site has a section in [docs/services.md](docs/services.md) wit
 
 | Service | Role | Host port | Storage | Messaging |
 | --- | --- | --- | --- | --- |
-| [membership-service](docs/services.md#membership-service) | Sign up, look members up by id or address, edit members, issue and check member JWTs, and check the member of a saga top-up | 8081 | PostgreSQL `membership`, Vault for the key that encrypts member email | Axon command handler for the member check, writes the flow topic |
-| [banking-service](docs/services.md#banking-service) | Register bank accounts and run firm banking requests against a fake bank | 8082 | PostgreSQL `banking` | Axon aggregates for bank accounts and firm banking, writes the flow topic |
-| [money-service](docs/services.md#money-service) | Wallet balances and top-ups, synchronous or through the Axon saga, and the double-entry ledger | 8083 | PostgreSQL `money` | Axon aggregate and recharge saga, writes the flow topic |
-| [remittance-service](docs/services.md#remittance-service) | Send money to a member or a bank account through money-service and banking-service | 8084 | PostgreSQL `remittance` | Writes the flow topic |
-| [payment-service](docs/services.md#payment-service) | Take payments from wallets to corporate merchants at a server-set fee, and every 30 seconds pay each paid payment's payout through firm banking once and mark it settled | 8085 | PostgreSQL `payment` | Writes the flow topic |
-| [money-aggregation-service](docs/services.md#money-aggregation-service) | Sum the wallet balances of the members at one address | 8086 | PostgreSQL `money_aggregation`, no tables | none |
-| [money-query-service](docs/services.md#money-query-service) | Read model of saga top-ups per address, read over HTTP | 8087 | DynamoDB `MoneyIncreaseEventByRegion`, PostgreSQL `money_query` with no tables | Axon event handler |
-| [event-flow-service](docs/services.md#event-flow-service) | Collects the steps of each saga top-up and serves the flows and their timelines to the admin console | 8093 | PostgreSQL `event_flow` | Kafka `jaypay.flow.events` in |
+| [membership-service](docs/services.md#membership-service) | Sign up, look members up by id or address, edit members, issue and check member JWTs, and check the member of a saga top-up | none | PostgreSQL `membership`, Vault for the key that encrypts member email | Axon command handler for the member check, writes the flow topic |
+| [banking-service](docs/services.md#banking-service) | Register bank accounts and run firm banking requests against a fake bank | none | PostgreSQL `banking` | Axon aggregates for bank accounts and firm banking, writes the flow topic |
+| [money-service](docs/services.md#money-service) | Wallet balances and top-ups, synchronous or through the Axon saga, and the double-entry ledger | none | PostgreSQL `money` | Axon aggregate and recharge saga, writes the flow topic |
+| [remittance-service](docs/services.md#remittance-service) | Send money to a member or a bank account through money-service and banking-service | none | PostgreSQL `remittance` | Writes the flow topic |
+| [payment-service](docs/services.md#payment-service) | Take payments from wallets to corporate merchants at a server-set fee, and every 30 seconds pay each paid payment's payout through firm banking once and mark it settled | none | PostgreSQL `payment` | Writes the flow topic |
+| [money-aggregation-service](docs/services.md#money-aggregation-service) | Sum the wallet balances of the members at one address | none | PostgreSQL `money_aggregation`, no tables | none |
+| [money-query-service](docs/services.md#money-query-service) | Read model of saga top-ups per address, read over HTTP | none | DynamoDB `MoneyIncreaseEventByRegion`, PostgreSQL `money_query` with no tables | Axon event handler |
+| [event-flow-service](docs/services.md#event-flow-service) | Collects the steps of each saga top-up and serves the flows and their timelines to the admin console | none | PostgreSQL `event_flow` | Kafka `jaypay.flow.events` in |
 | [frontend-web](docs/services.md#frontend-web) | Customer site: nginx serves the React app | none | The session in the browser | none |
 | [frontend-admin](docs/services.md#frontend-admin) | Admin console: nginx serves the React app | none | The staff tokens in the tab's memory | none |
 | [frontend-partner](docs/services.md#frontend-partner) | Partner test site: nginx serves the React app that signs in with a JayPay account over OIDC or SAML | none | The tokens in the tab's memory | none |
@@ -194,7 +194,7 @@ JayPay is a study project and is not safe to run with real money or real users.
 
 **Services trust the machine and the network**
 
-- The service ports `127.0.0.1:8081` to `8087` and `8093` check no caller. Anyone on the machine can call a service directly, internal endpoints included.
+- Compose publishes no service port on the host, so a request without the customer site mark reaches a service only from a container in the Compose network. A service still checks no caller; the Rust version designs that check ([#325](https://github.com/chrysaor/JayPay/issues/325)).
 - Actuator answers only on the management port 9080, which no host port publishes, but any container in the Compose network reaches it.
 
 **Staff sign-in**
