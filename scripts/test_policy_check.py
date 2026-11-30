@@ -24,15 +24,40 @@ def untested(name):
     return (name, name, False, None)
 
 
+SITE_NAMESPACE = [{"kind": "Deployment", "metadata": {"name": "frontend-web"}}]
+PLATFORM_NAMESPACE = [{"kind": "StatefulSet", "metadata": {"name": "otel-collector"}}]
+
+
+def policy(*peers):
+    return {"kind": "NetworkPolicy", "metadata": {"name": "otel-collector"}, "spec": {"ingress": [{"from": list(peers)}]}}
+
+
 class RequiredCallersTest(unittest.TestCase):
     def test_the_probes_and_every_site_are_required(self):
-        required = policy_check.required_callers(ROOT)
+        required = policy_check.required_callers(ROOT, SITE_NAMESPACE)
 
         self.assertLessEqual({"frontend-web", "frontend-admin", "frontend-partner"}, required)
         self.assertLessEqual({policy_check.PROBE, policy_check.STRANGER}, required)
 
     def test_the_gateway_is_required(self):
-        self.assertIn(network_policy.GATEWAY, policy_check.required_callers(ROOT))
+        self.assertIn(network_policy.GATEWAY, policy_check.required_callers(ROOT, SITE_NAMESPACE))
+
+    def test_a_namespace_without_a_site_requires_only_the_probes(self):
+        self.assertEqual({policy_check.PROBE, policy_check.STRANGER}, policy_check.required_callers(ROOT, PLATFORM_NAMESPACE))
+
+
+class OutsideCallersTest(unittest.TestCase):
+    def test_a_workload_of_another_namespace_is_named_with_its_namespace(self):
+        peer = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "jaypay"}},
+                "podSelector": {"matchLabels": {network_policy.NAME: "money-service"}}}
+
+        self.assertEqual({"jaypay/money-service": ("jaypay", f"{network_policy.NAME}=money-service")}, policy_check.outside_callers([policy(peer)]))
+
+    def test_the_gateway_is_named_the_gateway(self):
+        peer = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "envoy-gateway-system"}},
+                "podSelector": {"matchLabels": {network_policy.GATEWAY_POD_LABEL: "gateway"}}}
+
+        self.assertEqual([network_policy.GATEWAY], list(policy_check.outside_callers([policy(peer)])))
 
 
 class GuestContainerTest(unittest.TestCase):

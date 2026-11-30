@@ -205,6 +205,12 @@ PY
 cluster() { kubectl --context jaypay --namespace "${SMOKE_NAMESPACE:?scripts/k8s.sh sets it}" "$@"; }
 
 pod_exists() { cluster get pod "$1" >"$work/last" 2>&1; }
+every_namespace() {
+  local each
+  for each in ${SMOKE_NAMESPACES:-$SMOKE_NAMESPACE}; do
+    kubectl --context jaypay --namespace "$each" "$@" || return 1
+  done
+}
 
 recreate_dynamodb() {
   if [ "$stack" = kubernetes ]; then
@@ -342,9 +348,14 @@ as_membership_vault() {
 
 root_containers() {
   if [ "$stack" = kubernetes ]; then
-    cluster get pods --output json | python3 -c '
+    every_namespace get pods --output json | python3 -c '
 import json, sys
-for pod in json.load(sys.stdin)["items"]:
+text, decoder, pods = sys.stdin.read().strip(), json.JSONDecoder(), []
+while text:
+    document, end = decoder.raw_decode(text)
+    pods += document["items"]
+    text = text[end:].strip()
+for pod in pods:
     spec = pod["spec"]
     for container in spec.get("initContainers", []) + spec["containers"]:
         context = {**(spec.get("securityContext") or {}), **(container.get("securityContext") or {})}
@@ -359,7 +370,7 @@ for pod in json.load(sys.stdin)["items"]:
 
 wide_ports() {
   if [ "$stack" = kubernetes ]; then
-    cluster get services --output jsonpath='{range .items[?(@.spec.type!="ClusterIP")]}{.metadata.name} {.spec.type}{"\n"}{end}'
+    every_namespace get services --output jsonpath='{range .items[?(@.spec.type!="ClusterIP")]}{.metadata.name} {.spec.type}{"\n"}{end}'
   else
     docker compose -f "$compose_file" ps --format '{{.Name}} {{.Ports}}' | tr ',' '\n' |
       awk '/->/ && !/127\.0\.0\.1:[0-9-]+->/'

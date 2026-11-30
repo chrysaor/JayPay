@@ -328,7 +328,7 @@ perl -0pi -e 's/      \{\{- with include "dependency.filesChecksum" \. \}\}\n   
 expect charts fail "$dir" "prometheus: mounts the ConfigMap prometheus-files without a checksum/files annotation"
 
 dir=$(copy_repo charts-policy-management)
-perl -0pi -e 's/(\n  banking-service:\n(?:    .*\n)*?    management: \[)prometheus/$1frontend-web, prometheus/' "$dir/deploy/envs/local/network-policy/calls.yaml"
+perl -0pi -e 's/(\n  banking-service:\n(?:    .*\n)*?    management: \[)platform\/prometheus/$1frontend-web, platform\/prometheus/' "$dir/deploy/envs/local/network-policy/calls.yaml"
 expect charts fail "$dir" "lets frontend-web reach the management port of banking-service, which only prometheus may reach"
 
 dir=$(copy_repo charts-policy-default)
@@ -348,7 +348,7 @@ perl -0pi -e 's/(\n  prometheus:\n(?:    .*\n)*?    user: )"65534:65534"/$1"0:0"
 expect charts fail "$dir" "prometheus: compose.yaml runs it as 0:0"
 
 dir=$(copy_repo charts-dependency-user)
-perl -pi -e 's/^user: 65534$/user: 1/' "$dir/deploy/envs/local/dependency/prometheus.yaml"
+perl -pi -e 's/^user: 65534$/user: 1/' "$dir/deploy/envs/platform/dependency/prometheus.yaml"
 expect charts fail "$dir" "prometheus: deploy/envs/local runs it as 1:65534, compose.yaml as 65534:65534"
 
 dir=$(copy_repo charts-scratch)

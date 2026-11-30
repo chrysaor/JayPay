@@ -11,6 +11,9 @@ revision=$(setting revision)
 repo_path=$(setting repoURL)
 repo_path=${repo_path#file://}
 rendered=build/charts/local
+envs=(platform local)
+env_namespace() { sed -n "s/^namespace: *//p" "deploy/envs/$1/gitops.yaml"; }
+platform_namespace=$(env_namespace platform)
 kubernetes_version=v1.32.0
 timeout=${K8S_TIMEOUT:-1200}
 host_git=$root/build/k8s/git
@@ -55,13 +58,14 @@ with_retries() {
 }
 
 rendered_containers() {
-  python3 - "$rendered.json" "$1" <<'PY'
+  python3 - "$1" "${envs[@]/#/build/charts/}" <<'PY'
 import json, sys
-for line in open(sys.argv[1]):
-    manifest = json.loads(line)
-    if manifest["kind"] == sys.argv[2]:
-        container = manifest["spec"]["template"]["spec"]["containers"][0]
-        print(manifest["metadata"]["name"], container["image"], container.get("imagePullPolicy", ""))
+for path in sys.argv[2:]:
+    for line in open(f"{path}.json"):
+        manifest = json.loads(line)
+        if manifest["kind"] == sys.argv[1]:
+            container = manifest["spec"]["template"]["spec"]["containers"][0]
+            print(manifest["metadata"]["name"], container["image"], container.get("imagePullPolicy", ""))
 PY
 }
 
@@ -202,9 +206,11 @@ up() {
   local started=$SECONDS deployed name workload_files dependency_files
   scripts/verify.sh charts
   start_cluster
-  cluster create namespace "$namespace" --dry-run=client --output yaml | cluster apply --server-side --filename - >/dev/null
-  kube create secret generic jaypay --from-env-file=infra/docker/.env --dry-run=client --output yaml |
-    kube apply --server-side --filename - >/dev/null
+  for env in "${envs[@]}"; do
+    cluster create namespace "$(env_namespace "$env")" --dry-run=client --output yaml | cluster apply --server-side --filename - >/dev/null
+    cluster --namespace "$(env_namespace "$env")" create secret generic jaypay --from-env-file=infra/docker/.env --dry-run=client --output yaml |
+      cluster --namespace "$(env_namespace "$env")" apply --server-side --filename - >/dev/null
+  done
   log "installing Argo CD"
   with_retries install_argocd
   log "installing Envoy Gateway"
@@ -224,14 +230,16 @@ up() {
   gateway_certificates
   gateway_system wait --for=condition=Available deployment/envoy-gateway deployment/valkey --timeout=600s >/dev/null
   log "Envoy Gateway ready after $((SECONDS - started))s"
-  cluster apply --server-side --filename "$rendered/gitops.yaml" >/dev/null
+  for env in "${envs[@]}"; do
+    cluster apply --server-side --filename "build/charts/$env/gitops.yaml" >/dev/null
+  done
   for name in ${changed_images[@]+"${changed_images[@]}"}; do
     if grep -qx "deployment.apps/$name" <<<"$deployed"; then
       kube rollout restart deployment "$name"
     fi
   done
-  dependency_files=$(ls "$env_dir"/dependency/*.yaml | wc -l | tr -d ' ')
-  workload_files=$(ls "$env_dir"/*/*.yaml | wc -l | tr -d ' ')
+  dependency_files=$(ls deploy/envs/*/dependency/*.yaml | wc -l | tr -d ' ')
+  workload_files=$(ls deploy/envs/*/*/*.yaml | wc -l | tr -d ' ')
   until_true "the dependencies are synced and healthy" applications_converged dependency "$dependency_files"
   log "dependencies ready after $((SECONDS - started))s"
   until_true "every application is synced and healthy" applications_converged "" "$workload_files"
@@ -268,16 +276,16 @@ smoke() {
   admin_port=$(kube get gateway gateway --output jsonpath='{.spec.listeners[?(@.name=="admin")].port}')
   partner_port=$(kube get gateway gateway --output jsonpath='{.spec.listeners[?(@.name=="partner")].port}')
   trap stop_forwards EXIT
-  forward clickhouse "$namespace" service/clickhouse :8123
+  forward clickhouse "$platform_namespace" service/clickhouse :8123
   clickhouse=$forwarded_port
-  forward prometheus "$namespace" service/prometheus :9090
+  forward prometheus "$platform_namespace" service/prometheus :9090
   prometheus=$forwarded_port
   forward banking-service "$namespace" service/banking-service :8080
   banking=$forwarded_port
   forward keycloak "$namespace" service/keycloak 8092:8080
   forward money-service "$namespace" service/money-service :8080
   money=$forwarded_port
-  forward grafana "$namespace" service/grafana :3000
+  forward grafana "$platform_namespace" service/grafana :3000
   grafana=$forwarded_port
   forward vault "$namespace" service/vault :8200
   vault=$forwarded_port
@@ -287,7 +295,7 @@ smoke() {
   until_true "the gateway answers through the port-forward" curl -s -o /dev/null "http://localhost:$admin_port/"
   until_true "the partner site answers through the port-forward" curl -s -o /dev/null "http://localhost:$partner_port/"
   until_true "the gateway answers for the customer site" curl -s -o /dev/null "http://localhost:$web_port/"
-  SMOKE_STACK=kubernetes SMOKE_NAMESPACE=$namespace SMOKE_WEB_URL="http://localhost:$web_port" SMOKE_ADMIN_URL="http://localhost:$admin_port" SMOKE_PARTNER_URL="http://localhost:$partner_port" \
+  SMOKE_STACK=kubernetes SMOKE_NAMESPACE=$namespace SMOKE_NAMESPACES="$platform_namespace $namespace" SMOKE_WEB_URL="http://localhost:$web_port" SMOKE_ADMIN_URL="http://localhost:$admin_port" SMOKE_PARTNER_URL="http://localhost:$partner_port" \
     SMOKE_CLICKHOUSE_URL="http://127.0.0.1:$clickhouse" SMOKE_PROMETHEUS_URL="http://127.0.0.1:$prometheus" \
     SMOKE_BANKING_URL="http://127.0.0.1:$banking" SMOKE_KEYCLOAK_URL=http://localhost:8092 SMOKE_MONEY_URL="http://127.0.0.1:$money" \
     SMOKE_GRAFANA_URL="http://127.0.0.1:$grafana" SMOKE_VAULT_URL="http://127.0.0.1:$vault" \
@@ -361,8 +369,11 @@ replicas: $scaled")
 }
 
 policy_check() {
-  [ -f "$rendered.json" ] || fail "$rendered.json is missing, run make k8s-up first"
-  python3 scripts/policy-check.py "$root" "$rendered.json" "$namespace" "$profile"
+  local env
+  for env in "${envs[@]}"; do
+    [ -f "build/charts/$env.json" ] || fail "build/charts/$env.json is missing, run make k8s-up first"
+    python3 scripts/policy-check.py "$root" "build/charts/$env.json" "$(env_namespace "$env")" "$profile"
+  done
 }
 
 down() {

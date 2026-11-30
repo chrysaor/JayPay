@@ -1,0 +1,8 @@
+gateway: {}
+calls:
+  clickhouse:
+    native: [grafana, otel-collector]
+  otel-collector:
+    otlp-http: [jaypay/banking-service, jaypay/event-flow-service, jaypay/membership-service, jaypay/money-aggregation-service, jaypay/money-query-service, jaypay/money-service, jaypay/payment-service, jaypay/remittance-service]
+  prometheus:
+    http: [grafana]

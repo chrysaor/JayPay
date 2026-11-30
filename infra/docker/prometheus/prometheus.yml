@@ -21,7 +21,7 @@ scrape_configs:
           - event-flow-service:9080
     relabel_configs:
       - source_labels: [__address__]
-        regex: "([^:]+):.*"
+        regex: "([^.:]+)[.:].*"
         target_label: service
   - job_name: gateway
     metrics_path: /stats/prometheus
