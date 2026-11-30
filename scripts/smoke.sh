@@ -385,11 +385,11 @@ trace_has_logs() {
 }
 
 listed_traces() {
-  python3 - "$root/infra/docker/grafana/dashboards/traces.json" <<'PY'
+  python3 - "$root/infra/docker/grafana/dashboards/traces.json" "${SMOKE_NAMESPACE:-.*}" <<'PY'
 import json, re, sys
 dashboard = json.load(open(sys.argv[1]))
 query = next(v["query"]["rawSql"] for v in dashboard["templating"]["list"] if v["name"] == "trace_id")
-print(re.sub(r" LIMIT \d+$", "", query.replace("$__timeFilter(Timestamp)", "Timestamp >= now() - INTERVAL 1 HOUR")))
+print(re.sub(r" LIMIT \d+$", "", query.replace("$__timeFilter(Timestamp)", "Timestamp >= now() - INTERVAL 1 HOUR").replace("$env", sys.argv[2])))
 PY
 }
 

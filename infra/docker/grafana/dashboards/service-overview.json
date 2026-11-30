@@ -15,7 +15,29 @@
     "to": "now"
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "env",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(up{job=\"jaypay\"}, namespace)",
+        "definition": "label_values(up{job=\"jaypay\"}, namespace)",
+        "refresh": 2,
+        "multi": false,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "sort": 1
+      }
+    ]
   },
   "links": [
     {
@@ -33,7 +55,7 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Scrape targets up",
+      "title": "Scrape targets down",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -51,12 +73,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "green",
                 "value": null
               },
               {
-                "color": "green",
-                "value": 10
+                "color": "red",
+                "value": 1
               }
             ]
           }
@@ -82,8 +104,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(up{job=\"jaypay\"})",
-          "legendFormat": "up of 10",
+          "expr": "count(up{job=\"jaypay\", namespace=~\"$env\"} == 0) or vector(0)",
+          "legendFormat": "down",
           "instant": true
         }
       ]
@@ -152,7 +174,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "up{job=\"jaypay\"}",
+          "expr": "up{job=\"jaypay\", namespace=~\"$env\"}",
           "legendFormat": "{{service}}",
           "range": true
         }
@@ -205,7 +227,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service) (rate(http_server_requests_seconds_count{job=\"jaypay\", uri!~\"/actuator.*\"}[1m]))",
+          "expr": "sum by (service) (rate(http_server_requests_seconds_count{job=\"jaypay\", namespace=~\"$env\", uri!~\"/actuator.*\"}[1m]))",
           "legendFormat": "{{service}}",
           "range": true
         }
@@ -258,7 +280,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service) (rate(http_server_requests_seconds_sum{job=\"jaypay\", uri!~\"/actuator.*\"}[1m])) / sum by (service) (rate(http_server_requests_seconds_count{job=\"jaypay\", uri!~\"/actuator.*\"}[1m]))",
+          "expr": "sum by (service) (rate(http_server_requests_seconds_sum{job=\"jaypay\", namespace=~\"$env\", uri!~\"/actuator.*\"}[1m])) / sum by (service) (rate(http_server_requests_seconds_count{job=\"jaypay\", namespace=~\"$env\", uri!~\"/actuator.*\"}[1m]))",
           "legendFormat": "{{service}}",
           "range": true
         }
@@ -311,7 +333,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service) (rate(http_server_requests_seconds_count{job=\"jaypay\", status=~\"5..\"}[1m]))",
+          "expr": "sum by (service) (rate(http_server_requests_seconds_count{job=\"jaypay\", namespace=~\"$env\", status=~\"5..\"}[1m]))",
           "legendFormat": "{{service}}",
           "range": true
         }
@@ -364,7 +386,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service) (rate(http_client_requests_seconds_count{job=\"jaypay\"}[1m]))",
+          "expr": "sum by (service) (rate(http_client_requests_seconds_count{job=\"jaypay\", namespace=~\"$env\"}[1m]))",
           "legendFormat": "{{service}}",
           "range": true
         }
@@ -417,7 +439,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service) (rate(kafka_producer_record_send_total{job=\"jaypay\"}[1m]))",
+          "expr": "sum by (service) (rate(kafka_producer_record_send_total{job=\"jaypay\", namespace=~\"$env\"}[1m]))",
           "legendFormat": "{{service}}",
           "range": true
         }
@@ -470,7 +492,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service) (rate(kafka_consumer_fetch_manager_records_consumed_total{job=\"jaypay\"}[1m]))",
+          "expr": "sum by (service) (rate(kafka_consumer_fetch_manager_records_consumed_total{job=\"jaypay\", namespace=~\"$env\"}[1m]))",
           "legendFormat": "{{service}}",
           "range": true
         }
@@ -523,7 +545,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service) (jvm_memory_used_bytes{job=\"jaypay\", area=\"heap\"})",
+          "expr": "sum by (service) (jvm_memory_used_bytes{job=\"jaypay\", namespace=~\"$env\", area=\"heap\"})",
           "legendFormat": "{{service}}",
           "range": true
         }
@@ -576,7 +598,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service) (hikaricp_connections_active{job=\"jaypay\"})",
+          "expr": "sum by (service) (hikaricp_connections_active{job=\"jaypay\", namespace=~\"$env\"})",
           "legendFormat": "{{service}}",
           "range": true
         }
@@ -629,7 +651,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service) (hikaricp_connections_pending{job=\"jaypay\"})",
+          "expr": "sum by (service) (hikaricp_connections_pending{job=\"jaypay\", namespace=~\"$env\"})",
           "legendFormat": "{{service}}",
           "range": true
         }
@@ -682,7 +704,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service) (jvm_threads_live_threads{job=\"jaypay\"})",
+          "expr": "sum by (service) (jvm_threads_live_threads{job=\"jaypay\", namespace=~\"$env\"})",
           "legendFormat": "{{service}}",
           "range": true
         }
