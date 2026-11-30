@@ -31,11 +31,11 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT TraceId FROM otel.otel_traces WHERE $__timeFilter(Timestamp) GROUP BY TraceId HAVING uniqExact(ServiceName) > 1 ORDER BY min(Timestamp) DESC LIMIT 50",
+          "rawSql": "SELECT TraceId FROM otel.otel_traces WHERE $__timeFilter(Timestamp) GROUP BY TraceId HAVING argMin(SpanKind, Timestamp) = 'Server' ORDER BY min(Timestamp) DESC LIMIT 50",
           "format": 1,
           "queryType": "sql"
         },
-        "definition": "Recent traces that cross more than one service",
+        "definition": "Recent traces that start with a request to a service",
         "refresh": 2,
         "multi": false,
         "includeAll": false,
