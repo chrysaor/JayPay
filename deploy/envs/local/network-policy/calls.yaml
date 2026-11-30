@@ -17,36 +17,30 @@ calls:
     http: [axon-server]
   banking-service:
     http: [money-service, payment-service, remittance-service]
-    management: [prometheus]
-  clickhouse:
-    native: [grafana, otel-collector]
+    management: [platform/prometheus]
   dynamodb:
     http: [money-query-service]
   event-flow-service:
-    management: [prometheus]
+    management: [platform/prometheus]
   kafka:
     kafka: [banking-service, event-flow-service, kafka, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
   keycloak:
     http: [keycloak-config, membership-service]
   membership-service:
     http: [banking-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
-    management: [prometheus]
+    management: [platform/prometheus]
   money-aggregation-service:
-    management: [prometheus]
+    management: [platform/prometheus]
   money-query-service:
-    management: [prometheus]
+    management: [platform/prometheus]
   money-service:
     http: [money-aggregation-service, payment-service, remittance-service]
-    management: [prometheus]
-  otel-collector:
-    otlp-http: [banking-service, event-flow-service, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
+    management: [platform/prometheus]
   payment-service:
-    management: [prometheus]
+    management: [platform/prometheus]
   postgres:
     postgres: [banking-service, event-flow-service, keycloak, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
-  prometheus:
-    http: [grafana]
   remittance-service:
-    management: [prometheus]
+    management: [platform/prometheus]
   vault:
     http: [membership-service]

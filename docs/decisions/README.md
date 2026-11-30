@@ -96,6 +96,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0060](0060-logging-consumer-and-the-log-topic-removed.md) | logging-consumer, the log topic and the aspect that wrote it are removed | 0.8.0 (unreleased) | accepted | [#165](https://github.com/chrysaor/JayPay/issues/165) |
 | [0061](0061-compose-publishes-no-service-port.md) | Compose publishes no service port, and the services check no caller until the Rust version | 0.8.0 (unreleased) | accepted | [#273](https://github.com/chrysaor/JayPay/issues/273) |
 | [0062](0062-saml-link-by-a-persistent-name-id.md) | The partner realm links a SAML account by a persistent name id | 0.8.0 (unreleased) | accepted | [#273](https://github.com/chrysaor/JayPay/issues/273) |
+| [0063](0063-observability-in-a-platform-namespace.md) | The tools that observe the stack run once in the namespace platform, for every environment | 0.9.0 (unreleased) | accepted | [#324](https://github.com/chrysaor/JayPay/issues/324) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 
