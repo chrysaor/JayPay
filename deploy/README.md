@@ -67,7 +67,7 @@ The `values.yaml` of each chart lists every key with its default, and `values.sc
 | --- | --- | --- |
 | `image.registry` | both | Registry and owner. The image is `<registry>/jaypay-<release>:<tag>`. The default is `ghcr.io/chrysaor`. |
 | `image.tag` | both | No default. The environment sets it. It must be a release tag such as `v0.2.0` or a release candidate tag such as `0.2.0-rc.1a2b3c4`, the two forms that `release.yml` publishes. The one exception is `working-tree`, which the schema accepts only together with `pullPolicy: Never`. |
-| `image.pullPolicy` | both | `IfNotPresent` by default. `Never` means the image is already on the node and no registry serves it. The gate allows `Never` only in `deploy/envs/development`. |
+| `image.pullPolicy` | both | `IfNotPresent` by default. `Never` means the image is already on the node and no registry serves it. The gate allows `Never` only in an environment that Argo CD reads from the local mirror, and `make k8s-up` refuses it in the [environment repository](#the-environment-repository). |
 | `replicas` | both | 1 by default. |
 | `env` | spring-service | Plain environment variables, by name. |
 | `secretEnv` | spring-service | Environment variables read from the Secret, as `NAME: SECRET_KEY`. |
@@ -235,7 +235,7 @@ The comparison checks the facts that break a workload when they drift. It leaves
 - Every environment denies ingress by default, and its NetworkPolicies admit exactly the calls that its workloads make. See [Network policy](#network-policy).
 - Compose publishes each listener port of the gateway on the same port and no other, and the site addresses name those ports: `CUSTOMER_SITE_URL`, `KC_HOSTNAME` and `PARTNER_SITE_URL` of Keycloak in Compose and in `deploy/envs/development`, and `jayPayUrl` in `frontend/apps/partner/src/keycloak.ts`.
 
-`make verify-selftest` plants a field Kubernetes does not know, a `latest` tag, `Never` in a second environment, a dependency image that differs from Compose, a missing dependency file, a missing workload, a missing variable, a rendered Secret, a field the ApplicationSet does not know, a wrong checksum of the Argo CD install, a repo server patch that matches nothing, a wrong checksum of the Envoy Gateway install, a rate limit image that differs from the install, a rate limit image without its digest, a field the Gateway does not know, a route with a limit that has no definition, a limit that a query string escapes, a dependency whose pods do not restart when its files change, a Collector image that differs from its Dockerfile, an alert rule that misses the first failed call to the rate limit service, a policy that admits a call nobody makes, a policy that lets a site reach a management port, a call that no policy admits, a default policy that selects nothing, a call to a port the Service does not expose, a site address and a published gateway port that differ from the listeners, and checks that the step fails on each one.
+`make verify-selftest` plants a field Kubernetes does not know, a `latest` tag, `Never` in a second environment, a dependency image that differs from Compose, a missing dependency file, a missing workload, a missing variable, a rendered Secret, a field the ApplicationSet does not know, with and without an environment repository, a wrong checksum of the Argo CD install, a repo server patch that matches nothing, a wrong checksum of the Envoy Gateway install, a rate limit image that differs from the install, a rate limit image without its digest, a field the Gateway does not know, a route with a limit that has no definition, a limit that a query string escapes, a dependency whose pods do not restart when its files change, a Collector image that differs from its Dockerfile, an alert rule that misses the first failed call to the rate limit service, a policy that admits a call nobody makes, a policy that lets a site reach a management port, a call that no policy admits, a default policy that selects nothing, a call to a port the Service does not expose, a site address and a published gateway port that differ from the listeners, and checks that the step fails on each one.
 
 ## Local cluster
 
@@ -248,6 +248,7 @@ make k8s-down
 ```
 
 - `make k8s-up` builds the images with `make images`, runs `make verify STEPS=charts`, and starts the minikube profile `jaypay` with the kindnet network. It writes the cluster's credentials to `build/k8s/kubeconfig`, so the current context of `~/.kube/config` stays as it is. It creates the namespace and the Secret `jaypay` from `infra/docker/.env` of every environment, installs Argo CD and Envoy Gateway, publishes the working tree to the Git repository that Argo CD reads, loads the working tree images into the node and applies the `gitops` render. From then on Argo CD deploys everything in `deploy/envs`: `development`, `staging` and `production`, each in the namespace of its name, and `platform`. The script only waits until every Application is synced to the published commit and healthy, and reports when the dependencies got there. Run it again at any time. It publishes a commit only when the working tree changed, loads only the images that changed and restarts only the workloads that run them.
+- With `K8S_ENV_REPO` and `K8S_ENV_REPO_KEY` set, `staging` and `production` read the [environment repository](#the-environment-repository) instead of the local mirror.
 - `make k8s-smoke` runs the smoke test against `development`, `staging` and `production` in turn, or against the environments that `K8S_SMOKE_ENVS` names, such as `K8S_SMOKE_ENVS=staging`. The three use the same ports, so only one is forwarded at a time. For each it forwards `127.0.0.1:8090` and `127.0.0.1:8091` to the gateway of that environment, and runs `scripts/smoke.sh` against `http://localhost:8090` and `http://localhost:8091`. Its last step signs in until the gateway answers 429, and then expects 429 for a sign-up with a query string too. Before and after those sign-ups it reads `envoy_cluster_ratelimit_failure_mode_allowed` of the sign-up route from every proxy through the API server, and passes a run that let more sign-ups through than the limit only when that many calls to the rate limit service failed in between. It also checks that Prometheus scrapes every proxy of the gateway. It also forwards a free local port to the `clickhouse` and `prometheus` Services, so the log, trace and scrape checks run as in Compose, and to `banking-service` and `money-service`, because the saga and Kafka top-ups that the smoke test drives are not on the customer site. It forwards `127.0.0.1:8092` to `keycloak` for the Keycloak admin API. With `SMOKE_STACK=kubernetes` the smoke test recreates the `dynamodb` pod instead of the container, and it counts the log lines of a service since its container in the pod started.
 - `make k8s-gitops-check` proves the GitOps loop on the running cluster. It commits `replicas: 2` for `frontend-web` of `development` to the repository that Argo CD reads and waits until the Deployment runs two pods, without applying anything. It commits the original file back and waits for one pod again. Then it scales `frontend-web` by hand and waits until Argo CD scales it back.
 - `make k8s-policy-check` proves the NetworkPolicies of every environment on the running cluster, one environment after the other. It starts a pod labelled `policy-probe` in the namespace and a pod labelled `frontend-admin` in the namespace `jaypay-policy-probe`, and opens a TCP connection to every port of every Service in the namespace, and to the Valkey of the rate limit service, from those two pods and from one pod of every workload and dependency. It expects a connection to open exactly when a rendered NetworkPolicy admits that caller on that port, and fails on any difference, so every workload but Prometheus must find every `management` port closed. A pod that has neither `nc` nor `bash`, such as the Collector and the Envoy proxy of the gateway, takes an ephemeral container with the BusyBox image of the probe pods, which opens the connections from the network namespace of that pod. The container ends when the connections are done and stays in the pod spec until the pod is recreated. The two probe pods, the gateway and every site in `frontend/apps` must run the check, and it fails when one of them has no running pod, or has no shell and takes no ephemeral container. It deletes the probe pods when it ends.
@@ -276,11 +277,101 @@ Argo CD runs in the namespace `argocd` in its core form, `core-install.yaml`: th
 | `environment` | The directory under `deploy/envs`. It also names the AppProject and the ApplicationSet. |
 | `namespace` | The namespace that every Application deploys to. `scripts/render-charts.sh` renders the environment into the same namespace, and `scripts/k8s.sh` and `scripts/smoke.sh` read it from here. |
 | `pollSeconds` | How often the ApplicationSet controller lists the workload files. |
+| `chartRepoURL` | Only `staging` and `production`. The public repository whose charts the environment runs when it reads the environment repository. |
+| `environmentRevision` | Only `staging` and `production`. The branch of the environment repository that Argo CD reads. |
+| `environmentRepoURL` | Empty in every file. `make k8s-up` sets it from `K8S_ENV_REPO`, which turns the environment over to the environment repository. |
 
 - The AppProject allows only that repository and only that namespace in the same cluster, and no cluster-scoped resources.
 - The ApplicationSet generates one Application per workload file. Every Application syncs automatically, prunes what Git no longer has and heals what someone changed in the cluster.
 
-Another environment uses the same chart with its own `gitops.yaml`, such as a private repository's `https://` URL and branch.
+Another environment uses the same chart with its own `gitops.yaml`.
+
+### The environment repository
+
+`development` runs what the working tree holds. `staging` and `production` can instead run what a private environment repository holds, decision [0067](../docs/decisions/0067-staging-and-production-from-an-environment-repository.md). A commit there that changes a version deploys it, and the revert of that commit rolls it back.
+
+The repository has a directory per environment with the files of `deploy/envs/<env>`, without `gitops.yaml`, and one more file, `charts.yaml`:
+
+```
+staging/
+  charts.yaml              chartRevision: the full commit of this repository whose charts staging runs
+  spring-service.yaml      image.tag of the eight services
+  frontend.yaml            image.tag of the three sites
+  dependency.yaml, gateway.yaml, network-policy.yaml
+  spring-service/, frontend/, dependency/, gateway/, network-policy/
+production/
+  the same files
+```
+
+The version of an environment is three values: `chartRevision` in `charts.yaml` and `image.tag` in `spring-service.yaml` and `frontend.yaml`. The tag is a release `vX.Y.Z` or a candidate `X.Y.Z-rc.<sha>` from `ghcr.io/chrysaor`, which the node pulls with `IfNotPresent`. The chart revision is a full commit, because a tag or a branch can move. It is normally the commit the images were built from. It can differ when the charts of that commit no longer fit the cluster, as for the 0.8.0 images, whose charts predate the namespace `platform`. The other values differ between the environments in their namespace only, such as the `jwksUri` of the gateway and `OTEL_RESOURCE_ATTRIBUTES`.
+
+`make k8s-up` connects the cluster when both variables are set, and fails when only one is:
+
+```sh
+export K8S_ENV_REPO=git@github.com:<owner>/<environment-repository>.git
+export K8S_ENV_REPO_KEY=<path of the private key of its read-only deploy key>
+make k8s-up
+```
+
+- It clones `environmentRevision` of the repository into `build/k8s/environments/<env>` with that key. An environment whose directory the repository lacks keeps reading the local mirror. It fails when `charts.yaml` sets no full commit, or when a file sets `pullPolicy: Never` or the tag `working-tree`.
+- It creates the Argo CD repository Secret `environment-repository` in the namespace `argocd` with `kubectl create secret --from-file`, so the key goes from its file to the cluster and is never printed. Without the variables it deletes that Secret. The `argocd-ssh-known-hosts-cm` of the pinned install already holds the host keys of `github.com`, the same three that `https://api.github.com/meta` lists.
+- It renders the `gitops` chart of the environment with `environmentRepoURL`. The ApplicationSet then combines `<env>/charts.yaml` with every `<env>/*/*.yaml` of the repository in a matrix generator. Each Application has two sources: the chart of `chartRepoURL` at `chartRevision`, and the environment repository as `$values`, which gives the two values files. The AppProject allows those two repositories only.
+- It waits until every Application of the environment is synced to `chartRevision` and to the head of the branch, and healthy.
+
+`make k8s-smoke` with the same variables first waits until each environment that reads the repository is synced to the head of its branch and healthy, logs the images its Deployments run, and then runs the smoke test from the working tree. That smoke test is the one of `develop`, not of the chart revision, so it can test something an older release does not have. `make k8s-policy-check` tests the NetworkPolicies that this repository renders for the environment, the same as those of the environment repository while their workloads and calls match.
+
+#### Deploy, promote and roll back
+
+A person changes a version with a pull request in the environment repository. Argo CD polls the repository every 20 seconds.
+
+Deploy a version to `staging`:
+
+```sh
+git clone git@github.com:<owner>/<environment-repository>.git environments && cd environments
+git switch -c staging-v0.8.0
+perl -pi -e 's/^  tag: .*/  tag: v0.8.0/' staging/spring-service.yaml staging/frontend.yaml
+git commit -am "Deploy v0.8.0 to staging"
+git push -u origin HEAD
+gh pr create --fill
+gh pr merge --merge --delete-branch
+```
+
+Then, in this repository with the two variables set, wait until `staging` runs it and test it:
+
+```sh
+K8S_SMOKE_ENVS=staging make k8s-smoke
+KUBECONFIG=build/k8s/kubeconfig kubectl --namespace staging get deployments \
+  --output jsonpath='{range .items[*]}{.metadata.name} {.spec.template.spec.containers[0].image}{"\n"}{end}'
+```
+
+Promote what `staging` runs to `production` with a pull request that copies the three values:
+
+```sh
+git switch main && git pull --ff-only && git switch -c production-v0.8.0
+cp staging/charts.yaml production/charts.yaml
+tag=$(sed -n 's/^  tag: *//p' staging/spring-service.yaml)
+perl -pi -e "s/^  tag: .*/  tag: $tag/" production/spring-service.yaml production/frontend.yaml
+git diff --stat
+git commit -am "Promote $tag to production"
+git push -u origin HEAD
+gh pr create --fill
+gh pr merge --merge --delete-branch
+```
+
+Roll back with a pull request that reverts the merge commit of the deployment:
+
+```sh
+git switch main && git pull --ff-only && git switch -c revert-staging-v0.8.0
+git revert --no-edit -m 1 <merge commit of the deployment>
+git push -u origin HEAD
+gh pr create --fill
+gh pr merge --merge --delete-branch
+K8S_SMOKE_ENVS=staging make k8s-smoke
+```
+
+A pull request merged with squash leaves one commit, which `git revert --no-edit <commit>` reverts without `-m 1`. Rolling back a version whose migrations ran leaves its schema in place, and the version before runs on it, as [CONTRIBUTING.md](../CONTRIBUTING.md) requires of every release.
+
+To return an environment to the local mirror, run `make k8s-up` without the two variables, or without the directory of that environment in the repository.
 
 ### Where Argo CD reads Git from
 

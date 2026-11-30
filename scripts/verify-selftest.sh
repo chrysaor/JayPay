@@ -364,6 +364,10 @@ dir=$(copy_repo charts-applicationset)
 perl -pi -e 's/^(\s*)selfHeal: true/$1selfHeal: true\n$1selfHealing: true/' "$dir/deploy/charts/gitops/templates/applicationset.yaml"
 expect charts fail "$dir" "additional properties 'selfHealing' not allowed"
 
+dir=$(copy_repo charts-applicationset-environment-repository)
+perl -pi -e 's/pathParamPrefix:/pathParamPrefixes:/' "$dir/deploy/charts/gitops/templates/applicationset.yaml"
+expect charts fail "$dir" "additional properties 'pathParamPrefixes' not allowed"
+
 dir=$(copy_repo charts-argocd-version)
 perl -pi -e 's/^ARGOCD_INSTALL_SHA256=.*/ARGOCD_INSTALL_SHA256=0000000000000000000000000000000000000000000000000000000000000000/' "$dir/scripts/verify.sh"
 expect charts fail "$dir" "argocd: core-install.yaml of"
