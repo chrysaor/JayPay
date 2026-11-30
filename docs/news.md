@@ -6,10 +6,48 @@ What each release was about, newest first: the theme, the changes that matter, t
 
 | Milestone | Theme | Issues |
 | --- | --- | --- |
-| 0.9.0 | The last Java release: the deployment flow, one release candidate promoted by digest through three namespaces of the local cluster | [#324](https://github.com/chrysaor/JayPay/issues/324), [#256](https://github.com/chrysaor/JayPay/issues/256), [#322](https://github.com/chrysaor/JayPay/issues/322), [#323](https://github.com/chrysaor/JayPay/issues/323), [#298](https://github.com/chrysaor/JayPay/issues/298), [#339](https://github.com/chrysaor/JayPay/issues/339) |
 | 0.10.0 | The Rust version in its own repository, with the settlement site, the service boundaries, the ledger checks against the bank and the checks of a running stack | [#325](https://github.com/chrysaor/JayPay/issues/325), [#135](https://github.com/chrysaor/JayPay/issues/135), [#164](https://github.com/chrysaor/JayPay/issues/164), [#166](https://github.com/chrysaor/JayPay/issues/166), [#312](https://github.com/chrysaor/JayPay/issues/312), [#313](https://github.com/chrysaor/JayPay/issues/313), [#315](https://github.com/chrysaor/JayPay/issues/315), [#316](https://github.com/chrysaor/JayPay/issues/316), [#317](https://github.com/chrysaor/JayPay/issues/317), [#159](https://github.com/chrysaor/JayPay/issues/159), [#160](https://github.com/chrysaor/JayPay/issues/160), [#190](https://github.com/chrysaor/JayPay/issues/190), [#202](https://github.com/chrysaor/JayPay/issues/202), [#259](https://github.com/chrysaor/JayPay/issues/259) |
 
 The decisions that wait for the owner are listed under [Open decisions](decisions/README.md#open-decisions).
+
+## 0.9.0 (2026-12-01)
+
+The deployment flow, and the last Java release. The local cluster runs development, staging and production as three namespaces, a release candidate is built once, and a pull request in a private environment repository moves it to staging and to production by digest.
+
+### What changed
+
+- `make k8s-up` runs `development`, `staging` and `production`, each in the namespace of its name, with ClickHouse, the OpenTelemetry Collector, Prometheus and Grafana once in the namespace `platform`.
+- The services start with a smaller JVM and use about 300 to 370 MiB, and the memory requests of the cluster follow measured use.
+- With a private environment repository and its read-only deploy key, Argo CD runs staging and production from that repository: the charts of the commit it names, its values, and the images from the registry. A merged pull request there deploys, and its revert rolls back.
+- A `vX.Y.Z` tag builds nothing. It gives the tag to the digests of the release candidate that was tested.
+- `make deploy-staging` and `make promote-production` write the chart revision and the digest of every image into the environment repository, and the body of the pull request with the checks those digests passed.
+- The Grafana dashboards show one environment or all.
+- A service test binds its web server and its management server to `127.0.0.1` only.
+
+### Upgrading from 0.8.0
+
+- `deploy/envs/local` is `deploy/envs/development`, and the namespace `jaypay` is `development`. A port-forward to Grafana or Prometheus names `--namespace platform`.
+- The node of the local cluster asks for 20 GiB by default, for three environments.
+- A release tag needs the candidate of the release branch that its merge commit merges. A hotfix goes through a `release/X.Y.Z` cut from `master`.
+- No schema changed.
+
+### Decisions
+
+- [0063](decisions/0063-observability-in-a-platform-namespace.md) The tools that observe the stack run once in the namespace platform, for every environment
+- [0064](decisions/0064-requests-near-measured-use.md) Memory requests follow measured use, and the JVMs start smaller
+- [0065](decisions/0065-release-tag-publishes-the-tested-candidate.md) A release tag publishes the candidate of the release branch head it merges, and builds nothing
+- [0066](decisions/0066-dashboards-pick-one-environment.md) The dashboards pick one environment, and Compose metrics show under All
+- [0067](decisions/0067-staging-and-production-from-an-environment-repository.md) Staging and production run the charts and values that a private environment repository pins
+- [0068](decisions/0068-promotion-pins-digests-and-records-their-checks.md) A promotion pins each image by digest and lists the checks of the run that built it
+
+### Retrospectives
+
+- [The trace picker trusted the clocks of two services](retrospectives/2026-11-30-trace-picker-trusted-the-clocks-of-two-services.md)
+- [A PR was merged while its secret scan had failed](retrospectives/2026-12-01-merged-with-a-failed-secret-scan.md)
+
+### Documents
+
+- Updated: [CLAUDE.md](../CLAUDE.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [README.md](../README.md), [deploy/README.md](../deploy/README.md), [docs/services.md](services.md)
 
 ## 0.8.0 (2026-11-30)
 

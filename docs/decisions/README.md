@@ -96,12 +96,12 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0060](0060-logging-consumer-and-the-log-topic-removed.md) | logging-consumer, the log topic and the aspect that wrote it are removed | 0.8.0 | accepted | [#165](https://github.com/chrysaor/JayPay/issues/165) |
 | [0061](0061-compose-publishes-no-service-port.md) | Compose publishes no service port, and the services check no caller until the Rust version | 0.8.0 | accepted | [#273](https://github.com/chrysaor/JayPay/issues/273) |
 | [0062](0062-saml-link-by-a-persistent-name-id.md) | The partner realm links a SAML account by a persistent name id | 0.8.0 | accepted | [#273](https://github.com/chrysaor/JayPay/issues/273) |
-| [0063](0063-observability-in-a-platform-namespace.md) | The tools that observe the stack run once in the namespace platform, for every environment | 0.9.0 (unreleased) | accepted | [#324](https://github.com/chrysaor/JayPay/issues/324) |
-| [0064](0064-requests-near-measured-use.md) | Memory requests follow measured use, and the JVMs start smaller | 0.9.0 (unreleased) | accepted | [#324](https://github.com/chrysaor/JayPay/issues/324) |
-| [0065](0065-release-tag-publishes-the-tested-candidate.md) | A release tag publishes the candidate of the release branch head it merges, and builds nothing | 0.9.0 (unreleased) | accepted | [#322](https://github.com/chrysaor/JayPay/issues/322) |
-| [0066](0066-dashboards-pick-one-environment.md) | The dashboards pick one environment, and Compose metrics show under All | 0.9.0 (unreleased) | accepted | [#357](https://github.com/chrysaor/JayPay/issues/357) |
-| [0067](0067-staging-and-production-from-an-environment-repository.md) | Staging and production run the charts and values that a private environment repository pins | 0.9.0 (unreleased) | accepted | [#256](https://github.com/chrysaor/JayPay/issues/256) |
-| [0068](0068-promotion-pins-digests-and-records-their-checks.md) | A promotion pins each image by digest and lists the checks of the run that built it | 0.9.0 (unreleased) | accepted | [#322](https://github.com/chrysaor/JayPay/issues/322), [#323](https://github.com/chrysaor/JayPay/issues/323) |
+| [0063](0063-observability-in-a-platform-namespace.md) | The tools that observe the stack run once in the namespace platform, for every environment | 0.9.0 | accepted | [#324](https://github.com/chrysaor/JayPay/issues/324) |
+| [0064](0064-requests-near-measured-use.md) | Memory requests follow measured use, and the JVMs start smaller | 0.9.0 | accepted | [#324](https://github.com/chrysaor/JayPay/issues/324) |
+| [0065](0065-release-tag-publishes-the-tested-candidate.md) | A release tag publishes the candidate of the release branch head it merges, and builds nothing | 0.9.0 | accepted | [#322](https://github.com/chrysaor/JayPay/issues/322) |
+| [0066](0066-dashboards-pick-one-environment.md) | The dashboards pick one environment, and Compose metrics show under All | 0.9.0 | accepted | [#357](https://github.com/chrysaor/JayPay/issues/357) |
+| [0067](0067-staging-and-production-from-an-environment-repository.md) | Staging and production run the charts and values that a private environment repository pins | 0.9.0 | accepted | [#256](https://github.com/chrysaor/JayPay/issues/256) |
+| [0068](0068-promotion-pins-digests-and-records-their-checks.md) | A promotion pins each image by digest and lists the checks of the run that built it | 0.9.0 | accepted | [#322](https://github.com/chrysaor/JayPay/issues/322), [#323](https://github.com/chrysaor/JayPay/issues/323) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 
