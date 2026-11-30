@@ -19,7 +19,7 @@ class PaymentApplicationTest extends ManagementPortContract {
     @Test
     void servesThePayoutStopAsTheGaugeThatTheAlertReads() throws Exception {
         try (HttpClient http = HttpClient.newHttpClient()) {
-            HttpResponse<String> response = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + managementPort + "/actuator/prometheus")).GET().build(),
+            HttpResponse<String> response = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + managementPort + "/actuator/prometheus")).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
 
             assertThat(response.body()).contains("# TYPE jaypay_settlement_payouts_stopped gauge");
