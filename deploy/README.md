@@ -1,13 +1,13 @@
 # Kubernetes packaging
 
-This directory packages every workload that the repository builds as Helm charts: the ten Spring Boot services and the three nginx sites. It also packages the nine dependencies that the local cluster runs, the OpenTelemetry Collector, Prometheus and Grafana among them. `make verify STEPS=charts` renders every workload and checks the result, and `make k8s-up` starts a local minikube cluster in which Argo CD syncs `deploy/envs/local` and Envoy Gateway serves its Gateway. The cloud comes in later phases of [the roadmap](https://github.com/chrysaor/JayPay/issues/71).
+This directory packages every workload that the repository builds as Helm charts: the eight Spring Boot services and the three nginx sites. It also packages the nine dependencies that the local cluster runs, the OpenTelemetry Collector, Prometheus and Grafana among them. `make verify STEPS=charts` renders every workload and checks the result, and `make k8s-up` starts a local minikube cluster in which Argo CD syncs `deploy/envs/local` and Envoy Gateway serves its Gateway. The cloud comes in later phases of [the roadmap](https://github.com/chrysaor/JayPay/issues/71).
 
 ## Layout
 
 ```
 deploy/
   charts/
-    spring-service/          one chart for all ten Spring Boot services
+    spring-service/          one chart for all eight Spring Boot services
     frontend/                one chart for frontend-web and frontend-admin
     dependency/              one chart for the dependencies of the local cluster
       files/                 links to the Compose and Terraform files that configure them

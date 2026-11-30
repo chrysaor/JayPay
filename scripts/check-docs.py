@@ -10,7 +10,6 @@ DIAGRAM_DIR = os.path.join("docs", "diagrams")
 SERVICES_DOC = os.path.join("docs", "services.md")
 CALLS_FILE = os.path.join("deploy", "envs", "local", "network-policy", "calls.yaml")
 COMMON_LIB = os.path.join("backend", "libs", "common")
-LOGGING_POINTCUT = '@Before("execution(* com.jaypay..adapter.in.web.*.*(..))")'
 
 CALL_PURPOSES = {
     ("banking-service", "membership-service"): "member check",
@@ -28,7 +27,6 @@ CALL_PURPOSES = {
 }
 TOPIC_PURPOSES = {
     "jaypay.flow.events": "one record for each flow step",
-    "jaypay.logging.out.stdout": "one record for each web request",
 }
 SITE_ROLES = {"frontend-web": "customer site", "frontend-admin": "admin console", "frontend-partner": "partner test site"}
 GATEWAY = "gateway"
@@ -226,9 +224,6 @@ def kafka_topics(root, service):
     properties = flatten_yaml(read(os.path.join(root, COMMON_LIB, "src", "main", "resources", "jaypay-common.yml")))
     properties.update(flatten_yaml(read(os.path.join(directory, "src", "main", "resources", "application.yml"))))
     sources = list(java_sources(directory))
-    has_web = any(f"{os.sep}adapter{os.sep}in{os.sep}web{os.sep}" in path for path, _ in sources)
-    if has_web and any('@ComponentScan("com.jaypay.common")' in text for _, text in sources):
-        sources += [(path, text) for path, text in java_sources(os.path.join(root, COMMON_LIB)) if path.endswith("LoggingProducer.java")]
     if any("FlowEventPublisher" in text for _, text in sources):
         sources += [(path, text) for path, text in java_sources(os.path.join(root, COMMON_LIB)) if path.endswith("FlowEventPublisher.java")]
     produces, consumes = set(), set()
@@ -271,8 +266,7 @@ def model(root):
     workloads = services + sites + [GATEWAY]
     calls = read_calls(os.path.join(root, CALLS_FILE))
     http = {(a, b) for a, b, port in calls if port == "http" and a in workloads and b in workloads}
-    common = read(os.path.join(root, COMMON_LIB, "src", "main", "java", "com", "jaypay", "common", "LoggingAspect.java"))
-    problems = [] if LOGGING_POINTCUT in common else [f"{COMMON_LIB}: LoggingAspect no longer uses the pointcut {LOGGING_POINTCUT}"]
+    problems = []
     info = {}
     for name in workloads:
         entry = compose.get(name, {})

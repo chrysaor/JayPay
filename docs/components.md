@@ -8,7 +8,7 @@ A new component is added to this page in the PR that introduces it.
 
 | Component | Role | Version pinned in |
 | --- | --- | --- |
-| Java | Language of the ten services. The images run a `jlink` runtime cut from the Temurin JDK with only the modules the services load | `backend/gradle/libs.versions.toml`, `backend/Dockerfile` |
+| Java | Language of the eight services. The images run a `jlink` runtime cut from the Temurin JDK with only the modules the services load | `backend/gradle/libs.versions.toml`, `backend/Dockerfile` |
 | Distroless base, glibc without OpenSSL | Base of the service images: glibc, CA certificates, time zones and `/etc/passwd`, no shell or package manager | `backend/Dockerfile` |
 | Debian | Source of the `C.UTF-8` locale the service images copy, the same glibc as the distroless base | `backend/Dockerfile` |
 | Gradle | Backend build | `backend/gradle/wrapper/gradle-wrapper.properties` |
@@ -36,7 +36,7 @@ They run in the compose stack and, as StatefulSets, in the local cluster, keyclo
 | PostgreSQL | One database per service with data, and one for Keycloak | `infra/docker/compose.yaml` |
 | Keycloak | Staff accounts and sign-in of the admin console in the realm `staff`, and customer accounts and sign-in of the customer site in the realm `customer`, which also signs members in on the partner test site over OIDC and, through the realm `partner`, over SAML: the Authorization Code flow with PKCE, brute force protection, the password policy, optional authenticator apps for staff, and the login theme `jaypay`. Keeps its data in the `keycloak` database of PostgreSQL | `infra/docker/compose.yaml` |
 | keycloak-config-cli | Applies the realm files in `infra/docker/keycloak/import` to a running Keycloak and exits: the container `keycloak-config` at each `make up` in Compose, and a Job of the `keycloak` release after each change of the files in the local cluster. Decision [0049](decisions/0049-realm-files-applied-by-keycloak-config-cli.md) | `infra/docker/compose.yaml`, `deploy/envs/local/dependency/keycloak.yaml` |
-| Apache Kafka | Logging events and the flow events of saga top-ups between services | `infra/docker/compose.yaml` |
+| Apache Kafka | The flow events of saga top-ups, remittances, payments and settlements between services | `infra/docker/compose.yaml` |
 | Axon Server | Event store and command and event routing | `infra/docker/compose.yaml` |
 | HashiCorp Vault | Holds the encryption key of membership-service, which reads it with a token that may read nothing else, dev mode | `infra/docker/compose.yaml` |
 | DynamoDB Local | Regional money totals, stands in for the AWS table | `infra/docker/compose.yaml` |

@@ -106,8 +106,8 @@ perl -pi -e 's/127\.0\.0\.1:8085:8080/127.0.0.1:8095:8080/' "$dir/infra/docker/c
 expect docs fail "$dir" "payment-service: Host port says"
 
 dir=$(copy_repo docs-memory)
-perl -0pi -e 's/(\n  logging-consumer:\n(?:    .*\n)*?    mem_limit:) 384m/$1 256m/' "$dir/infra/docker/compose.yaml"
-expect docs fail "$dir" "logging-consumer: Memory limit says"
+perl -0pi -e 's/(\n  frontend-web:\n(?:    .*\n)*?    mem_limit:) 64m/$1 48m/' "$dir/infra/docker/compose.yaml"
+expect docs fail "$dir" "frontend-web: Memory limit says"
 
 dir=$(copy_repo english)
 printf '\xed\x95\x9c\xea\xb8\x80\n' >"$dir/docs/planted-hangul.md"
@@ -266,8 +266,8 @@ rm "$dir/infra/docker/vault/encryption-key.sh"
 expect charts fail "$dir" "files/vault/encryption-key.sh is empty or missing"
 
 dir=$(copy_repo charts-workload)
-rm "$dir/deploy/envs/local/spring-service/logging-consumer.yaml"
-expect charts fail "$dir" "no workload logging-consumer"
+rm "$dir/deploy/envs/local/spring-service/event-flow-service.yaml"
+expect charts fail "$dir" "no workload event-flow-service"
 
 dir=$(copy_repo charts-env)
 perl -ni -e 'print unless /SERVICE_BANKING_URL/' "$dir/deploy/envs/local/spring-service/payment-service.yaml"
@@ -296,8 +296,8 @@ perl -ni -e 'print unless /^  payment-service: \[http\]$/' "$dir/deploy/envs/loc
 expect charts fail "$dir" "the gateway calls payment-service on port http, but no NetworkPolicy allows it"
 
 dir=$(copy_repo charts-policy-gateway-extra)
-perl -pi -e 's/^(  payment-service: \[http\])$/$1\n  logging-consumer: [http]/' "$dir/deploy/envs/local/network-policy/calls.yaml"
-expect charts fail "$dir" "lets the gateway reach logging-consumer on port http, but nothing"
+perl -pi -e 's/^(  payment-service: \[http\])$/$1\n  axon-server: [http]/' "$dir/deploy/envs/local/network-policy/calls.yaml"
+expect charts fail "$dir" "lets the gateway reach axon-server on port http, but nothing"
 
 dir=$(copy_repo charts-gateway-config)
 perl -pi -e 's/^gatewayClassName: .*/$&\nconnectTimeout: 9s/' "$dir/infra/docker/gateway/values.yaml"

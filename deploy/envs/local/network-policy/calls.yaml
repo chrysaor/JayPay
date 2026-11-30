@@ -13,7 +13,7 @@ gateway:
   remittance-service: [http]
 calls:
   axon-server:
-    grpc: [axon-server, banking-service, event-flow-service, logging-consumer, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
+    grpc: [axon-server, banking-service, event-flow-service, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
     http: [axon-server]
   banking-service:
     http: [money-service, payment-service, remittance-service]
@@ -25,11 +25,9 @@ calls:
   event-flow-service:
     management: [prometheus]
   kafka:
-    kafka: [banking-service, event-flow-service, kafka, logging-consumer, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
+    kafka: [banking-service, event-flow-service, kafka, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
   keycloak:
     http: [keycloak-config, membership-service]
-  logging-consumer:
-    management: [prometheus]
   membership-service:
     http: [banking-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
     management: [prometheus]
@@ -41,7 +39,7 @@ calls:
     http: [money-aggregation-service, payment-service, remittance-service]
     management: [prometheus]
   otel-collector:
-    otlp-http: [banking-service, event-flow-service, logging-consumer, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
+    otlp-http: [banking-service, event-flow-service, membership-service, money-aggregation-service, money-query-service, money-service, payment-service, remittance-service]
   payment-service:
     management: [prometheus]
   postgres:

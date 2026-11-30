@@ -64,7 +64,7 @@ The admin console asks for a staff account. The first `make up` creates an admin
 
 ## Architecture
 
-- Nine Spring Boot services. Eight have a host port, serve HTTP endpoints and use their own PostgreSQL database, and payment-service also settles the paid payments every 30 seconds. logging-consumer only consumes a Kafka topic.
+- Eight Spring Boot services. Each has a host port, serves HTTP endpoints and uses its own PostgreSQL database, and payment-service also settles the paid payments every 30 seconds.
 - Three nginx containers serve the customer site, the admin console and the partner test site.
 - One gateway, Envoy Gateway, is the entry of the sites and forwards `/api/<service>/...` to the services.
 - Keycloak signs staff in for the admin console and customers in for the customer site and the partner test site.
@@ -90,9 +90,9 @@ The services then call each other over HTTP. Each row is a caller, each column t
 
 ### Messaging and storage
 
-Kafka carries a log record for each web request and a record for each step of a saga top-up, which the admin console shows as the event flow.
+Kafka carries a record for each step of a saga top-up, a remittance, a payment and its settlement, which the admin console shows as the event flow.
 
-![Three services write one record per saga top-up step to jaypay.flow.events, which event-flow-service reads. Eight services write one record per web request to jaypay.logging.out.stdout, which logging-consumer reads.](docs/diagrams/kafka.svg)
+![Five services write one record for each flow step to jaypay.flow.events, which event-flow-service reads.](docs/diagrams/kafka.svg)
 
 Axon Server routes the commands and events of the money top-up saga and stores the events of the Axon aggregates.
 
@@ -102,19 +102,18 @@ Axon Server routes the commands and events of the money top-up saga and stores t
 
 ## Services
 
-Every service and site has a section in [docs/services.md](docs/services.md) with what it does, its endpoints, data, calls, messaging, memory limit and configuration keys. The log topic is `jaypay.logging.out.stdout`, and the flow topic is `jaypay.flow.events`.
+Every service and site has a section in [docs/services.md](docs/services.md) with what it does, its endpoints, data, calls, messaging, memory limit and configuration keys. The flow topic is `jaypay.flow.events`.
 
 | Service | Role | Host port | Storage | Messaging |
 | --- | --- | --- | --- | --- |
-| [membership-service](docs/services.md#membership-service) | Sign up, look members up by id or address, edit members, issue and check member JWTs, and check the member of a saga top-up | 8081 | PostgreSQL `membership`, Vault for the key that encrypts member email | Axon command handler for the member check, writes the log and flow topics |
-| [banking-service](docs/services.md#banking-service) | Register bank accounts and run firm banking requests against a fake bank | 8082 | PostgreSQL `banking` | Axon aggregates for bank accounts and firm banking, writes the log and flow topics |
-| [money-service](docs/services.md#money-service) | Wallet balances and top-ups, synchronous or through the Axon saga, and the double-entry ledger | 8083 | PostgreSQL `money` | Axon aggregate and recharge saga, writes the log and flow topics |
-| [remittance-service](docs/services.md#remittance-service) | Send money to a member or a bank account through money-service and banking-service | 8084 | PostgreSQL `remittance` | Writes the log topic |
-| [payment-service](docs/services.md#payment-service) | Take payments from wallets to corporate merchants at a server-set fee, and every 30 seconds pay each paid payment's payout through firm banking once and mark it settled | 8085 | PostgreSQL `payment` | Writes the log and flow topics |
-| [money-aggregation-service](docs/services.md#money-aggregation-service) | Sum the wallet balances of the members at one address | 8086 | PostgreSQL `money_aggregation`, no tables | Writes the log topic |
-| [money-query-service](docs/services.md#money-query-service) | Read model of saga top-ups per address, read over HTTP | 8087 | DynamoDB `MoneyIncreaseEventByRegion`, PostgreSQL `money_query` with no tables | Axon event handler, writes the log topic |
-| [event-flow-service](docs/services.md#event-flow-service) | Collects the steps of each saga top-up and serves the flows and their timelines to the admin console | 8093 | PostgreSQL `event_flow` | Kafka `jaypay.flow.events` in, writes the log topic |
-| [logging-consumer](docs/services.md#logging-consumer) | Writes each record of the log topic to its own log | none | none | Kafka `jaypay.logging.out.stdout` in |
+| [membership-service](docs/services.md#membership-service) | Sign up, look members up by id or address, edit members, issue and check member JWTs, and check the member of a saga top-up | 8081 | PostgreSQL `membership`, Vault for the key that encrypts member email | Axon command handler for the member check, writes the flow topic |
+| [banking-service](docs/services.md#banking-service) | Register bank accounts and run firm banking requests against a fake bank | 8082 | PostgreSQL `banking` | Axon aggregates for bank accounts and firm banking, writes the flow topic |
+| [money-service](docs/services.md#money-service) | Wallet balances and top-ups, synchronous or through the Axon saga, and the double-entry ledger | 8083 | PostgreSQL `money` | Axon aggregate and recharge saga, writes the flow topic |
+| [remittance-service](docs/services.md#remittance-service) | Send money to a member or a bank account through money-service and banking-service | 8084 | PostgreSQL `remittance` | Writes the flow topic |
+| [payment-service](docs/services.md#payment-service) | Take payments from wallets to corporate merchants at a server-set fee, and every 30 seconds pay each paid payment's payout through firm banking once and mark it settled | 8085 | PostgreSQL `payment` | Writes the flow topic |
+| [money-aggregation-service](docs/services.md#money-aggregation-service) | Sum the wallet balances of the members at one address | 8086 | PostgreSQL `money_aggregation`, no tables | none |
+| [money-query-service](docs/services.md#money-query-service) | Read model of saga top-ups per address, read over HTTP | 8087 | DynamoDB `MoneyIncreaseEventByRegion`, PostgreSQL `money_query` with no tables | Axon event handler |
+| [event-flow-service](docs/services.md#event-flow-service) | Collects the steps of each saga top-up and serves the flows and their timelines to the admin console | 8093 | PostgreSQL `event_flow` | Kafka `jaypay.flow.events` in |
 | [frontend-web](docs/services.md#frontend-web) | Customer site: nginx serves the React app | none | The session in the browser | none |
 | [frontend-admin](docs/services.md#frontend-admin) | Admin console: nginx serves the React app | none | The staff tokens in the tab's memory | none |
 | [frontend-partner](docs/services.md#frontend-partner) | Partner test site: nginx serves the React app that signs in with a JayPay account over OIDC or SAML | none | The tokens in the tab's memory | none |

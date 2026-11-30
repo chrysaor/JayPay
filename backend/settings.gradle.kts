@@ -19,7 +19,6 @@ include(
     ":libs:common",
     ":services:banking-service",
     ":services:event-flow-service",
-    ":services:logging-consumer",
     ":services:membership-service",
     ":services:money-aggregation-service",
     ":services:money-query-service",

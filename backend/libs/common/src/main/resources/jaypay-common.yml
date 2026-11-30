@@ -37,7 +37,6 @@ jaypay:
 flow:
   topic: jaypay.flow.events
 logging:
-  topic: jaypay.logging.out.stdout
   structured:
     format:
       console: ${LOG_FORMAT:}

@@ -69,7 +69,7 @@ What this does not cover:
 - remittance-service trusts any caller of money-service, membership-service and banking-service, and they trust it, with no service-to-service authentication ([#100](https://github.com/chrysaor/JayPay/issues/100)).
 - banking-service sends a bank transfer once per request id, and a repeated request asks the bank again under the same id. That is safe only while the bank deduplicates by that id. The fake bank keeps its memory in the process. A transfer the bank does not answer waits until the same request is sent again.
 - No staff role may settle a payment by hand. payment-service settles a payment only after the bank confirmed its payout.
-- The log topic carries the name of the called method and none of its arguments, and the saga, the events and the bank transfer leave account numbers out of their log text.
+- The saga, the events and the bank transfer leave account numbers out of their log text.
 
 ## Known findings
 

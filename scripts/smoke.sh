@@ -19,7 +19,7 @@ management_port=9080
 stack=${SMOKE_STACK:-compose}
 services=(
   membership-service banking-service money-service remittance-service payment-service
-  money-aggregation-service money-query-service event-flow-service logging-consumer
+  money-aggregation-service money-query-service event-flow-service
 )
 
 work=$(mktemp -d)
@@ -1192,17 +1192,19 @@ for service in "${services[@]}"; do
   eventually 60 "no logs from $service in ClickHouse" service_logged_since_start "$service"
 done
 
-log "traces cross the service boundaries and lead to their logs"
+log "traces cross the service boundaries"
 for check in \
   "HTTP:$payment_trace:payment-service,membership-service,money-service" \
   "Gate:$gate_trace:membership-service" \
-  "Kafka:$kafka_trace:money-service,logging-consumer" \
+  "Kafka:$kafka_trace:money-service,event-flow-service" \
   "Axon:$saga_trace:money-service,banking-service"; do
   IFS=: read -r boundary trace required <<<"$check"
   eventually 60 "the $boundary trace does not span $required" trace_spans "$trace" "$required"
-  eventually 30 "no logs carry the $boundary trace id" trace_has_logs "$trace"
   log "$boundary trace $trace spans $required"
 done
+
+log "the trace of a saga top-up leads to the logs of its steps"
+eventually 30 "no logs carry the saga trace id" trace_has_logs "$saga_trace"
 
 log "anonymous Grafana visitors read dashboards but cannot change anything"
 request "anonymous dashboard search" GET "$grafana/api/search" "$(hex 16)"
