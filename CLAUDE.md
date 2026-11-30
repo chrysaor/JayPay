@@ -30,7 +30,7 @@ Do not report work as done until `make verify` passes. On a PR into `develop`, C
 4. Add a line to Unreleased in `CHANGELOG.md` that says what changed for a user or an operator, ending with the PR or issue link. Use the `Changelog: none` trailer only for a change nobody outside the repository notices, such as a typo, a CI internal or a test. The format is in `CONTRIBUTING.md`.
 5. Run `make verify`.
 6. Open the PR against `develop`. Fill in `.github/pull_request_template.md` and link the issue with `Closes #<issue>`.
-7. Once CI passes, merge the PR into `develop` yourself.
+7. Once CI passes, merge the PR into `develop` yourself with `gh pr merge --delete-branch`, then delete the local branch and its worktree. A branch whose PR is merged does not stay, on GitHub or in the checkout.
 8. Close the issue right after the merge. `Closes` only fires on `master`, so an issue merged into `develop` stays open until you close it. When a PR is replaced by another, close it and delete its branch.
 9. When a PR fixes a bug that reached `develop`, that `make verify` missed, or that took more than one attempt, add a retrospective to `docs/retrospectives/` in the same PR. The format is in `docs/retrospectives/README.md`.
 10. When a PR makes a decision, such as picking one of the options an issue names, adding or removing a component, or changing a rule, add a record to `docs/decisions/` in the same PR. Its Release section names the release it goes into, `X.Y.Z (unreleased)` while it is only on `develop`. Record only reasons that the issue, the PR or the owner gave. The format is in `docs/decisions/README.md`.
