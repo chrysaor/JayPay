@@ -8,21 +8,24 @@ web=${SMOKE_WEB_URL:-http://localhost:8090}
 admin=${SMOKE_ADMIN_URL:-http://localhost:8091}
 partner=${SMOKE_PARTNER_URL:-http://localhost:8094}
 keycloak=${SMOKE_KEYCLOAK_URL:-http://localhost:8092}
-banking=${SMOKE_BANKING_URL:-http://localhost:8082}
-money=${SMOKE_MONEY_URL:-http://localhost:8083}
+banking=${SMOKE_BANKING_URL:-http://banking-service:8080}
+money=${SMOKE_MONEY_URL:-http://money-service:8080}
 clickhouse=${SMOKE_CLICKHOUSE_URL:-http://localhost:8123}
 prometheus=${SMOKE_PROMETHEUS_URL:-http://localhost:9090}
 grafana=${SMOKE_GRAFANA_URL:-http://localhost:3030}
 vault=${SMOKE_VAULT_URL:-http://localhost:8200}
-read -r -a service_urls <<<"${SMOKE_SERVICE_URLS:-$(printf 'http://localhost:%s ' 8081 8082 8083 8084 8085 8086 8087 8093)}"
+compose_network=${SMOKE_COMPOSE_NETWORK:-jaypay_default}
+curl_image=curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
 management_port=9080
 stack=${SMOKE_STACK:-compose}
 services=(
   membership-service banking-service money-service remittance-service payment-service
   money-aggregation-service money-query-service event-flow-service
 )
+read -r -a service_urls <<<"${SMOKE_SERVICE_URLS:-$(printf 'http://%s:8080 ' "${services[@]}")}"
 
-work=$(mktemp -d)
+mkdir -p "$root/build"
+work=$(mktemp -d "$root/build/smoke.XXXXXX")
 smoke_users=()
 smoke_customers=()
 remove_smoke_users() {
@@ -70,7 +73,13 @@ call() {
   [ -z "$forged_member" ] || args+=(-H "X-JayPay-Member-Id: $forged_member")
   printf 'url = "%s"\n' "$url" >"$work/request-url"
   : >"$work/body"
-  http_status=$(curl "${args[@]}" --config "$work/request-url" 2>"$work/curl-error") || true
+  case "$url" in
+    http://localhost[:/]* | http://127.0.0.1[:/]*)
+      http_status=$(curl "${args[@]}" --config "$work/request-url" 2>"$work/curl-error") || true ;;
+    *)
+      http_status=$(docker run --rm --network "$compose_network" --user "$(id -u):$(id -g)" -v "$work:$work" "$curl_image" \
+        "${args[@]}" --config "$work/request-url" 2>"$work/curl-error") || true ;;
+  esac
 }
 
 request() {
@@ -1130,6 +1139,13 @@ log "signing out ends the Keycloak session and its refresh token"
 call GET "$admin/realms/staff/protocol/openid-connect/logout?client_id=jaypay-admin-console&id_token_hint=$viewer_id_token&post_logout_redirect_uri=$admin%2Fsigned-out" "$(hex 16)"
 [ "$http_status" = 302 ] || fail "sign out returned HTTP $http_status: $(response)"
 [ "$(refresh_status "$viewer_refresh")" = 400 ] || fail "the refresh token still worked after sign out: $(response)"
+
+if [ "$stack" = compose ]; then
+  log "Compose publishes no service port on the host"
+  while read -r port; do
+    ! curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$port/" || fail "a service answered on host port $port"
+  done < <(seq 8081 8087; echo 8093)
+fi
 
 log "no service port, and neither site, serves Actuator or the OpenAPI pages, and Prometheus scrapes the management port"
 for service_url in "${service_urls[@]}"; do

@@ -423,8 +423,6 @@ services:
   membership-service:
     <<: *service
     image: jaypay/membership-service
-    ports:
-      - "127.0.0.1:8081:8080"
     environment:
       <<: *service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/membership
@@ -441,8 +439,6 @@ services:
   banking-service:
     <<: *service
     image: jaypay/banking-service
-    ports:
-      - "127.0.0.1:8082:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/banking
@@ -452,8 +448,6 @@ services:
   money-service:
     <<: *service
     image: jaypay/money-service
-    ports:
-      - "127.0.0.1:8083:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/money
@@ -464,8 +458,6 @@ services:
   remittance-service:
     <<: *service
     image: jaypay/remittance-service
-    ports:
-      - "127.0.0.1:8084:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/remittance
@@ -477,8 +469,6 @@ services:
   payment-service:
     <<: *service
     image: jaypay/payment-service
-    ports:
-      - "127.0.0.1:8085:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment
@@ -490,8 +480,6 @@ services:
   money-aggregation-service:
     <<: *service
     image: jaypay/money-aggregation-service
-    ports:
-      - "127.0.0.1:8086:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/money_aggregation
@@ -502,8 +490,6 @@ services:
   money-query-service:
     <<: *service
     image: jaypay/money-query-service
-    ports:
-      - "127.0.0.1:8087:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/money_query
@@ -520,8 +506,6 @@ services:
   event-flow-service:
     <<: *service
     image: jaypay/event-flow-service
-    ports:
-      - "127.0.0.1:8093:8080"
     environment:
       <<: *jpa-service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/event_flow

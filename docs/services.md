@@ -29,7 +29,7 @@ Members of the customer site: sign up, look-up, edits and the customer tokens.
 
 | | |
 | --- | --- |
-| Host port | `8081` |
+| Host port | none |
 | Memory limit | `512m` |
 | Database | PostgreSQL `membership`, table `membership` |
 | Calls | none |
@@ -81,7 +81,7 @@ Registered bank accounts and firm banking requests against a fake bank.
 
 | | |
 | --- | --- |
-| Host port | `8082` |
+| Host port | none |
 | Memory limit | `512m` |
 | Database | PostgreSQL `banking`, tables `registered_bank_account` and `bank_transfer` |
 | Calls | `membership-service` |
@@ -127,7 +127,7 @@ Wallet balances, the two ways to top a wallet up, and the ledger of every change
 
 | | |
 | --- | --- |
-| Host port | `8083` |
+| Host port | none |
 | Memory limit | `512m` |
 | Database | PostgreSQL `money`, tables `wallet`, `wallet_change`, `ledger_entry` and `ledger_line` |
 | Calls | `membership-service`, `banking-service` |
@@ -220,7 +220,7 @@ Sends money from one member's wallet to another member or to a bank account.
 
 | | |
 | --- | --- |
-| Host port | `8084` |
+| Host port | none |
 | Memory limit | `512m` |
 | Database | PostgreSQL `remittance`, table `remittance` |
 | Calls | `membership-service`, `banking-service`, `money-service` |
@@ -293,7 +293,7 @@ Takes payments from member wallets to merchants and pays each merchant its payou
 
 | | |
 | --- | --- |
-| Host port | `8085` |
+| Host port | none |
 | Memory limit | `512m` |
 | Database | PostgreSQL `payment`, tables `payment`, `merchant`, `payout`, `payout_payment` and `payout_stop` |
 | Calls | `banking-service`, `membership-service`, `money-service` |
@@ -392,7 +392,7 @@ Sums the wallet balances of the members at one address.
 
 | | |
 | --- | --- |
-| Host port | `8086` |
+| Host port | none |
 | Memory limit | `512m` |
 | Database | PostgreSQL `money_aggregation`, no JPA entities |
 | Calls | `membership-service`, `money-service` |
@@ -420,7 +420,7 @@ Read model of the money that saga top-ups added per address, kept in DynamoDB.
 
 | | |
 | --- | --- |
-| Host port | `8087` |
+| Host port | none |
 | Memory limit | `512m` |
 | Database | PostgreSQL `money_query`, no JPA entities |
 | Calls | `membership-service` |
@@ -457,7 +457,7 @@ Read model of the flows that move money: it collects the step records of each sa
 
 | | |
 | --- | --- |
-| Host port | `8093` |
+| Host port | none |
 | Memory limit | `512m` |
 | Database | PostgreSQL `event_flow`, tables `flow_step` and `flow` |
 | Calls | none |
