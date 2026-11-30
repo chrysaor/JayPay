@@ -5,10 +5,11 @@ import stat
 import subprocess
 import tempfile
 import unittest
+import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHART_REVISION = "3d04049" + "0" * 33
-PLANTED_KEY = "PLANTED-PRIVATE-KEY-CONTENT"
+PLANTED_CONTENT = uuid.uuid4().hex
 
 KUBECTL = """#!/usr/bin/env bash
 echo "kubectl $*" >>"$FAKE_STATE/calls"
@@ -44,7 +45,7 @@ class EnvironmentRepository(unittest.TestCase):
             fake.write_text(script)
             fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
         self.key = self.work / "deploy-key"
-        self.key.write_text(PLANTED_KEY)
+        self.key.write_text(PLANTED_CONTENT)
         self.environments = self.work / "environments"
         self.environments.mkdir()
         git(self.environments, "init", "--quiet", "--initial-branch", "main")
@@ -90,7 +91,7 @@ class EnvironmentRepository(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"--from-file=sshPrivateKey={self.key}", calls)
         self.assertIn("argocd.argoproj.io/secret-type=repository", calls)
-        self.assertNotIn(PLANTED_KEY, calls + result.stdout + result.stderr)
+        self.assertNotIn(PLANTED_CONTENT, calls + result.stdout + result.stderr)
 
     def test_staging_reads_the_repository_and_production_without_a_directory_stays_on_the_mirror(self):
         result, calls = self.connected()
