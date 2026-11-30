@@ -133,7 +133,7 @@ Actuator listens on the management port 9080 of each service container and expos
 
 Prometheus loads the alert rules of `prometheus/alerts.yml`. `GatewayRateLimitFailedOpen` watches the rate limit of the gateway, which runs in the cluster only, so it never fires in Compose. `SettlementPayoutsStopped` fires while payment-service pays no merchant until an admin lifts the payout stop. `LedgerDoesNotReconcile`, `LedgerEntryUnbalanced` and `LedgerNotReconciled` read the reconciliation that money-service runs every minute: the first fires while the ledger differs from the wallets, the second while an entry does not balance, and the third once no money-service has reconciled for 5 minutes. `BankTransferNotConfirmed` fires while a payout or a bank transfer has waited more than an hour in `BANK_TRANSFER_CLEARING` for the bank to confirm it. Grafana lists them under Alerting, Alert rules, as rules of the data source Prometheus. Prometheus reads `alerts.yml` when it starts, so restart the `prometheus` container after you change it.
 
-Grafana provisions both data sources and three dashboards in the JayPay folder: the service overview (availability, HTTP, Kafka, JVM and connection pools), logs (filter by service, text or trace id) and traces (recent traces, the waterfall of one trace and its logs).
+Grafana provisions both data sources and three dashboards in the JayPay folder: the service overview (availability, HTTP, Kafka, JVM and connection pools), logs (filter by service, text or trace id) and traces (recent traces, the waterfall of one trace and its logs). Each has the variable Environment, which in Compose offers `compose` for the logs and traces and only All for the metrics, see [deploy/README.md](../../deploy/README.md).
 
 ## Environment
 

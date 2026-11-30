@@ -75,3 +75,4 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | 2026-11-30 | [The first request after a start built the Kafka clients and timed out at the gateway](2026-11-30-first-request-built-the-kafka-clients.md) | [#327](https://github.com/chrysaor/JayPay/issues/327) |
 | 2026-11-30 | [The trace picker of Grafana hid a request that one service answered alone](2026-11-30-trace-picker-hid-single-service-requests.md) | [#338](https://github.com/chrysaor/JayPay/issues/338) |
 | 2026-11-30 | [The trace picker trusted the clocks of two services](2026-11-30-trace-picker-trusted-the-clocks-of-two-services.md) | [#353](https://github.com/chrysaor/JayPay/pull/353) |
+| 2026-12-01 | [A PR was merged while its secret scan had failed](2026-12-01-merged-with-a-failed-secret-scan.md) | [#362](https://github.com/chrysaor/JayPay/pull/362) |

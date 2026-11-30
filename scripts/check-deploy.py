@@ -12,6 +12,11 @@ QUANTITY = re.compile(r"^(\d+)([a-zA-Z]*)$")
 PASSWORD_LIST = re.compile(r"passwordBlacklist\(([^)]*)\)")
 PASSWORD_LIST_LINES = 10000
 SITE_URLS = {"CUSTOMER_SITE_URL": "web", "KC_HOSTNAME": "admin", "PARTNER_SITE_URL": "partner"}
+ENVIRONMENT_VARIABLE = {"name": "env", "multi": False, "includeAll": True, "allValue": ".*"}
+ENVIRONMENT_FILTERS = {
+    "prometheus": 'namespace=~"$env"',
+    "grafana-clickhouse-datasource": "match(ResourceAttributes['deployment.environment.name'], '^($env)$')",
+}
 UNITS = {"": 1, "b": 1, "k": 1024, "m": 1024**2, "g": 1024**3, "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3}
 
 
@@ -293,6 +298,46 @@ def password_lists_too_short(root):
     return problems
 
 
+def dashboard_queries(dashboard):
+    for variable in dashboard.get("templating", {}).get("list", []):
+        if variable.get("type") == "query" and variable["name"] != ENVIRONMENT_VARIABLE["name"]:
+            query = variable["query"]
+            yield f"the variable {variable['name']}", variable["datasource"]["type"], query.get("rawSql") if isinstance(query, dict) else query
+    panels = list(dashboard.get("panels", []))
+    while panels:
+        panel = panels.pop(0)
+        panels += panel.get("panels", [])
+        for target in panel.get("targets", []):
+            source = (target.get("datasource") or panel["datasource"])["type"]
+            yield f"the panel {panel['title']}", source, target.get("rawSql") or target.get("expr")
+
+
+def missing_environment(source, query):
+    if source == "prometheus":
+        selectors = re.findall(r"\{[^}]*\}", query)
+        return not selectors or any(ENVIRONMENT_FILTERS[source] not in selector for selector in selectors)
+    if source == "grafana-clickhouse-datasource":
+        tables = len(re.findall(r"\bFROM\b", query, re.IGNORECASE))
+        return not tables or query.count(ENVIRONMENT_FILTERS[source]) < tables
+    return True
+
+
+def dashboards_blind_to_environment(root):
+    directory = os.path.join(root, "infra", "docker", "grafana", "dashboards")
+    problems = []
+    for name in sorted(os.listdir(directory)):
+        dashboard = json.loads(read(os.path.join(directory, name)))
+        variables = {variable["name"]: variable for variable in dashboard.get("templating", {}).get("list", [])}
+        variable = variables.get(ENVIRONMENT_VARIABLE["name"], {})
+        if any(variable.get(key) != value for key, value in ENVIRONMENT_VARIABLE.items()):
+            problems.append(f"grafana: {name} has no single-select variable env with All as .*, so it cannot show one environment of the platform Grafana")
+        for where, source, query in dashboard_queries(dashboard):
+            if missing_environment(source, query or ""):
+                problems.append(f"grafana: {where} of {name} reads {source} without {ENVIRONMENT_FILTERS.get(source, 'an environment filter')} in every "
+                                f"{'selector' if source == 'prometheus' else 'FROM'}, so it mixes the environments of the platform Grafana")
+    return problems
+
+
 def image_values(value):
     if isinstance(value, dict):
         for key, item in value.items():
@@ -403,7 +448,8 @@ def main():
     problems += limits_that_miss_query_strings(local)
     problems += password_lists_too_short(root)
     problems += gateway_images_by_tag(rendered_dir)
-    report(problems, f"check-deploy: deploy/envs/development and compose.yaml agree on {len(expected)} workloads, {len(dependencies)} dependencies and {len(job_pods)} job{'' if len(job_pods) == 1 else 's'}, every NetworkPolicy matches the calls, and the site addresses match the gateway listeners")
+    problems += dashboards_blind_to_environment(root)
+    report(problems, f"check-deploy: deploy/envs/development and compose.yaml agree on {len(expected)} workloads, {len(dependencies)} dependencies and {len(job_pods)} job{'' if len(job_pods) == 1 else 's'}, every NetworkPolicy matches the calls, the site addresses match the gateway listeners, and every dashboard query filters by the environment")
 
 
 if __name__ == "__main__":

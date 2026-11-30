@@ -400,6 +400,18 @@ dir=$(copy_repo charts-keycloak-password-list)
 perl -ni -e 'print if /./' "$dir/infra/docker/keycloak/password-blacklists/common-passwords.txt"
 expect charts fail "$dir" "customer.json refuses the passwords of common-passwords.txt, which has 30 lines"
 
+dir=$(copy_repo charts-dashboard-subquery)
+perl -pi -e "s/(SpanId FROM otel\.otel_traces WHERE \\\$__timeFilter\(Timestamp\)) AND match\(ResourceAttributes\['deployment\.environment\.name'\], '\^\(\\\$env\)\\\$'\)/\$1/" "$dir/infra/docker/grafana/dashboards/traces.json"
+expect charts fail "$dir" "the variable trace_id of traces.json reads grafana-clickhouse-datasource without"
+
+dir=$(copy_repo charts-dashboard-selector)
+perl -pi -e 's/(http_server_requests_seconds_sum\{job=\\"jaypay\\"), namespace=~\\"\$env\\"/$1/' "$dir/infra/docker/grafana/dashboards/service-overview.json"
+expect charts fail "$dir" "the panel HTTP mean latency of service-overview.json reads prometheus without"
+
+dir=$(copy_repo charts-dashboard-all)
+perl -ni -e 'print unless /"allValue": "\.\*"/' "$dir/infra/docker/grafana/dashboards/logs.json"
+expect charts fail "$dir" "logs.json has no single-select variable env with All as"
+
 dir=$(copy_repo charts-gateway-field)
 perl -pi -e 's/^(\s*)protocol: HTTP/$1protocol: HTTP\n$1planted: true/' "$dir/deploy/charts/gateway/templates/gateway.yaml"
 expect charts fail "$dir" "additional properties 'planted' not allowed"
