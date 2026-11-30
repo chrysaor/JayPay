@@ -26,9 +26,18 @@ spec:
     {{- range $port, $callers := get $.Values.calls $callee | default dict }}
     - from:
         {{- range $callers }}
+        {{- if contains "/" . }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ index (splitList "/" .) 0 }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ index (splitList "/" .) 1 }}
+        {{- else }}
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: {{ . }}
+        {{- end }}
         {{- end }}
       ports:
         - port: {{ $port }}

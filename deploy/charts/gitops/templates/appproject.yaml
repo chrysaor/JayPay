@@ -6,9 +6,14 @@ metadata:
   labels:
     app.kubernetes.io/part-of: jaypay
 spec:
-  description: JayPay workloads and dependencies of deploy/envs/{{ .Values.environment }}
+  description: JayPay workloads and dependencies of the environment {{ .Values.environment }}
   sourceRepos:
+    {{- if .Values.environmentRepoURL }}
+    - {{ .Values.chartRepoURL }}
+    - {{ .Values.environmentRepoURL }}
+    {{- else }}
     - {{ .Values.repoURL }}
+    {{- end }}
   destinations:
     - server: https://kubernetes.default.svc
       namespace: {{ .Values.namespace }}

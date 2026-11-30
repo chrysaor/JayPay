@@ -4,6 +4,7 @@ import re
 GATEWAY = "the gateway"
 GATEWAY_POD_LABEL = "gateway.envoyproxy.io/owning-gateway-name"
 NAME = "app.kubernetes.io/name"
+NAMESPACE_LABEL = "kubernetes.io/metadata.name"
 MANAGEMENT_PORT = "management"
 SCRAPER = "prometheus"
 ADDRESS = re.compile(r"(^|//|[@,=\s\"'])([a-z0-9][a-z0-9-]*)((?:\.[a-z0-9-]+)*)(?::(\d+))?(?=$|[/?,;\s\"'])")
@@ -43,53 +44,65 @@ def config_strings(node):
 
 def targets(text, known, namespace, bare):
     for prefix, host, suffix, port in ADDRESS.findall(text):
-        if host not in known or (suffix and not f"{suffix}.".startswith(f".{namespace}.")):
+        target_namespace = suffix.split(".")[1] if suffix else namespace
+        if (target_namespace, host) not in known:
+            continue
+        if suffix and suffix not in (f".{target_namespace}", f".{target_namespace}.svc", f".{target_namespace}.svc.cluster.local"):
             continue
         if port:
-            yield host, int(port)
+            yield target_namespace, host, int(port)
         elif bare or prefix == "//":
-            yield host, None
+            yield target_namespace, host, None
 
 
-def derived_calls(manifests, config_files, namespace):
-    known = services(manifests)
+def caller_label(caller_namespace, caller, namespace):
+    return caller if caller == GATEWAY or caller_namespace == namespace else f"{caller_namespace}/{caller}"
+
+
+def known_services(envs):
+    return {(namespace, name): service for namespace, manifests, _ in envs for name, service in services(manifests).items()}
+
+
+def derived_calls(envs):
+    known = known_services(envs)
     edges, problems = set(), []
 
-    def add(caller, callee, port, source):
-        ports = known[callee]["ports"]
+    def add(caller_namespace, caller, callee_namespace, callee, port, source):
+        ports = known[(callee_namespace, callee)]["ports"]
         if port is None:
-            edges.update((callee, target, caller) for key, target in ports.items() if isinstance(key, int))
+            edges.update((callee_namespace, callee, target, caller_label(caller_namespace, caller, callee_namespace)) for key, target in ports.items() if isinstance(key, int))
         elif port in ports:
-            edges.add((callee, ports[port], caller))
+            edges.add((callee_namespace, callee, ports[port], caller_label(caller_namespace, caller, callee_namespace)))
         else:
             problems.append(f"{caller}: {source} points at {callee}:{port}, a port that the Service {callee} does not expose")
 
-    for manifest in manifests:
-        if manifest.get("kind") not in ("Deployment", "StatefulSet", "Job"):
-            continue
-        pod = manifest["spec"]["template"]
-        caller = pod["metadata"]["labels"][NAME]
-        for container in pod["spec"]["containers"]:
-            for entry in container.get("env") or []:
-                for callee, port in targets(entry.get("value", ""), known, namespace, bare=True):
-                    add(caller, callee, port, entry["name"])
-        for volume in pod["spec"].get("volumes", []):
-            config_map = volume.get("configMap", {}).get("name")
-            for key, content in config_files.get(config_map, {}).items():
-                for text in config_strings(content):
-                    for callee, port in targets(text, known, namespace, bare=False):
-                        add(caller, callee, port, f"{key} of the ConfigMap {config_map}")
-    for manifest in manifests:
-        source = f"the {manifest.get('kind')} {manifest.get('metadata', {}).get('name')}"
-        if manifest.get("kind") == "Backend":
-            addresses = [f"{endpoint['fqdn']['hostname']}:{endpoint['fqdn']['port']}" for endpoint in manifest["spec"].get("endpoints", []) if "fqdn" in endpoint]
-        elif manifest.get("kind") == "SecurityPolicy":
-            addresses = [provider["remoteJWKS"]["uri"] for provider in manifest["spec"].get("jwt", {}).get("providers", []) if "remoteJWKS" in provider]
-        else:
-            continue
-        for address in addresses:
-            for callee, port in targets(address, known, namespace, bare=False):
-                add(GATEWAY, callee, port, source)
+    for namespace, manifests, config_files in envs:
+        for manifest in manifests:
+            if manifest.get("kind") not in ("Deployment", "StatefulSet", "Job"):
+                continue
+            pod = manifest["spec"]["template"]
+            caller = pod["metadata"]["labels"][NAME]
+            for container in pod["spec"]["containers"]:
+                for entry in container.get("env") or []:
+                    for callee_namespace, callee, port in targets(entry.get("value", ""), known, namespace, bare=True):
+                        add(namespace, caller, callee_namespace, callee, port, entry["name"])
+            for volume in pod["spec"].get("volumes", []):
+                config_map = volume.get("configMap", {}).get("name")
+                for key, content in config_files.get(config_map, {}).items():
+                    for text in config_strings(content):
+                        for callee_namespace, callee, port in targets(text, known, namespace, bare=False):
+                            add(namespace, caller, callee_namespace, callee, port, f"{key} of the ConfigMap {config_map}")
+        for manifest in manifests:
+            source = f"the {manifest.get('kind')} {manifest.get('metadata', {}).get('name')}"
+            if manifest.get("kind") == "Backend":
+                addresses = [f"{endpoint['fqdn']['hostname']}:{endpoint['fqdn']['port']}" for endpoint in manifest["spec"].get("endpoints", []) if "fqdn" in endpoint]
+            elif manifest.get("kind") == "SecurityPolicy":
+                addresses = [provider["remoteJWKS"]["uri"] for provider in manifest["spec"].get("jwt", {}).get("providers", []) if "remoteJWKS" in provider]
+            else:
+                continue
+            for address in addresses:
+                for callee_namespace, callee, port in targets(address, known, namespace, bare=False):
+                    add(namespace, GATEWAY, callee_namespace, callee, port, source)
     return edges, problems
 
 
@@ -125,13 +138,16 @@ def allowed_calls(manifests):
                 continue
             for peer in rule["from"]:
                 caller = peer.get("podSelector", {}).get("matchLabels", {}).get(NAME)
+                peer_namespace = peer.get("namespaceSelector", {}).get("matchLabels", {}).get(NAMESPACE_LABEL)
                 if set(peer) == {"namespaceSelector", "podSelector"} and GATEWAY_POD_LABEL in peer["podSelector"].get("matchLabels", {}):
                     caller = GATEWAY
+                elif set(peer) == {"namespaceSelector", "podSelector"} and caller and peer_namespace and peer["namespaceSelector"] == {"matchLabels": {NAMESPACE_LABEL: peer_namespace}}:
+                    caller = f"{peer_namespace}/{caller}"
                 elif set(peer) != {"podSelector"} or not caller:
                     problems.append(f"NetworkPolicy {name}: the peer {peer} is neither a workload nor the gateway")
                     continue
                 for port in rule["ports"]:
-                    if port["port"] == MANAGEMENT_PORT and caller != SCRAPER:
+                    if port["port"] == MANAGEMENT_PORT and caller.split("/")[-1] != SCRAPER:
                         problems.append(f"NetworkPolicy {name}: lets {caller} reach the {MANAGEMENT_PORT} port of {callee}, which only {SCRAPER} may reach")
                     edges.add((callee, port["port"], caller))
     if not default_deny:

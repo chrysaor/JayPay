@@ -60,7 +60,7 @@ Then open these. Every host port binds to `127.0.0.1`.
 
 The admin console asks for a staff account. The first `make up` creates an admin, an operator and a viewer in the Keycloak realm `staff` from `STAFF_<ROLE>_USERNAME` and `STAFF_<ROLE>_PASSWORD` in `infra/docker/.env`. The customer site asks for a customer account. Sign in with an address that `make seed` prints and `SEED_CUSTOMER_PASSWORD` from `infra/docker/.env`, or sign up. [infra/docker/README.md](infra/docker/README.md) lists every other address, every key of that file, what the seed holds and what the smoke test checks step by step.
 
-`make k8s-up`, `make k8s-smoke` and `make k8s-down` run the same stack on a local minikube cluster that Argo CD syncs from `deploy/envs/local`. They also need minikube and kubectl, see [deploy/README.md](deploy/README.md#local-cluster).
+`make k8s-up`, `make k8s-smoke` and `make k8s-down` run the same stack on a local minikube cluster that Argo CD syncs from `deploy/envs/development`. They also need minikube and kubectl, see [deploy/README.md](deploy/README.md#local-cluster).
 
 ## Architecture
 
@@ -98,7 +98,7 @@ Axon Server routes the commands and events of the money top-up saga and stores t
 
 ![Axon Server connects membership-service, banking-service, money-service and money-query-service. membership-service reads a key from Vault, money-query-service writes to DynamoDB, and eight services each use their own PostgreSQL database.](docs/diagrams/axon-and-storage.svg)
 
-`make diagrams` draws these four pictures from `deploy/envs/local/network-policy/calls.yaml`, `infra/docker/compose.yaml` and the service code, and `make verify` fails when a committed picture differs from what the script draws. [docs/architecture.md](docs/architecture.md) walks through the saga top-up step by step and shows the layers inside a service.
+`make diagrams` draws these four pictures from `deploy/envs/development/network-policy/calls.yaml`, `infra/docker/compose.yaml` and the service code, and `make verify` fails when a committed picture differs from what the script draws. [docs/architecture.md](docs/architecture.md) walks through the saga top-up step by step and shows the layers inside a service.
 
 ## Services
 
@@ -135,7 +135,7 @@ Every Spring Boot service sends its logs and traces to the OpenTelemetry Collect
 
 | Signal | Source | Store | Where to look |
 | --- | --- | --- | --- |
-| Logs | Logback through the OpenTelemetry appender | ClickHouse `otel.otel_logs`, kept 72 hours | Grafana dashboard **JayPay logs**, filtered by service, text or trace id |
+| Logs | Logback through the OpenTelemetry appender | ClickHouse `otel.otel_logs`, kept 72 hours | Grafana dashboard **JayPay logs**, filtered by environment, service, text or trace id |
 | Traces | Micrometer Tracing across HTTP, Kafka and Axon | ClickHouse `otel.otel_traces`, kept 72 hours | Grafana dashboard **JayPay traces**, with the waterfall of one trace and its logs |
 | Metrics | Micrometer, `/actuator/prometheus` on the management port 9080 | Prometheus, kept 3 days | Grafana dashboard **JayPay service overview**, the Grafana home page |
 

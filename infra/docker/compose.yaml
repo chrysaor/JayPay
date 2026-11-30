@@ -38,6 +38,7 @@ x-service-env: &service-env
   KAFKA_BOOTSTRAP_SERVERS: kafka:29092
   AXON_AXONSERVER_SERVERS: axon-server:8124
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=compose
   LOG_FORMAT: ecs
 
 x-jpa-service-env: &jpa-service-env
@@ -61,7 +62,7 @@ services:
     <<: *hardened
     user: "1000:1000"
     restart: unless-stopped
-    mem_limit: 768m
+    mem_limit: 512m
     logging: *logging
     ports:
       - "127.0.0.1:9092:9092"
@@ -80,7 +81,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_LOG_DIRS: /var/lib/kafka/data
-      KAFKA_HEAP_OPTS: -Xms384m -Xmx384m
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
     volumes:
       - kafka-data:/var/lib/kafka/data
     tmpfs:

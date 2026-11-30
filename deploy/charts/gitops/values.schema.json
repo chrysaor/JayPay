@@ -8,6 +8,9 @@
     "revision": { "type": "string", "minLength": 1 },
     "environment": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
     "namespace": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
-    "pollSeconds": { "type": "integer", "minimum": 10 }
+    "pollSeconds": { "type": "integer", "minimum": 10 },
+    "chartRepoURL": { "type": "string", "pattern": "^(https://.+)?$" },
+    "environmentRepoURL": { "type": "string", "pattern": "^((https://|ssh://|git@|file:///).+)?$" },
+    "environmentRevision": { "type": "string" }
   }
 }

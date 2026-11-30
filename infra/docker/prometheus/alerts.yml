@@ -24,11 +24,11 @@ groups:
         annotations:
           summary: The ledger that {{ $labels.instance }} reconciled holds {{ $value }} entries whose lines do not add up to 0
       - alert: LedgerNotReconciled
-        expr: time() - max(jaypay_ledger_reconciled_timestamp_seconds) > 120 or absent(jaypay_ledger_reconciled_timestamp_seconds)
+        expr: time() - max by (namespace) (max_over_time(jaypay_ledger_reconciled_timestamp_seconds[1h])) > 120 or absent(jaypay_ledger_reconciled_timestamp_seconds)
         for: 3m
         annotations:
           summary: No money-service has reconciled the ledger for 5 minutes, so the ledger alerts read an old answer or none
       - alert: BankTransferNotConfirmed
-        expr: max(jaypay_ledger_clearing_oldest_item_age_seconds{account="BANK_TRANSFER_CLEARING"}) > 3600
+        expr: max by (namespace) (jaypay_ledger_clearing_oldest_item_age_seconds{account="BANK_TRANSFER_CLEARING"}) > 3600
         annotations:
           summary: A payout or a bank transfer has waited {{ $value | humanizeDuration }} for the bank to confirm it, so nobody knows whether the money left

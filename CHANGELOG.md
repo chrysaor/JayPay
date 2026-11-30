@@ -4,6 +4,27 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-01
+
+### Added
+
+- With `K8S_ENV_REPO` and `K8S_ENV_REPO_KEY` set, `make k8s-up` lets `staging` and `production` run what a private environment repository holds: the charts of the commit of this repository in `<env>/charts.yaml`, its values, and the images from `ghcr.io/chrysaor`. Argo CD reads it with a read-only deploy key, a merged pull request that changes the version deploys it and its revert rolls it back, and `make k8s-smoke` waits until the environment runs the head of the repository and lists its images. The commands are in `deploy/README.md` ([#256](https://github.com/chrysaor/JayPay/issues/256))
+- `make deploy-staging FROM=<release candidate> ENV_REPO_DIR=<clone>` sets `staging` in a clone of the environment repository to the candidate and the charts of the commit it was built from, and `make promote-production ENV_REPO_DIR=<clone>` copies what `staging` runs to `production`, so the same images move from one to the other. A person commits the change and opens the pull request, whose body each target writes to `build/promotion/<env>.md` ([#322](https://github.com/chrysaor/JayPay/issues/322))
+- The environment repository names each JayPay image by the digest of its image list in `image.digests`, and the charts run `<image>:<tag>@<digest>`. A workload without a digest fails to render, and `make k8s-up` refuses it. The body of a promotion pull request lists each image with its digest and platforms and links each step of the release run that ran the gate, the image scan, the smoke test, the end to end test and the image list. A missing or failed check, charts that are not of the commit that built the images, and a tag that now names another digest head the body under `Not checked` ([#323](https://github.com/chrysaor/JayPay/issues/323))
+
+### Changed
+
+- A `vX.Y.Z` tag no longer builds the images again. `release.yml` gives the tag to the digests of the release candidate `X.Y.Z-rc.<sha>` built from the head of the release branch that the tagged merge commit merges, and fails before it tags anything when that candidate is missing for an image or the merge commit holds a change the candidate was not built with. The tag runs no smoke, verify or image scan, which ran on the candidate ([#322](https://github.com/chrysaor/JayPay/issues/322))
+- The services start with the serial collector, smaller thread stacks and code cache and the C1 compiler only, and use about 300 to 370 MiB instead of 380 to 470 MiB. Kafka runs with a 256 MiB heap and a 512 MiB limit instead of 384 MiB and 768 MiB. In the cluster, the memory requests follow measured use, about 5.3 GiB for one environment instead of 7.6 GiB, and the limits stay as in Compose ([#324](https://github.com/chrysaor/JayPay/issues/324))
+- In the cluster, ClickHouse, the OpenTelemetry Collector, Prometheus and Grafana run in the namespace `platform` instead of `jaypay`, where every environment sends to them. Prometheus labels each service with its `namespace`, and a port-forward to Grafana or Prometheus names `--namespace platform` ([#324](https://github.com/chrysaor/JayPay/issues/324))
+- `make k8s-up` runs three environments, `development`, `staging` and `production`, each in the namespace of its name, and `make k8s-smoke` and `make k8s-policy-check` test each. `deploy/envs/local` is now `deploy/envs/development`. The ledger alerts of the cluster name the namespace that stopped reconciling or holds an old bank transfer ([#324](https://github.com/chrysaor/JayPay/issues/324))
+- The Grafana dashboards have a variable Environment that shows one environment of the cluster, or All. The service overview filters by the label `namespace` of the metrics, and the logs and traces by `deployment.environment.name`. Compose shows its logs and traces as `compose`, and its metrics under All ([#357](https://github.com/chrysaor/JayPay/issues/357))
+
+### Fixed
+
+- The panel of scrape targets on the Grafana service overview counts the targets that are down and is green at zero. It compared the targets that are up with a fixed 10, so it was red with all 8 targets of one environment up ([#357](https://github.com/chrysaor/JayPay/issues/357))
+- The trace picker of the Grafana dashboard `traces` no longer lists a settlement run when the clocks of two services disagree. It decides by which spans have no parent in the trace instead of by which span started first ([#352](https://github.com/chrysaor/JayPay/issues/352))
+
 ## [0.8.0] - 2026-11-30
 
 ### Added

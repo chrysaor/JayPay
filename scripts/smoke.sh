@@ -205,6 +205,12 @@ PY
 cluster() { kubectl --context jaypay --namespace "${SMOKE_NAMESPACE:?scripts/k8s.sh sets it}" "$@"; }
 
 pod_exists() { cluster get pod "$1" >"$work/last" 2>&1; }
+every_namespace() {
+  local each
+  for each in ${SMOKE_NAMESPACES:-$SMOKE_NAMESPACE}; do
+    kubectl --context jaypay --namespace "$each" "$@" || return 1
+  done
+}
 
 recreate_dynamodb() {
   if [ "$stack" = kubernetes ]; then
@@ -342,9 +348,14 @@ as_membership_vault() {
 
 root_containers() {
   if [ "$stack" = kubernetes ]; then
-    cluster get pods --output json | python3 -c '
+    every_namespace get pods --output json | python3 -c '
 import json, sys
-for pod in json.load(sys.stdin)["items"]:
+text, decoder, pods = sys.stdin.read().strip(), json.JSONDecoder(), []
+while text:
+    document, end = decoder.raw_decode(text)
+    pods += document["items"]
+    text = text[end:].strip()
+for pod in pods:
     spec = pod["spec"]
     for container in spec.get("initContainers", []) + spec["containers"]:
         context = {**(spec.get("securityContext") or {}), **(container.get("securityContext") or {})}
@@ -359,7 +370,7 @@ for pod in json.load(sys.stdin)["items"]:
 
 wide_ports() {
   if [ "$stack" = kubernetes ]; then
-    cluster get services --output jsonpath='{range .items[?(@.spec.type!="ClusterIP")]}{.metadata.name} {.spec.type}{"\n"}{end}'
+    every_namespace get services --output jsonpath='{range .items[?(@.spec.type!="ClusterIP")]}{.metadata.name} {.spec.type}{"\n"}{end}'
   else
     docker compose -f "$compose_file" ps --format '{{.Name}} {{.Ports}}' | tr ',' '\n' |
       awk '/->/ && !/127\.0\.0\.1:[0-9-]+->/'
@@ -374,11 +385,11 @@ trace_has_logs() {
 }
 
 listed_traces() {
-  python3 - "$root/infra/docker/grafana/dashboards/traces.json" <<'PY'
+  python3 - "$root/infra/docker/grafana/dashboards/traces.json" "${SMOKE_NAMESPACE:-.*}" <<'PY'
 import json, re, sys
 dashboard = json.load(open(sys.argv[1]))
 query = next(v["query"]["rawSql"] for v in dashboard["templating"]["list"] if v["name"] == "trace_id")
-print(re.sub(r" LIMIT \d+$", "", query.replace("$__timeFilter(Timestamp)", "Timestamp >= now() - INTERVAL 1 HOUR")))
+print(re.sub(r" LIMIT \d+$", "", query.replace("$__timeFilter(Timestamp)", "Timestamp >= now() - INTERVAL 1 HOUR").replace("$env", sys.argv[2])))
 PY
 }
 
@@ -392,10 +403,10 @@ trace_listed() {
 targets_up() {
   curl -sS --max-time 10 "$prometheus/api/v1/targets?state=active" >"$work/targets" 2>"$work/curl-error" || { observed "Prometheus: $(cat "$work/curl-error")"; return 1; }
   local report
-  if report=$(python3 - "$work/targets" "${#services[@]}" "$management_port" <<'PY'
+  if report=$(python3 - "$work/targets" "${#services[@]}" "$management_port" "${SMOKE_NAMESPACE:-}" <<'PY'
 import json, sys
 from urllib.parse import urlsplit
-targets = [t for t in json.load(open(sys.argv[1]))["data"]["activeTargets"] if t["labels"].get("job") == "jaypay"]
+targets = [t for t in json.load(open(sys.argv[1]))["data"]["activeTargets"] if t["labels"].get("job") == "jaypay" and t["labels"].get("namespace", "") == sys.argv[4]]
 down = sorted(f"{t['labels'].get('service', t['scrapeUrl'])} ({t['lastError'] or t['health']})" for t in targets if t["health"] != "up")
 elsewhere = sorted(t["scrapeUrl"] for t in targets if urlsplit(t["scrapeUrl"]).port != int(sys.argv[3]))
 print(f"{len(targets) - len(down)} of {len(targets)} targets up on port {sys.argv[3]}, expected {sys.argv[2]}"

@@ -41,7 +41,7 @@ class MoneyApplicationTest extends ManagementPortContract {
 
     private String scrape() throws Exception {
         try (HttpClient http = HttpClient.newHttpClient()) {
-            return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + managementPort + "/actuator/prometheus")).GET().build(),
+            return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + managementPort + "/actuator/prometheus")).GET().build(),
                     HttpResponse.BodyHandlers.ofString()).body();
         }
     }

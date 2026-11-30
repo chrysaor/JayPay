@@ -29,6 +29,11 @@ dependencies {
     testImplementation(lib("opentelemetry-sdk-testing"))
 }
 
+tasks.withType<Test>().configureEach {
+    systemProperty("server.address", "127.0.0.1")
+    systemProperty("management.server.address", "127.0.0.1")
+}
+
 tasks.jar {
     enabled = false
 }

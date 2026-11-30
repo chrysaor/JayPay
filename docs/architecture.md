@@ -201,7 +201,7 @@ flowchart RL
 
 ```mermaid
 flowchart LR
-    subgraph envs["deploy/envs/local"]
+    subgraph envs["deploy/envs/development"]
         shared["spring-service.yaml<br/>frontend.yaml<br/>shared by the chart's workloads"]
         workload["spring-service/&lt;workload&gt;.yaml<br/>frontend/&lt;workload&gt;.yaml"]
     end

@@ -12,7 +12,15 @@ QUANTITY = re.compile(r"^(\d+)([a-zA-Z]*)$")
 PASSWORD_LIST = re.compile(r"passwordBlacklist\(([^)]*)\)")
 PASSWORD_LIST_LINES = 10000
 SITE_URLS = {"CUSTOMER_SITE_URL": "web", "KC_HOSTNAME": "admin", "PARTNER_SITE_URL": "partner"}
+ENVIRONMENT_VARIABLE = {"name": "env", "multi": False, "includeAll": True, "allValue": ".*"}
+ENVIRONMENT_FILTERS = {
+    "prometheus": 'namespace=~"$env"',
+    "grafana-clickhouse-datasource": "match(ResourceAttributes['deployment.environment.name'], '^($env)$')",
+}
 UNITS = {"": 1, "b": 1, "k": 1024, "m": 1024**2, "g": 1024**3, "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3}
+
+
+COMPOSE_ENVS = ("development", "platform")
 
 
 def read(path):
@@ -100,22 +108,22 @@ def compare_security(name, service, pod):
     problems = []
     user = f"{context.get('runAsUser')}:{context.get('runAsGroup')}"
     if user != service.get("user"):
-        problems.append(f"{name}: deploy/envs/local runs it as {user}, compose.yaml as {service.get('user')}")
+        problems.append(f"{name}: deploy/envs/development runs it as {user}, compose.yaml as {service.get('user')}")
     if context.get("runAsNonRoot") is not True:
-        problems.append(f"{name}: deploy/envs/local does not set runAsNonRoot")
+        problems.append(f"{name}: deploy/envs/development does not set runAsNonRoot")
     if (context.get("seccompProfile") or {}).get("type") != "RuntimeDefault":
-        problems.append(f"{name}: deploy/envs/local does not set seccompProfile RuntimeDefault")
+        problems.append(f"{name}: deploy/envs/development does not set seccompProfile RuntimeDefault")
     if context.get("allowPrivilegeEscalation") is not False:
-        problems.append(f"{name}: deploy/envs/local does not set allowPrivilegeEscalation: false")
+        problems.append(f"{name}: deploy/envs/development does not set allowPrivilegeEscalation: false")
     if (context.get("capabilities") or {}).get("drop") != ["ALL"]:
-        problems.append(f"{name}: deploy/envs/local does not drop every capability")
+        problems.append(f"{name}: deploy/envs/development does not drop every capability")
     if bool(context.get("readOnlyRootFilesystem")) != bool(service.get("read_only")):
-        problems.append(f"{name}: readOnlyRootFilesystem is {bool(context.get('readOnlyRootFilesystem'))} in deploy/envs/local, read_only is {bool(service.get('read_only'))} in compose.yaml")
+        problems.append(f"{name}: readOnlyRootFilesystem is {bool(context.get('readOnlyRootFilesystem'))} in deploy/envs/development, read_only is {bool(service.get('read_only'))} in compose.yaml")
     empty_dirs = {volume["name"] for volume in pod.get("volumes") or [] if "emptyDir" in volume}
     scratch = {mount["mountPath"] for mount in container.get("volumeMounts") or [] if mount["name"] in empty_dirs}
     tmpfs = {entry.split(":", 1)[0] for entry in service.get("tmpfs") or []}
     if scratch != tmpfs:
-        problems.append(f"{name}: deploy/envs/local mounts emptyDir volumes at {sorted(scratch)}, compose.yaml tmpfs at {sorted(tmpfs)}")
+        problems.append(f"{name}: deploy/envs/development mounts emptyDir volumes at {sorted(scratch)}, compose.yaml tmpfs at {sorted(tmpfs)}")
     return problems
 
 
@@ -130,7 +138,7 @@ def compose_image(service):
 def compare_dependency(name, service, container):
     problems = []
     if service is None:
-        return [f"{name}: deploy/envs/local runs the dependency {name} but compose.yaml does not"]
+        return [f"{name}: deploy/envs/development runs the dependency {name} but compose.yaml does not"]
     image = compose_image(service)
     if container.get("image") != image:
         problems.append(f"{name}: image {container.get('image')} differs from {image} in compose.yaml")
@@ -140,16 +148,21 @@ def compare_dependency(name, service, container):
     return problems
 
 
-def unpulled_images(rendered_dir):
+def loaded_by_k8s_up(root, env):
+    path = os.path.join(root, "deploy", "envs", env, "gitops.yaml")
+    return os.path.isfile(path) and re.search(r"^repoURL: *file://", read(path), re.M) is not None
+
+
+def unpulled_images(root, rendered_dir):
     problems = []
     for file_name in sorted(os.listdir(rendered_dir)):
         env, extension = os.path.splitext(file_name)
-        if extension != ".json" or env == "local":
+        if extension != ".json" or loaded_by_k8s_up(root, env):
             continue
         for kind in ("Deployment", "StatefulSet", "Job"):
             for name, container in sorted(rendered_containers(os.path.join(rendered_dir, file_name), kind).items()):
                 if container.get("imagePullPolicy") == "Never":
-                    problems.append(f"{env}: {name} uses imagePullPolicy Never, which only deploy/envs/local may use")
+                    problems.append(f"{env}: {name} uses imagePullPolicy Never, which only an environment that Argo CD reads from the local mirror may use")
     return problems
 
 
@@ -171,7 +184,7 @@ def repo_server_mount(rendered_dir):
             mounts = {mount["name"] for mount in manifest["spec"]["template"]["spec"]["containers"][0].get("volumeMounts", [])}
             if "jaypay-git" in volumes & mounts:
                 return []
-    return ["argocd: argocd-repo-server does not mount jaypay-git, the repository that deploy/envs/local/gitops.yaml points at"]
+    return ["argocd: argocd-repo-server does not mount jaypay-git, the repository that deploy/envs/development/gitops.yaml points at"]
 
 
 def compare(name, service, container, secret_keys):
@@ -180,14 +193,14 @@ def compare(name, service, container, secret_keys):
     deployed_env = {}
     for entry in container.get("env") or []:
         if entry["name"] in deployed_env:
-            problems.append(f"{name}: deploy/envs/local sets {entry['name']} twice")
+            problems.append(f"{name}: deploy/envs/development sets {entry['name']} twice")
         deployed_env[entry["name"]] = entry
 
     expected = set(compose_env)
     for key in sorted(expected - set(deployed_env)):
-        problems.append(f"{name}: compose.yaml passes {key} but deploy/envs/local does not")
+        problems.append(f"{name}: compose.yaml passes {key} but deploy/envs/development does not")
     for key in sorted(set(deployed_env) - expected):
-        problems.append(f"{name}: deploy/envs/local passes {key} but compose.yaml does not")
+        problems.append(f"{name}: deploy/envs/development passes {key} but compose.yaml does not")
 
     for key, entry in sorted(deployed_env.items()):
         reference = SECRET_REFERENCE.match(compose_env.get(key, ""))
@@ -206,13 +219,16 @@ def compare(name, service, container, secret_keys):
 
 
 def network_policies(root, rendered_dir, write):
-    problems = []
+    problems, envs = [], []
     for env in sorted(os.listdir(os.path.join(root, "deploy", "envs"))):
         manifests = network_policy.load(os.path.join(rendered_dir, f"{env}.json"))
         config_files = network_policy.config_files(os.path.join(rendered_dir, "config", f"{env}.json"))
         namespace = re.search(r"^namespace: *(\S+)", read(os.path.join(root, "deploy", "envs", env, "gitops.yaml")), re.MULTILINE).group(1)
-        derived, derive_problems = network_policy.derived_calls(manifests, config_files, namespace)
-        problems += [f"{env}: {problem}" for problem in derive_problems]
+        envs.append((env, namespace, manifests, config_files))
+    derived_all, derive_problems = network_policy.derived_calls([(namespace, manifests, config_files) for _, namespace, manifests, config_files in envs])
+    problems += derive_problems
+    for env, namespace, manifests, _ in envs:
+        derived = {(callee, port, caller) for callee_namespace, callee, port, caller in derived_all if callee_namespace == namespace}
         if write:
             path = os.path.join(root, "deploy", "envs", env, "network-policy", "calls.yaml")
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -225,7 +241,7 @@ def network_policies(root, rendered_dir, write):
         for callee, port, caller in sorted(derived - allowed, key=str):
             problems.append(f"{env}: {caller} calls {callee} on port {port}, but no NetworkPolicy allows it, run make network-policy")
         for callee, port, caller in sorted(allowed - derived, key=str):
-            problems.append(f"{env}: a NetworkPolicy lets {caller} reach {callee} on port {port}, but nothing in deploy/envs/{env} makes that call, run make network-policy")
+            problems.append(f"{env}: a NetworkPolicy lets {caller} reach {callee} on port {port}, but nothing in deploy/envs makes that call, run make network-policy")
     return problems
 
 
@@ -282,6 +298,46 @@ def password_lists_too_short(root):
     return problems
 
 
+def dashboard_queries(dashboard):
+    for variable in dashboard.get("templating", {}).get("list", []):
+        if variable.get("type") == "query" and variable["name"] != ENVIRONMENT_VARIABLE["name"]:
+            query = variable["query"]
+            yield f"the variable {variable['name']}", variable["datasource"]["type"], query.get("rawSql") if isinstance(query, dict) else query
+    panels = list(dashboard.get("panels", []))
+    while panels:
+        panel = panels.pop(0)
+        panels += panel.get("panels", [])
+        for target in panel.get("targets", []):
+            source = (target.get("datasource") or panel["datasource"])["type"]
+            yield f"the panel {panel['title']}", source, target.get("rawSql") or target.get("expr")
+
+
+def missing_environment(source, query):
+    if source == "prometheus":
+        selectors = re.findall(r"\{[^}]*\}", query)
+        return not selectors or any(ENVIRONMENT_FILTERS[source] not in selector for selector in selectors)
+    if source == "grafana-clickhouse-datasource":
+        tables = len(re.findall(r"\bFROM\b", query, re.IGNORECASE))
+        return not tables or query.count(ENVIRONMENT_FILTERS[source]) < tables
+    return True
+
+
+def dashboards_blind_to_environment(root):
+    directory = os.path.join(root, "infra", "docker", "grafana", "dashboards")
+    problems = []
+    for name in sorted(os.listdir(directory)):
+        dashboard = json.loads(read(os.path.join(directory, name)))
+        variables = {variable["name"]: variable for variable in dashboard.get("templating", {}).get("list", [])}
+        variable = variables.get(ENVIRONMENT_VARIABLE["name"], {})
+        if any(variable.get(key) != value for key, value in ENVIRONMENT_VARIABLE.items()):
+            problems.append(f"grafana: {name} has no single-select variable env with All as .*, so it cannot show one environment of the platform Grafana")
+        for where, source, query in dashboard_queries(dashboard):
+            if missing_environment(source, query or ""):
+                problems.append(f"grafana: {where} of {name} reads {source} without {ENVIRONMENT_FILTERS.get(source, 'an environment filter')} in every "
+                                f"{'selector' if source == 'prometheus' else 'FROM'}, so it mixes the environments of the platform Grafana")
+    return problems
+
+
 def image_values(value):
     if isinstance(value, dict):
         for key, item in value.items():
@@ -310,7 +366,7 @@ def site_urls(root, services, local):
     return [
         ("frontend/apps/partner/src/keycloak.ts: jayPayUrl", partner.group(1) if partner else None, "web"),
         *((f"compose.yaml: keycloak {key}", compose_env.get(key), listener) for key, listener in SITE_URLS.items()),
-        *((f"deploy/envs/local: keycloak {key}", deployed_env.get(key), listener) for key, listener in SITE_URLS.items()),
+        *((f"deploy/envs/development: keycloak {key}", deployed_env.get(key), listener) for key, listener in SITE_URLS.items()),
     ]
 
 
@@ -349,12 +405,13 @@ def main():
     if sys.argv[3:] == ["--write-gateway-config"]:
         report(gateway_config(root, rendered_dir, write=True), "check-deploy: run make verify STEPS=charts to check the result")
         return
-    local = os.path.join(rendered_dir, "local.json")
-    deployed_pods = rendered_pods(local, "Deployment")
-    dependency_pods = rendered_pods(local, "StatefulSet")
+    local = os.path.join(rendered_dir, "development.json")
+    stack = [os.path.join(rendered_dir, f"{env}.json") for env in COMPOSE_ENVS]
+    deployed_pods = {name: pod for path in stack for name, pod in rendered_pods(path, "Deployment").items()}
+    dependency_pods = {name: pod for path in stack for name, pod in rendered_pods(path, "StatefulSet").items()}
     deployed = {name: pod["containers"][0] for name, pod in deployed_pods.items()}
     dependencies = {name: pod["containers"][0] for name, pod in dependency_pods.items()}
-    job_pods = rendered_jobs(local)
+    job_pods = {name: pod for path in stack for name, pod in rendered_jobs(path).items()}
     services = compose_services(os.path.join(root, "infra", "docker"))
     secret_keys = {line.split("=", 1)[0] for line in read(os.path.join(root, "infra", "docker", ".env.example")).splitlines() if "=" in line}
 
@@ -363,12 +420,12 @@ def main():
     for name, service in workloads(root, services):
         expected.add(name)
         if name not in deployed:
-            problems.append(f"{name}: compose.yaml runs it but deploy/envs/local has no workload {name}")
+            problems.append(f"{name}: compose.yaml runs it but deploy/envs/development has no workload {name}")
             continue
         problems += compare(name, service, deployed[name], secret_keys)
         problems += compare_security(name, service, deployed_pods[name])
     for name in sorted(set(deployed) - expected):
-        problems.append(f"{name}: deploy/envs/local has it but compose.yaml does not run it")
+        problems.append(f"{name}: deploy/envs/development has it but compose.yaml does not run it")
     for name, container in sorted(dependencies.items()):
         problems += compare_dependency(name, services.get(name), container)
         if name in services:
@@ -376,13 +433,13 @@ def main():
     for name, pod in sorted(job_pods.items()):
         container = pod["containers"][0]
         if name not in services:
-            problems.append(f"{name}: deploy/envs/local runs the Job {name} but compose.yaml does not")
+            problems.append(f"{name}: deploy/envs/development runs the Job {name} but compose.yaml does not")
             continue
         problems += sorted(set(compare(name, services[name], container, secret_keys) + compare_dependency(name, services[name], container)))
         problems += compare_security(name, services[name], pod)
     problems += compose_hardening(services)
-    problems += pods_blind_to_their_files(local)
-    problems += unpulled_images(rendered_dir)
+    problems += [problem for path in stack for problem in pods_blind_to_their_files(path)]
+    problems += unpulled_images(root, rendered_dir)
     problems += rendered_secrets(root, rendered_dir)
     problems += repo_server_mount(rendered_dir)
     problems += network_policies(root, rendered_dir, write=False)
@@ -391,7 +448,8 @@ def main():
     problems += limits_that_miss_query_strings(local)
     problems += password_lists_too_short(root)
     problems += gateway_images_by_tag(rendered_dir)
-    report(problems, f"check-deploy: deploy/envs/local and compose.yaml agree on {len(expected)} workloads, {len(dependencies)} dependencies and {len(job_pods)} job{'' if len(job_pods) == 1 else 's'}, every NetworkPolicy matches the calls, and the site addresses match the gateway listeners")
+    problems += dashboards_blind_to_environment(root)
+    report(problems, f"check-deploy: deploy/envs/development and compose.yaml agree on {len(expected)} workloads, {len(dependencies)} dependencies and {len(job_pods)} job{'' if len(job_pods) == 1 else 's'}, every NetworkPolicy matches the calls, the site addresses match the gateway listeners, and every dashboard query filters by the environment")
 
 
 if __name__ == "__main__":

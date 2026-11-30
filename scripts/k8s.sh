@@ -4,17 +4,24 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 profile=jaypay
-env_dir=deploy/envs/local
+env_dir=deploy/envs/development
 setting() { sed -n "s/^$1: *//p" "$env_dir/gitops.yaml"; }
 namespace=$(setting namespace)
 revision=$(setting revision)
 repo_path=$(setting repoURL)
 repo_path=${repo_path#file://}
-rendered=build/charts/local
+rendered=build/charts/development
+app_envs=(development staging production)
+envs=(platform "${app_envs[@]}")
+env_setting() { sed -n "s/^$2: *//p" "deploy/envs/$1/gitops.yaml"; }
+env_namespace() { env_setting "$1" namespace; }
+platform_namespace=$(env_namespace platform)
 kubernetes_version=v1.32.0
 timeout=${K8S_TIMEOUT:-1200}
 host_git=$root/build/k8s/git
 mirror=$host_git/$(basename "$repo_path")
+environments=$root/build/k8s/environments
+helm_image=$(sed -n 's/^HELM_IMAGE=//p' scripts/verify.sh)
 mkdir -p build/k8s
 export KUBECONFIG=$root/build/k8s/kubeconfig
 export GIT_AUTHOR_NAME="make k8s-up" GIT_AUTHOR_EMAIL=k8s-up@jaypay.localhost
@@ -29,6 +36,7 @@ mirror_git() { git --git-dir "$mirror" "$@"; }
 node_docker() { (eval "$(minikube --profile "$profile" docker-env --shell bash)" && docker "$@"); }
 changed_images=()
 published=""
+repository_envs=()
 
 until_true() {
   local what=$1 deadline=$((SECONDS + timeout)) next_report=$((SECONDS + 30))
@@ -55,13 +63,14 @@ with_retries() {
 }
 
 rendered_containers() {
-  python3 - "$rendered.json" "$1" <<'PY'
+  python3 - "$1" "${envs[@]/#/build/charts/}" <<'PY'
 import json, sys
-for line in open(sys.argv[1]):
-    manifest = json.loads(line)
-    if manifest["kind"] == sys.argv[2]:
-        container = manifest["spec"]["template"]["spec"]["containers"][0]
-        print(manifest["metadata"]["name"], container["image"], container.get("imagePullPolicy", ""))
+for path in sys.argv[2:]:
+    for line in open(f"{path}.json"):
+        manifest = json.loads(line)
+        if manifest["kind"] == sys.argv[1]:
+            container = manifest["spec"]["template"]["spec"]["containers"][0]
+            print(manifest["metadata"]["name"], container["image"], container.get("imagePullPolicy", ""))
 PY
 }
 
@@ -126,7 +135,7 @@ start_cluster() {
     minikube update-context --profile "$profile" >/dev/null
   else
     minikube start --profile "$profile" --driver docker --container-runtime docker \
-      --kubernetes-version "$kubernetes_version" --cpus "${K8S_CPUS:-max}" --memory "${K8S_MEMORY:-14g}" --cni kindnet \
+      --kubernetes-version "$kubernetes_version" --cpus "${K8S_CPUS:-max}" --memory "${K8S_MEMORY:-20g}" --cni kindnet \
       --mount --mount-string "$host_git:$(dirname "$repo_path")"
   fi
 }
@@ -156,15 +165,104 @@ publish_working_tree() {
 
 applications() {
   argocd get applications --selector "app.kubernetes.io/part-of=jaypay${1:+,app.kubernetes.io/component=$1}" \
-    --output jsonpath='{range .items[*]}{.metadata.name} {.status.sync.revision} {.status.sync.status} {.status.health.status}{"\n"}{end}'
+    --output jsonpath='{range .items[*]}{.metadata.name} {.status.sync.revision}{.status.sync.revisions[*]} {.status.sync.status} {.status.health.status}{"\n"}{end}'
 }
 
-applications_converged() {
-  local component=$1 expected=$2 total ready
-  total=$(applications "$component" | grep -c . || true)
-  ready=$(applications "$component" | grep -c " $published Synced Healthy$" || true)
-  echo "$ready of $expected ${component:-applications} synced to ${published:0:12} and healthy, $total generated" >build/k8s/last
+is_repository_env() { [[ " ${repository_envs[*]-} " == *" $1 "* ]]; }
+chart_revision() { sed -n 's/^chartRevision: *//p' "$environments/$1/$1/charts.yaml"; }
+
+env_files() {
+  local dir=deploy/envs/$1
+  is_repository_env "$1" && dir=$environments/$1/$1
+  find "$dir" -mindepth 2 -maxdepth 2 -path "$dir/${2:-*}/*.yaml" | wc -l | tr -d ' '
+}
+
+env_revision() {
+  if is_repository_env "$1"; then
+    echo "$(chart_revision "$1") $(git -C "$environments/$1" rev-parse HEAD)"
+  else
+    echo "$published"
+  fi
+}
+
+converged() {
+  local component=$1 listing env expected=0 ready=0 total=0
+  shift
+  listing=$(applications "$component")
+  for env in "$@"; do
+    expected=$((expected + $(env_files "$env" "$component")))
+    ready=$((ready + $(grep -c "^$env-[^ ]* $(env_revision "$env") Synced Healthy$" <<<"$listing" || true)))
+    total=$((total + $(grep -c "^$env-" <<<"$listing" || true)))
+  done
+  echo "$ready of $expected ${component:-applications} of $* synced and healthy, $total generated" >build/k8s/last
   [ "$total" -eq "$expected" ] && [ "$ready" -eq "$expected" ]
+}
+
+environment_git() {
+  GIT_SSH_COMMAND="ssh -i $(printf %q "$K8S_ENV_REPO_KEY") -o IdentitiesOnly=yes -o BatchMode=yes" git "$@"
+}
+
+unpinned_workloads() {
+  local file name
+  for file in "$1/$2"/*.yaml; do
+    [ -e "$file" ] || continue
+    name=$(basename "$file" .yaml)
+    grep -Eqx "    $name: sha256:[0-9a-f]{64}" "$1/$2.yaml" 2>/dev/null || printf '%s ' "$name"
+  done
+}
+
+read_environment_repository() {
+  local env clone branch unpulled unpinned chart readers=()
+  repository_envs=()
+  [ -n "${K8S_ENV_REPO:-}${K8S_ENV_REPO_KEY:-}" ] || return 0
+  [ -n "${K8S_ENV_REPO:-}" ] && [ -n "${K8S_ENV_REPO_KEY:-}" ] ||
+    fail "set both K8S_ENV_REPO, the environment repository, and K8S_ENV_REPO_KEY, the path of its read-only deploy key, or neither"
+  [ -f "$K8S_ENV_REPO_KEY" ] && [ -r "$K8S_ENV_REPO_KEY" ] || fail "K8S_ENV_REPO_KEY is $K8S_ENV_REPO_KEY, which is no readable file"
+  for env in "${app_envs[@]}"; do
+    [ -n "$(env_setting "$env" chartRepoURL)" ] || continue
+    readers+=("$env")
+    clone=$environments/$env
+    branch=$(env_setting "$env" environmentRevision)
+    rm -rf "$clone"
+    environment_git clone --quiet --depth 1 --branch "$branch" "$K8S_ENV_REPO" "$clone" ||
+      fail "could not clone $branch of $K8S_ENV_REPO with the key in K8S_ENV_REPO_KEY"
+    if [ ! -d "$clone/$env" ]; then
+      log "$K8S_ENV_REPO has no directory $env, so $env reads the local mirror"
+      continue
+    fi
+    grep -Eqx "chartRevision: *[0-9a-f]{40}" "$clone/$env/charts.yaml" 2>/dev/null ||
+      fail "$env/charts.yaml of $K8S_ENV_REPO must set chartRevision to the full commit of $(env_setting "$env" chartRepoURL) whose charts $env runs"
+    unpulled=$(cd "$clone" && grep -rlE "^ *(pullPolicy: *Never|tag: *working-tree) *$" "$env" | tr '\n' ' ' || true)
+    [ -z "$unpulled" ] || fail "${unpulled% } of $K8S_ENV_REPO name an image that only make k8s-up loads, set a released tag and leave pullPolicy out"
+    for chart in spring-service frontend; do
+      unpinned=$(unpinned_workloads "$clone/$env" "$chart")
+      [ -z "$unpinned" ] || fail "$env/$chart.yaml of $K8S_ENV_REPO pins no digest of ${unpinned% }, which make deploy-staging and make promote-production write"
+    done
+    repository_envs+=("$env")
+    log "$env reads $K8S_ENV_REPO at $(git -C "$clone" rev-parse --short=12 HEAD) and the charts at $(chart_revision "$env" | cut -c1-12)"
+  done
+  [ ${#repository_envs[@]} -gt 0 ] || fail "$K8S_ENV_REPO has a directory for none of ${readers[*]-}"
+}
+
+render_repository_gitops() {
+  local env
+  for env in ${repository_envs[@]+"${repository_envs[@]}"}; do
+    mkdir -p "build/charts/$env"
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$root:/repo" -w /repo "$helm_image" \
+      template gitops deploy/charts/gitops --namespace "$(env_namespace "$env")" -f "deploy/envs/$env/gitops.yaml" \
+      --set-string "environmentRepoURL=$K8S_ENV_REPO" >"build/charts/$env/gitops.yaml"
+  done
+}
+
+connect_environment_repository() {
+  if [ ${#repository_envs[@]} -eq 0 ]; then
+    argocd delete secret environment-repository --ignore-not-found >/dev/null
+    return
+  fi
+  argocd create secret generic environment-repository --from-literal=type=git --from-literal=url="$K8S_ENV_REPO" \
+    --from-file=sshPrivateKey="$K8S_ENV_REPO_KEY" --dry-run=client --output yaml |
+    cluster label --local --filename - argocd.argoproj.io/secret-type=repository --output yaml |
+    argocd apply --server-side --filename - >/dev/null
 }
 
 install_argocd() {
@@ -199,20 +297,25 @@ gateway_service() {
 }
 
 up() {
-  local started=$SECONDS deployed name workload_files dependency_files
+  local started=$SECONDS deployed name
   scripts/verify.sh charts
+  read_environment_repository
+  render_repository_gitops
   start_cluster
-  cluster create namespace "$namespace" --dry-run=client --output yaml | cluster apply --server-side --filename - >/dev/null
-  kube create secret generic jaypay --from-env-file=infra/docker/.env --dry-run=client --output yaml |
-    kube apply --server-side --filename - >/dev/null
+  for env in "${envs[@]}"; do
+    cluster create namespace "$(env_namespace "$env")" --dry-run=client --output yaml | cluster apply --server-side --filename - >/dev/null
+    cluster --namespace "$(env_namespace "$env")" create secret generic jaypay --from-env-file=infra/docker/.env --dry-run=client --output yaml |
+      cluster --namespace "$(env_namespace "$env")" apply --server-side --filename - >/dev/null
+  done
   log "installing Argo CD"
   with_retries install_argocd
+  connect_environment_repository
   log "installing Envoy Gateway"
   with_retries install_envoy_gateway
   trap stop_pulls EXIT
   pull_dependency_images
   publish_working_tree
-  deployed=$(kube get deployment --output name)
+  deployed=$(for env in "${app_envs[@]}"; do cluster --namespace "$(env_namespace "$env")" get deployment --output name | sed "s|^|$(env_namespace "$env")/|"; done)
   load_images
   argocd wait --for=condition=Established crd/applicationsets.argoproj.io crd/applications.argoproj.io --timeout=60s >/dev/null
   argocd rollout status statefulset/argocd-application-controller --timeout=600s >/dev/null
@@ -224,19 +327,22 @@ up() {
   gateway_certificates
   gateway_system wait --for=condition=Available deployment/envoy-gateway deployment/valkey --timeout=600s >/dev/null
   log "Envoy Gateway ready after $((SECONDS - started))s"
-  cluster apply --server-side --filename "$rendered/gitops.yaml" >/dev/null
-  for name in ${changed_images[@]+"${changed_images[@]}"}; do
-    if grep -qx "deployment.apps/$name" <<<"$deployed"; then
-      kube rollout restart deployment "$name"
-    fi
+  for env in "${envs[@]}"; do
+    cluster apply --server-side --filename "build/charts/$env/gitops.yaml" >/dev/null
   done
-  dependency_files=$(ls "$env_dir"/dependency/*.yaml | wc -l | tr -d ' ')
-  workload_files=$(ls "$env_dir"/*/*.yaml | wc -l | tr -d ' ')
-  until_true "the dependencies are synced and healthy" applications_converged dependency "$dependency_files"
+  for name in ${changed_images[@]+"${changed_images[@]}"}; do
+    for env in "${app_envs[@]}"; do
+      is_repository_env "$env" && continue
+      if grep -qx "$(env_namespace "$env")/deployment.apps/$name" <<<"$deployed"; then
+        cluster --namespace "$(env_namespace "$env")" rollout restart deployment "$name"
+      fi
+    done
+  done
+  until_true "the dependencies are synced and healthy" converged dependency "${envs[@]}"
   log "dependencies ready after $((SECONDS - started))s"
-  until_true "every application is synced and healthy" applications_converged "" "$workload_files"
+  until_true "every application is synced and healthy" converged "" "${envs[@]}"
   wait
-  log "$workload_files applications synced to ${published:0:12} and healthy after $((SECONDS - started))s"
+  log "$(cat build/k8s/last) after $((SECONDS - started))s, the local mirror at ${published:0:12}"
   log "KUBECONFIG=$KUBECONFIG kubectl --namespace $namespace get pods"
 }
 
@@ -263,21 +369,35 @@ forward() {
 }
 
 smoke() {
+  local env
+  read_environment_repository
+  for env in ${K8S_SMOKE_ENVS:-${app_envs[@]}}; do
+    log "smoke test of $env"
+    if is_repository_env "$env"; then
+      until_true "$env runs what $K8S_ENV_REPO holds" converged "" "$env"
+      log "$(cat build/k8s/last) at $(env_revision "$env"), images: $(cluster --namespace "$(env_namespace "$env")" get deployments \
+        --output jsonpath='{range .items[*]}{.spec.template.spec.containers[0].image}{"\n"}{end}' | sort -u | tr '\n' ' ')"
+    fi
+    (namespace=$(env_namespace "$env"); smoke_environment)
+  done
+}
+
+smoke_environment() {
   local web_port admin_port partner_port clickhouse prometheus banking money grafana vault
   web_port=$(kube get gateway gateway --output jsonpath='{.spec.listeners[?(@.name=="web")].port}')
   admin_port=$(kube get gateway gateway --output jsonpath='{.spec.listeners[?(@.name=="admin")].port}')
   partner_port=$(kube get gateway gateway --output jsonpath='{.spec.listeners[?(@.name=="partner")].port}')
   trap stop_forwards EXIT
-  forward clickhouse "$namespace" service/clickhouse :8123
+  forward clickhouse "$platform_namespace" service/clickhouse :8123
   clickhouse=$forwarded_port
-  forward prometheus "$namespace" service/prometheus :9090
+  forward prometheus "$platform_namespace" service/prometheus :9090
   prometheus=$forwarded_port
   forward banking-service "$namespace" service/banking-service :8080
   banking=$forwarded_port
   forward keycloak "$namespace" service/keycloak 8092:8080
   forward money-service "$namespace" service/money-service :8080
   money=$forwarded_port
-  forward grafana "$namespace" service/grafana :3000
+  forward grafana "$platform_namespace" service/grafana :3000
   grafana=$forwarded_port
   forward vault "$namespace" service/vault :8200
   vault=$forwarded_port
@@ -287,7 +407,7 @@ smoke() {
   until_true "the gateway answers through the port-forward" curl -s -o /dev/null "http://localhost:$admin_port/"
   until_true "the partner site answers through the port-forward" curl -s -o /dev/null "http://localhost:$partner_port/"
   until_true "the gateway answers for the customer site" curl -s -o /dev/null "http://localhost:$web_port/"
-  SMOKE_STACK=kubernetes SMOKE_NAMESPACE=$namespace SMOKE_WEB_URL="http://localhost:$web_port" SMOKE_ADMIN_URL="http://localhost:$admin_port" SMOKE_PARTNER_URL="http://localhost:$partner_port" \
+  SMOKE_STACK=kubernetes SMOKE_NAMESPACE=$namespace SMOKE_NAMESPACES="$platform_namespace $namespace" SMOKE_WEB_URL="http://localhost:$web_port" SMOKE_ADMIN_URL="http://localhost:$admin_port" SMOKE_PARTNER_URL="http://localhost:$partner_port" \
     SMOKE_CLICKHOUSE_URL="http://127.0.0.1:$clickhouse" SMOKE_PROMETHEUS_URL="http://127.0.0.1:$prometheus" \
     SMOKE_BANKING_URL="http://127.0.0.1:$banking" SMOKE_KEYCLOAK_URL=http://localhost:8092 SMOKE_MONEY_URL="http://127.0.0.1:$money" \
     SMOKE_GRAFANA_URL="http://127.0.0.1:$grafana" SMOKE_VAULT_URL="http://127.0.0.1:$vault" \
@@ -344,13 +464,13 @@ replicas: $scaled")
   started=$SECONDS
   log "committed ${commit:0:12} to $revision, which sets $file to $scaled replicas"
   until_true "the commit reaches the cluster" replicas_are "$workload" "$scaled"
-  until_true "local-$workload is synced to the commit" application_at "local-$workload" "$commit"
+  until_true "development-$workload is synced to the commit" application_at "development-$workload" "$commit"
   log "PASSED: the commit reached the cluster in $((SECONDS - started))s, nothing was applied by hand"
 
   commit=$(commit_to_mirror "Scale $workload back to $replicas replicas" "$file" "$original")
   scaled_file=""
   until_true "the revert commit reaches the cluster" replicas_are "$workload" "$replicas"
-  until_true "local-$workload is synced to the revert commit" application_at "local-$workload" "$commit"
+  until_true "development-$workload is synced to the revert commit" application_at "development-$workload" "$commit"
   log "committed ${commit:0:12}, which restores $file, and the cluster followed"
 
   kube scale deployment "$workload" --replicas "$((replicas + 2))" >/dev/null
@@ -361,8 +481,11 @@ replicas: $scaled")
 }
 
 policy_check() {
-  [ -f "$rendered.json" ] || fail "$rendered.json is missing, run make k8s-up first"
-  python3 scripts/policy-check.py "$root" "$rendered.json" "$namespace" "$profile"
+  local env
+  for env in "${envs[@]}"; do
+    [ -f "build/charts/$env.json" ] || fail "build/charts/$env.json is missing, run make k8s-up first"
+    python3 scripts/policy-check.py "$root" "build/charts/$env.json" "$(env_namespace "$env")" "$profile"
+  done
 }
 
 down() {
@@ -376,6 +499,7 @@ case "${1:-}" in
   gitops-check) gitops_check ;;
   policy-check) policy_check ;;
   gateway-certificates) gateway_certificates ;;
+  environment-repository) read_environment_repository; render_repository_gitops; connect_environment_repository ;;
   down) down ;;
-  *) echo "usage: $0 up|smoke|gitops-check|policy-check|gateway-certificates|down" >&2; exit 2 ;;
+  *) echo "usage: $0 up|smoke|gitops-check|policy-check|gateway-certificates|environment-repository|down" >&2; exit 2 ;;
 esac

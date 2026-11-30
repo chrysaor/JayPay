@@ -69,9 +69,9 @@ def outside_callers(manifests):
                 if "namespaceSelector" in peer:
                     labels = peer["podSelector"]["matchLabels"]
                     namespace = peer["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"]
-                    found[network_policy.GATEWAY] = (namespace, ",".join(f"{key}={value}" for key, value in sorted(labels.items())))
-    if not found:
-        sys.exit(f"policy-check: FAILED: no NetworkPolicy admits {network_policy.GATEWAY}")
+                    selector = ",".join(f"{key}={value}" for key, value in sorted(labels.items()))
+                    name = network_policy.GATEWAY if network_policy.GATEWAY_POD_LABEL in labels else f"{namespace}/{labels[network_policy.NAME]}"
+                    found[name] = (namespace, selector)
     return found
 
 
@@ -138,9 +138,12 @@ def reach(context, namespace, pod, targets, image):
     return outcome_of(result.stdout)
 
 
-def required_callers(root):
+def required_callers(root, manifests):
     apps = os.path.join(root, "frontend", "apps")
     sites = {f"frontend-{app}" for app in os.listdir(apps) if os.path.isdir(os.path.join(apps, app))}
+    deployed = {manifest["metadata"]["name"] for manifest in manifests if manifest.get("kind") == "Deployment"}
+    if not sites & deployed:
+        return {PROBE, STRANGER}
     return {PROBE, STRANGER, network_policy.GATEWAY, *sites}
 
 
@@ -186,6 +189,7 @@ def main():
     targets[RATE_LIMIT_STORE] = ("valkey", "valkey")
 
     outside = outside_callers(manifests)
+    kubectl(context, "wait", "--for=delete", f"namespace/{OUTSIDE_NAMESPACE}", "--timeout=180s", check=False)
     kubectl(context, "apply", "--filename", "-", stdin=json.dumps({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": OUTSIDE_NAMESPACE}}))
     try:
         for probe_namespace, label in ((namespace, PROBE), (OUTSIDE_NAMESPACE, OUTSIDE_LABEL)):
@@ -207,7 +211,7 @@ def main():
         untestable = [name for name, _, _, outcome in results if outcome is None]
         if untestable:
             print(f"policy-check: no nc or bash and no guest container in {', '.join(untestable)}, skipped as callers")
-        failures, opened, refused = judge(results, targets, allowed, required_callers(root))
+        failures, opened, refused = judge(results, targets, allowed, required_callers(root, manifests))
         for failure in failures:
             print(f"policy-check: {failure}")
         if failures:
