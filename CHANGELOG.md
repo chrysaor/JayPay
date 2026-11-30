@@ -4,6 +4,10 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ## [Unreleased]
 
+### Changed
+
+- The Java version is frozen at 0.9.0 while the backend is written again in Rust in [chrysaor/jaypay-rs](https://github.com/chrysaor/jaypay-rs). The Rust version starts with empty stores, so balances, ledger entries and history of a 0.9.0 stack do not carry over. `docs/handover.md` lists where each open issue goes ([#325](https://github.com/chrysaor/JayPay/issues/325))
+
 ## [0.9.0] - 2026-12-01
 
 ### Added
