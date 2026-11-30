@@ -98,6 +98,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0062](0062-saml-link-by-a-persistent-name-id.md) | The partner realm links a SAML account by a persistent name id | 0.8.0 | accepted | [#273](https://github.com/chrysaor/JayPay/issues/273) |
 | [0063](0063-observability-in-a-platform-namespace.md) | The tools that observe the stack run once in the namespace platform, for every environment | 0.9.0 (unreleased) | accepted | [#324](https://github.com/chrysaor/JayPay/issues/324) |
 | [0064](0064-requests-near-measured-use.md) | Memory requests follow measured use, and the JVMs start smaller | 0.9.0 (unreleased) | accepted | [#324](https://github.com/chrysaor/JayPay/issues/324) |
+| [0065](0065-release-tag-publishes-the-tested-candidate.md) | A release tag publishes the candidate of the release branch head it merges, and builds nothing | 0.9.0 (unreleased) | accepted | [#322](https://github.com/chrysaor/JayPay/issues/322) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 
