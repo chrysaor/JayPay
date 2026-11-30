@@ -4,6 +4,10 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ## [Unreleased]
 
+### Changed
+
+- In the cluster, ClickHouse, the OpenTelemetry Collector, Prometheus and Grafana run in the namespace `platform` instead of `jaypay`, where every environment sends to them. Prometheus labels each service with its `namespace`, and a port-forward to Grafana or Prometheus names `--namespace platform` ([#324](https://github.com/chrysaor/JayPay/issues/324))
+
 ## [0.8.0] - 2026-11-30
 
 ### Added

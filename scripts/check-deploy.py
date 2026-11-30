@@ -15,6 +15,9 @@ SITE_URLS = {"CUSTOMER_SITE_URL": "web", "KC_HOSTNAME": "admin", "PARTNER_SITE_U
 UNITS = {"": 1, "b": 1, "k": 1024, "m": 1024**2, "g": 1024**3, "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3}
 
 
+COMPOSE_ENVS = ("local", "platform")
+
+
 def read(path):
     with open(path, encoding="utf-8") as handle:
         return handle.read()
@@ -144,7 +147,7 @@ def unpulled_images(rendered_dir):
     problems = []
     for file_name in sorted(os.listdir(rendered_dir)):
         env, extension = os.path.splitext(file_name)
-        if extension != ".json" or env == "local":
+        if extension != ".json" or env in COMPOSE_ENVS:
             continue
         for kind in ("Deployment", "StatefulSet", "Job"):
             for name, container in sorted(rendered_containers(os.path.join(rendered_dir, file_name), kind).items()):
@@ -206,13 +209,16 @@ def compare(name, service, container, secret_keys):
 
 
 def network_policies(root, rendered_dir, write):
-    problems = []
+    problems, envs = [], []
     for env in sorted(os.listdir(os.path.join(root, "deploy", "envs"))):
         manifests = network_policy.load(os.path.join(rendered_dir, f"{env}.json"))
         config_files = network_policy.config_files(os.path.join(rendered_dir, "config", f"{env}.json"))
         namespace = re.search(r"^namespace: *(\S+)", read(os.path.join(root, "deploy", "envs", env, "gitops.yaml")), re.MULTILINE).group(1)
-        derived, derive_problems = network_policy.derived_calls(manifests, config_files, namespace)
-        problems += [f"{env}: {problem}" for problem in derive_problems]
+        envs.append((env, namespace, manifests, config_files))
+    derived_all, derive_problems = network_policy.derived_calls([(namespace, manifests, config_files) for _, namespace, manifests, config_files in envs])
+    problems += derive_problems
+    for env, namespace, manifests, _ in envs:
+        derived = {(callee, port, caller) for callee_namespace, callee, port, caller in derived_all if callee_namespace == namespace}
         if write:
             path = os.path.join(root, "deploy", "envs", env, "network-policy", "calls.yaml")
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -225,7 +231,7 @@ def network_policies(root, rendered_dir, write):
         for callee, port, caller in sorted(derived - allowed, key=str):
             problems.append(f"{env}: {caller} calls {callee} on port {port}, but no NetworkPolicy allows it, run make network-policy")
         for callee, port, caller in sorted(allowed - derived, key=str):
-            problems.append(f"{env}: a NetworkPolicy lets {caller} reach {callee} on port {port}, but nothing in deploy/envs/{env} makes that call, run make network-policy")
+            problems.append(f"{env}: a NetworkPolicy lets {caller} reach {callee} on port {port}, but nothing in deploy/envs makes that call, run make network-policy")
     return problems
 
 
@@ -350,11 +356,12 @@ def main():
         report(gateway_config(root, rendered_dir, write=True), "check-deploy: run make verify STEPS=charts to check the result")
         return
     local = os.path.join(rendered_dir, "local.json")
-    deployed_pods = rendered_pods(local, "Deployment")
-    dependency_pods = rendered_pods(local, "StatefulSet")
+    stack = [os.path.join(rendered_dir, f"{env}.json") for env in COMPOSE_ENVS]
+    deployed_pods = {name: pod for path in stack for name, pod in rendered_pods(path, "Deployment").items()}
+    dependency_pods = {name: pod for path in stack for name, pod in rendered_pods(path, "StatefulSet").items()}
     deployed = {name: pod["containers"][0] for name, pod in deployed_pods.items()}
     dependencies = {name: pod["containers"][0] for name, pod in dependency_pods.items()}
-    job_pods = rendered_jobs(local)
+    job_pods = {name: pod for path in stack for name, pod in rendered_jobs(path).items()}
     services = compose_services(os.path.join(root, "infra", "docker"))
     secret_keys = {line.split("=", 1)[0] for line in read(os.path.join(root, "infra", "docker", ".env.example")).splitlines() if "=" in line}
 
@@ -381,7 +388,7 @@ def main():
         problems += sorted(set(compare(name, services[name], container, secret_keys) + compare_dependency(name, services[name], container)))
         problems += compare_security(name, services[name], pod)
     problems += compose_hardening(services)
-    problems += pods_blind_to_their_files(local)
+    problems += [problem for path in stack for problem in pods_blind_to_their_files(path)]
     problems += unpulled_images(rendered_dir)
     problems += rendered_secrets(root, rendered_dir)
     problems += repo_server_mount(rendered_dir)
