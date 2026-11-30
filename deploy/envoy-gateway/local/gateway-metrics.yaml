@@ -6,7 +6,6 @@ metadata:
 spec:
   clusterIP: None
   selector:
-    gateway.envoyproxy.io/owning-gateway-namespace: jaypay
     gateway.envoyproxy.io/owning-gateway-name: gateway
   ports:
     - name: metrics

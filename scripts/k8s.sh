@@ -4,14 +4,15 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 profile=jaypay
-env_dir=deploy/envs/local
+env_dir=deploy/envs/development
 setting() { sed -n "s/^$1: *//p" "$env_dir/gitops.yaml"; }
 namespace=$(setting namespace)
 revision=$(setting revision)
 repo_path=$(setting repoURL)
 repo_path=${repo_path#file://}
-rendered=build/charts/local
-envs=(platform local)
+rendered=build/charts/development
+app_envs=(development staging production)
+envs=(platform "${app_envs[@]}")
 env_namespace() { sed -n "s/^namespace: *//p" "deploy/envs/$1/gitops.yaml"; }
 platform_namespace=$(env_namespace platform)
 kubernetes_version=v1.32.0
@@ -130,7 +131,7 @@ start_cluster() {
     minikube update-context --profile "$profile" >/dev/null
   else
     minikube start --profile "$profile" --driver docker --container-runtime docker \
-      --kubernetes-version "$kubernetes_version" --cpus "${K8S_CPUS:-max}" --memory "${K8S_MEMORY:-14g}" --cni kindnet \
+      --kubernetes-version "$kubernetes_version" --cpus "${K8S_CPUS:-max}" --memory "${K8S_MEMORY:-20g}" --cni kindnet \
       --mount --mount-string "$host_git:$(dirname "$repo_path")"
   fi
 }
@@ -218,7 +219,7 @@ up() {
   trap stop_pulls EXIT
   pull_dependency_images
   publish_working_tree
-  deployed=$(kube get deployment --output name)
+  deployed=$(for env in "${app_envs[@]}"; do cluster --namespace "$(env_namespace "$env")" get deployment --output name | sed "s|^|$(env_namespace "$env")/|"; done)
   load_images
   argocd wait --for=condition=Established crd/applicationsets.argoproj.io crd/applications.argoproj.io --timeout=60s >/dev/null
   argocd rollout status statefulset/argocd-application-controller --timeout=600s >/dev/null
@@ -234,9 +235,11 @@ up() {
     cluster apply --server-side --filename "build/charts/$env/gitops.yaml" >/dev/null
   done
   for name in ${changed_images[@]+"${changed_images[@]}"}; do
-    if grep -qx "deployment.apps/$name" <<<"$deployed"; then
-      kube rollout restart deployment "$name"
-    fi
+    for env in "${app_envs[@]}"; do
+      if grep -qx "$(env_namespace "$env")/deployment.apps/$name" <<<"$deployed"; then
+        cluster --namespace "$(env_namespace "$env")" rollout restart deployment "$name"
+      fi
+    done
   done
   dependency_files=$(ls deploy/envs/*/dependency/*.yaml | wc -l | tr -d ' ')
   workload_files=$(ls deploy/envs/*/*/*.yaml | wc -l | tr -d ' ')
@@ -271,6 +274,14 @@ forward() {
 }
 
 smoke() {
+  local env
+  for env in ${K8S_SMOKE_ENVS:-${app_envs[@]}}; do
+    log "smoke test of $env"
+    (namespace=$(env_namespace "$env"); smoke_environment)
+  done
+}
+
+smoke_environment() {
   local web_port admin_port partner_port clickhouse prometheus banking money grafana vault
   web_port=$(kube get gateway gateway --output jsonpath='{.spec.listeners[?(@.name=="web")].port}')
   admin_port=$(kube get gateway gateway --output jsonpath='{.spec.listeners[?(@.name=="admin")].port}')
@@ -352,13 +363,13 @@ replicas: $scaled")
   started=$SECONDS
   log "committed ${commit:0:12} to $revision, which sets $file to $scaled replicas"
   until_true "the commit reaches the cluster" replicas_are "$workload" "$scaled"
-  until_true "local-$workload is synced to the commit" application_at "local-$workload" "$commit"
+  until_true "development-$workload is synced to the commit" application_at "development-$workload" "$commit"
   log "PASSED: the commit reached the cluster in $((SECONDS - started))s, nothing was applied by hand"
 
   commit=$(commit_to_mirror "Scale $workload back to $replicas replicas" "$file" "$original")
   scaled_file=""
   until_true "the revert commit reaches the cluster" replicas_are "$workload" "$replicas"
-  until_true "local-$workload is synced to the revert commit" application_at "local-$workload" "$commit"
+  until_true "development-$workload is synced to the revert commit" application_at "development-$workload" "$commit"
   log "committed ${commit:0:12}, which restores $file, and the cluster followed"
 
   kube scale deployment "$workload" --replicas "$((replicas + 2))" >/dev/null
