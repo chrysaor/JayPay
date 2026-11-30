@@ -95,6 +95,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0059](0059-endpoint-contract-records-fields.md) | The endpoint contract records the fields of every request and response, read from the Java sources | 0.8.0 (unreleased) | accepted | [#321](https://github.com/chrysaor/JayPay/issues/321) |
 | [0060](0060-logging-consumer-and-the-log-topic-removed.md) | logging-consumer, the log topic and the aspect that wrote it are removed | 0.8.0 (unreleased) | accepted | [#165](https://github.com/chrysaor/JayPay/issues/165) |
 | [0061](0061-compose-publishes-no-service-port.md) | Compose publishes no service port, and the services check no caller until the Rust version | 0.8.0 (unreleased) | accepted | [#273](https://github.com/chrysaor/JayPay/issues/273) |
+| [0062](0062-saml-link-by-a-persistent-name-id.md) | The partner realm links a SAML account by a persistent name id | 0.8.0 (unreleased) | accepted | [#273](https://github.com/chrysaor/JayPay/issues/273) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 

@@ -170,7 +170,7 @@
         "saml.assertion.signature": "true",
         "saml.authnstatement": "true",
         "saml.force.post.binding": "true",
-        "saml_name_id_format": "username",
+        "saml_name_id_format": "persistent",
         "saml_force_name_id_format": "true",
         "saml.encrypt": "false",
         "saml_assertion_consumer_url_post": "${PARTNER_SITE_URL}/realms/partner/broker/jaypay/endpoint",
