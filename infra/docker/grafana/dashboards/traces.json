@@ -31,7 +31,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT TraceId FROM otel.otel_traces WHERE $__timeFilter(Timestamp) GROUP BY TraceId HAVING argMin(SpanKind, Timestamp) = 'Server' ORDER BY min(Timestamp) DESC LIMIT 50",
+          "rawSql": "SELECT TraceId FROM otel.otel_traces WHERE $__timeFilter(Timestamp) AND (TraceId, ParentSpanId) NOT IN (SELECT TraceId, SpanId FROM otel.otel_traces WHERE $__timeFilter(Timestamp)) GROUP BY TraceId HAVING countIf(SpanKind != 'Server') = 0 ORDER BY min(Timestamp) DESC LIMIT 50",
           "format": 1,
           "queryType": "sql"
         },
