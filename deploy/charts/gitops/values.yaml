@@ -3,3 +3,6 @@ revision: ""
 environment: ""
 namespace: ""
 pollSeconds: 180
+chartRepoURL: ""
+environmentRepoURL: ""
+environmentRevision: ""

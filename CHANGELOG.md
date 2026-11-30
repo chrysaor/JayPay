@@ -4,6 +4,10 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ## [Unreleased]
 
+### Added
+
+- With `K8S_ENV_REPO` and `K8S_ENV_REPO_KEY` set, `make k8s-up` lets `staging` and `production` run what a private environment repository holds: the charts of the commit of this repository in `<env>/charts.yaml`, its values, and the images from `ghcr.io/chrysaor`. Argo CD reads it with a read-only deploy key, a merged pull request that changes the version deploys it and its revert rolls it back, and `make k8s-smoke` waits until the environment runs the head of the repository and lists its images. The commands are in `deploy/README.md` ([#256](https://github.com/chrysaor/JayPay/issues/256))
+
 ### Changed
 
 - A `vX.Y.Z` tag no longer builds the images again. `release.yml` gives the tag to the digests of the release candidate `X.Y.Z-rc.<sha>` built from the head of the release branch that the tagged merge commit merges, and fails before it tags anything when that candidate is missing for an image or the merge commit holds a change the candidate was not built with. The tag runs no smoke, verify or image scan, which ran on the candidate ([#322](https://github.com/chrysaor/JayPay/issues/322))

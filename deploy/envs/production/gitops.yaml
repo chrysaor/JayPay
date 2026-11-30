@@ -3,3 +3,5 @@ revision: local
 environment: production
 namespace: production
 pollSeconds: 20
+chartRepoURL: https://github.com/chrysaor/JayPay.git
+environmentRevision: main

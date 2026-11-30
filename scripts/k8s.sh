@@ -13,12 +13,15 @@ repo_path=${repo_path#file://}
 rendered=build/charts/development
 app_envs=(development staging production)
 envs=(platform "${app_envs[@]}")
-env_namespace() { sed -n "s/^namespace: *//p" "deploy/envs/$1/gitops.yaml"; }
+env_setting() { sed -n "s/^$2: *//p" "deploy/envs/$1/gitops.yaml"; }
+env_namespace() { env_setting "$1" namespace; }
 platform_namespace=$(env_namespace platform)
 kubernetes_version=v1.32.0
 timeout=${K8S_TIMEOUT:-1200}
 host_git=$root/build/k8s/git
 mirror=$host_git/$(basename "$repo_path")
+environments=$root/build/k8s/environments
+helm_image=$(sed -n 's/^HELM_IMAGE=//p' scripts/verify.sh)
 mkdir -p build/k8s
 export KUBECONFIG=$root/build/k8s/kubeconfig
 export GIT_AUTHOR_NAME="make k8s-up" GIT_AUTHOR_EMAIL=k8s-up@jaypay.localhost
@@ -33,6 +36,7 @@ mirror_git() { git --git-dir "$mirror" "$@"; }
 node_docker() { (eval "$(minikube --profile "$profile" docker-env --shell bash)" && docker "$@"); }
 changed_images=()
 published=""
+repository_envs=()
 
 until_true() {
   local what=$1 deadline=$((SECONDS + timeout)) next_report=$((SECONDS + 30))
@@ -161,15 +165,91 @@ publish_working_tree() {
 
 applications() {
   argocd get applications --selector "app.kubernetes.io/part-of=jaypay${1:+,app.kubernetes.io/component=$1}" \
-    --output jsonpath='{range .items[*]}{.metadata.name} {.status.sync.revision} {.status.sync.status} {.status.health.status}{"\n"}{end}'
+    --output jsonpath='{range .items[*]}{.metadata.name} {.status.sync.revision}{.status.sync.revisions[*]} {.status.sync.status} {.status.health.status}{"\n"}{end}'
 }
 
-applications_converged() {
-  local component=$1 expected=$2 total ready
-  total=$(applications "$component" | grep -c . || true)
-  ready=$(applications "$component" | grep -c " $published Synced Healthy$" || true)
-  echo "$ready of $expected ${component:-applications} synced to ${published:0:12} and healthy, $total generated" >build/k8s/last
+is_repository_env() { [[ " ${repository_envs[*]-} " == *" $1 "* ]]; }
+chart_revision() { sed -n 's/^chartRevision: *//p' "$environments/$1/$1/charts.yaml"; }
+
+env_files() {
+  local dir=deploy/envs/$1
+  is_repository_env "$1" && dir=$environments/$1/$1
+  find "$dir" -mindepth 2 -maxdepth 2 -path "$dir/${2:-*}/*.yaml" | wc -l | tr -d ' '
+}
+
+env_revision() {
+  if is_repository_env "$1"; then
+    echo "$(chart_revision "$1") $(git -C "$environments/$1" rev-parse HEAD)"
+  else
+    echo "$published"
+  fi
+}
+
+converged() {
+  local component=$1 listing env expected=0 ready=0 total=0
+  shift
+  listing=$(applications "$component")
+  for env in "$@"; do
+    expected=$((expected + $(env_files "$env" "$component")))
+    ready=$((ready + $(grep -c "^$env-[^ ]* $(env_revision "$env") Synced Healthy$" <<<"$listing" || true)))
+    total=$((total + $(grep -c "^$env-" <<<"$listing" || true)))
+  done
+  echo "$ready of $expected ${component:-applications} of $* synced and healthy, $total generated" >build/k8s/last
   [ "$total" -eq "$expected" ] && [ "$ready" -eq "$expected" ]
+}
+
+environment_git() {
+  GIT_SSH_COMMAND="ssh -i $(printf %q "$K8S_ENV_REPO_KEY") -o IdentitiesOnly=yes -o BatchMode=yes" git "$@"
+}
+
+read_environment_repository() {
+  local env clone branch unpulled readers=()
+  repository_envs=()
+  [ -n "${K8S_ENV_REPO:-}${K8S_ENV_REPO_KEY:-}" ] || return 0
+  [ -n "${K8S_ENV_REPO:-}" ] && [ -n "${K8S_ENV_REPO_KEY:-}" ] ||
+    fail "set both K8S_ENV_REPO, the environment repository, and K8S_ENV_REPO_KEY, the path of its read-only deploy key, or neither"
+  [ -f "$K8S_ENV_REPO_KEY" ] && [ -r "$K8S_ENV_REPO_KEY" ] || fail "K8S_ENV_REPO_KEY is $K8S_ENV_REPO_KEY, which is no readable file"
+  for env in "${app_envs[@]}"; do
+    [ -n "$(env_setting "$env" chartRepoURL)" ] || continue
+    readers+=("$env")
+    clone=$environments/$env
+    branch=$(env_setting "$env" environmentRevision)
+    rm -rf "$clone"
+    environment_git clone --quiet --depth 1 --branch "$branch" "$K8S_ENV_REPO" "$clone" ||
+      fail "could not clone $branch of $K8S_ENV_REPO with the key in K8S_ENV_REPO_KEY"
+    if [ ! -d "$clone/$env" ]; then
+      log "$K8S_ENV_REPO has no directory $env, so $env reads the local mirror"
+      continue
+    fi
+    grep -Eqx "chartRevision: *[0-9a-f]{40}" "$clone/$env/charts.yaml" 2>/dev/null ||
+      fail "$env/charts.yaml of $K8S_ENV_REPO must set chartRevision to the full commit of $(env_setting "$env" chartRepoURL) whose charts $env runs"
+    unpulled=$(cd "$clone" && grep -rlE "^ *(pullPolicy: *Never|tag: *working-tree) *$" "$env" | tr '\n' ' ' || true)
+    [ -z "$unpulled" ] || fail "${unpulled% } of $K8S_ENV_REPO name an image that only make k8s-up loads, set a released tag and leave pullPolicy out"
+    repository_envs+=("$env")
+    log "$env reads $K8S_ENV_REPO at $(git -C "$clone" rev-parse --short=12 HEAD) and the charts at $(chart_revision "$env" | cut -c1-12)"
+  done
+  [ ${#repository_envs[@]} -gt 0 ] || fail "$K8S_ENV_REPO has a directory for none of ${readers[*]-}"
+}
+
+render_repository_gitops() {
+  local env
+  for env in ${repository_envs[@]+"${repository_envs[@]}"}; do
+    mkdir -p "build/charts/$env"
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$root:/repo" -w /repo "$helm_image" \
+      template gitops deploy/charts/gitops --namespace "$(env_namespace "$env")" -f "deploy/envs/$env/gitops.yaml" \
+      --set-string "environmentRepoURL=$K8S_ENV_REPO" >"build/charts/$env/gitops.yaml"
+  done
+}
+
+connect_environment_repository() {
+  if [ ${#repository_envs[@]} -eq 0 ]; then
+    argocd delete secret environment-repository --ignore-not-found >/dev/null
+    return
+  fi
+  argocd create secret generic environment-repository --from-literal=type=git --from-literal=url="$K8S_ENV_REPO" \
+    --from-file=sshPrivateKey="$K8S_ENV_REPO_KEY" --dry-run=client --output yaml |
+    cluster label --local --filename - argocd.argoproj.io/secret-type=repository --output yaml |
+    argocd apply --server-side --filename - >/dev/null
 }
 
 install_argocd() {
@@ -204,8 +284,10 @@ gateway_service() {
 }
 
 up() {
-  local started=$SECONDS deployed name workload_files dependency_files
+  local started=$SECONDS deployed name
   scripts/verify.sh charts
+  read_environment_repository
+  render_repository_gitops
   start_cluster
   for env in "${envs[@]}"; do
     cluster create namespace "$(env_namespace "$env")" --dry-run=client --output yaml | cluster apply --server-side --filename - >/dev/null
@@ -214,6 +296,7 @@ up() {
   done
   log "installing Argo CD"
   with_retries install_argocd
+  connect_environment_repository
   log "installing Envoy Gateway"
   with_retries install_envoy_gateway
   trap stop_pulls EXIT
@@ -236,18 +319,17 @@ up() {
   done
   for name in ${changed_images[@]+"${changed_images[@]}"}; do
     for env in "${app_envs[@]}"; do
+      is_repository_env "$env" && continue
       if grep -qx "$(env_namespace "$env")/deployment.apps/$name" <<<"$deployed"; then
         cluster --namespace "$(env_namespace "$env")" rollout restart deployment "$name"
       fi
     done
   done
-  dependency_files=$(ls deploy/envs/*/dependency/*.yaml | wc -l | tr -d ' ')
-  workload_files=$(ls deploy/envs/*/*/*.yaml | wc -l | tr -d ' ')
-  until_true "the dependencies are synced and healthy" applications_converged dependency "$dependency_files"
+  until_true "the dependencies are synced and healthy" converged dependency "${envs[@]}"
   log "dependencies ready after $((SECONDS - started))s"
-  until_true "every application is synced and healthy" applications_converged "" "$workload_files"
+  until_true "every application is synced and healthy" converged "" "${envs[@]}"
   wait
-  log "$workload_files applications synced to ${published:0:12} and healthy after $((SECONDS - started))s"
+  log "$(cat build/k8s/last) after $((SECONDS - started))s, the local mirror at ${published:0:12}"
   log "KUBECONFIG=$KUBECONFIG kubectl --namespace $namespace get pods"
 }
 
@@ -275,8 +357,14 @@ forward() {
 
 smoke() {
   local env
+  read_environment_repository
   for env in ${K8S_SMOKE_ENVS:-${app_envs[@]}}; do
     log "smoke test of $env"
+    if is_repository_env "$env"; then
+      until_true "$env runs what $K8S_ENV_REPO holds" converged "" "$env"
+      log "$(cat build/k8s/last) at $(env_revision "$env"), images: $(cluster --namespace "$(env_namespace "$env")" get deployments \
+        --output jsonpath='{range .items[*]}{.spec.template.spec.containers[0].image}{"\n"}{end}' | sort -u | tr '\n' ' ')"
+    fi
     (namespace=$(env_namespace "$env"); smoke_environment)
   done
 }
@@ -398,6 +486,7 @@ case "${1:-}" in
   gitops-check) gitops_check ;;
   policy-check) policy_check ;;
   gateway-certificates) gateway_certificates ;;
+  environment-repository) read_environment_repository; render_repository_gitops; connect_environment_repository ;;
   down) down ;;
-  *) echo "usage: $0 up|smoke|gitops-check|policy-check|gateway-certificates|down" >&2; exit 2 ;;
+  *) echo "usage: $0 up|smoke|gitops-check|policy-check|gateway-certificates|environment-repository|down" >&2; exit 2 ;;
 esac
