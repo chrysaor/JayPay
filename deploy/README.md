@@ -112,6 +112,8 @@ KUBECONFIG=build/k8s/kubeconfig kubectl --namespace platform port-forward servic
 KUBECONFIG=build/k8s/kubeconfig kubectl --namespace platform port-forward service/prometheus 9090
 ```
 
+Grafana shows `development`, `staging` and `production` together. The variable Environment at the top of each dashboard picks one: the service overview filters the metrics by their label `namespace`, and the logs and traces by the resource attribute `deployment.environment.name`. All shows every environment. In Compose the metrics have no `namespace`, so the service overview offers only All, and the logs and traces offer `compose`. `make verify STEPS=charts` fails when a dashboard query does not filter by the variable.
+
 ## Secrets
 
 The charts never create a Secret. Each spring-service workload reads its secret values from the Secret named by `secretName`, and `secretEnv` maps an environment variable to a key in that Secret.
