@@ -351,6 +351,22 @@ trace_has_logs() {
   [ "${count:-0}" -gt 0 ] 2>/dev/null
 }
 
+listed_traces() {
+  python3 - "$root/infra/docker/grafana/dashboards/traces.json" <<'PY'
+import json, re, sys
+dashboard = json.load(open(sys.argv[1]))
+query = next(v["query"]["rawSql"] for v in dashboard["templating"]["list"] if v["name"] == "trace_id")
+print(re.sub(r" LIMIT \d+$", "", query.replace("$__timeFilter(Timestamp)", "Timestamp >= now() - INTERVAL 1 HOUR")))
+PY
+}
+
+trace_listed() {
+  local count
+  count=$(clickhouse_query "SELECT count() FROM ($(listed_traces)) WHERE TraceId = '$1'")
+  observed "the traces dashboard lists trace $1 ${count:-no} times"
+  [ "$count" = 1 ]
+}
+
 targets_up() {
   curl -sS --max-time 10 "$prometheus/api/v1/targets?state=active" >"$work/targets" 2>"$work/curl-error" || { observed "Prometheus: $(cat "$work/curl-error")"; return 1; }
   local report
@@ -1205,6 +1221,13 @@ done
 
 log "the trace of a saga top-up leads to the logs of its steps"
 eventually 30 "no logs carry the saga trace id" trace_has_logs "$saga_trace"
+
+log "the traces dashboard lists a request that one service answers alone, and no trace that a scheduler starts"
+eventually 30 "the traces dashboard does not list the Gate trace" trace_listed "$gate_trace"
+scheduled=$(clickhouse_query "SELECT countIf(TraceId IN ($(listed_traces))), count() FROM (SELECT DISTINCT TraceId FROM otel_traces WHERE Timestamp >= now() - INTERVAL 1 HOUR AND ParentSpanId = '' AND SpanName LIKE 'task %')")
+read -r scheduled_listed scheduled <<<"$scheduled"
+[ "$scheduled_listed" = 0 ] && [ "${scheduled:-0}" -gt 0 ] 2>/dev/null ||
+  fail "the traces dashboard lists ${scheduled_listed:-?} of ${scheduled:-no} traces that a scheduler started"
 
 log "anonymous Grafana visitors read dashboards but cannot change anything"
 request "anonymous dashboard search" GET "$grafana/api/search" "$(hex 16)"

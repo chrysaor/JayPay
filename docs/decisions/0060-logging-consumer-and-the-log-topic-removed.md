@@ -33,7 +33,8 @@ The smoke checks the Kafka boundary with the trace of a saga top-up that reaches
 ## What we gave up
 
 - The Java method name of a controller call is in no store. The route of its HTTP span names the endpoint instead.
-- A request whose code writes no log line has no row in `otel.otel_logs`, so the traces dashboard shows no logs for it, and its list of recent traces, which shows traces with more than one service, no longer shows a request that one service answered alone.
+- A request whose code writes no log line has no row in `otel.otel_logs`, so the traces dashboard shows no logs for it.
+- The trace picker of the traces dashboard listed only traces with more than one service, and logging-consumer had been the second service of every request, so a request that one service answered alone dropped out of it. [#338](https://github.com/chrysaor/JayPay/issues/338) lists every trace that starts with a request to a service instead.
 - A broker that already holds the topic keeps it, with its records until the retention of the broker removes them. Nothing deletes the topic.
 
 ## When to decide again

@@ -72,3 +72,4 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | 2026-11-30 | [The ledger reconciliation read the ledger and the wallets at different moments](2026-11-30-reconciliation-read-several-snapshots.md) | [#328](https://github.com/chrysaor/JayPay/issues/328) |
 | 2026-11-30 | [Keycloak refused about 1 in 1700 good passwords as listed](2026-11-30-password-list-refused-good-passwords.md) | [#332](https://github.com/chrysaor/JayPay/issues/332) |
 | 2026-11-30 | [The first request after a start built the Kafka clients and timed out at the gateway](2026-11-30-first-request-built-the-kafka-clients.md) | [#327](https://github.com/chrysaor/JayPay/issues/327) |
+| 2026-11-30 | [The trace picker of Grafana hid a request that one service answered alone](2026-11-30-trace-picker-hid-single-service-requests.md) | [#338](https://github.com/chrysaor/JayPay/issues/338) |
