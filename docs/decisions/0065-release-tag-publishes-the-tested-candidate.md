@@ -32,7 +32,7 @@ The owner decided on 2026-11-30 that a candidate is built once and the tag publi
 
 ## What we gave up
 
-- A release PR merged by squash or rebase has no candidate under the tagged sha, and the tag fails. So does a hotfix merged into `master` without a release branch, because only `release/**` builds candidates.
+- A release PR merged by squash or rebase has no candidate under the tagged sha, and the tag fails. So does a hotfix merged into `master` without a release branch, because only `release/**` builds candidates. A hotfix therefore goes through a `release/X.Y.Z` cut from `master`.
 - A finding published between the candidate and the tag is not caught by the release. The image is the one that was scanned.
 - That `imagetools create` keeps the digest of a single source is checked only when the tag reads it back, on the first release that runs it.
 

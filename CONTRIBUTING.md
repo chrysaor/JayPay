@@ -10,7 +10,7 @@ Everything runs from the repository root through `make`. You need Docker, a JDK 
 | `develop` | Integration branch. Feature PRs target it. |
 | `feature/<issue>-<short-name>` | One issue. Branches from `develop`, merges into `develop`. |
 | `release/X.Y.Z` | Release candidate. Branches from `develop`, merges into `master`, then back into `develop`. |
-| `hotfix/<issue>-<short-name>` | Urgent fix. Branches from `master`, merges into `master` and `develop`. |
+| `hotfix/<issue>-<short-name>` | Urgent fix. Branches from `master` and merges into a `release/X.Y.Z` cut from `master`, which then goes the way of a release, because only a release branch builds the candidate a tag publishes. |
 
 Nobody pushes to `master` or `develop` directly; every change goes through a PR. `master` requires a PR but no approval, because the repository owner opens the PRs and cannot approve their own.
 
