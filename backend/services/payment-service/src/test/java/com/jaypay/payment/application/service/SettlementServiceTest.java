@@ -333,8 +333,7 @@ class SettlementServiceTest {
                 arguments(Optional.of(new Reconciliation(0, 1, 0)),
                         "the ledger does not reconcile: difference 0, unbalancedEntries 1, mismatchedWalletCount 0"),
                 arguments(Optional.of(new Reconciliation(0, 0, 2)),
-                        "the ledger does not reconcile: difference 0, unbalancedEntries 0, mismatchedWalletCount 2"),
-                arguments(Optional.empty(), "money-service did not answer the reconciliation of the ledger"));
+                        "the ledger does not reconcile: difference 0, unbalancedEntries 0, mismatchedWalletCount 2"));
     }
 
     @ParameterizedTest
@@ -354,6 +353,47 @@ class SettlementServiceTest {
             assertThat(stop.active()).isTrue();
             assertThat(stop.reason()).isEqualTo(reason);
         });
+    }
+
+    @Test
+    void aRunThatCannotReadTheLedgerPaysNothingAndStopsNothing() {
+        PaidPayments payments = new PaidPayments(paid(1, "11", 9700));
+        ledger.reconciliation = Optional.empty();
+        SettlementService settlement = settlement(payments);
+
+        settlement.settlePaidPayments();
+
+        assertThat(banking.askedIds).isEmpty();
+        assertThat(payments.settled).isEmpty();
+        assertThat(flow.reports).isEmpty();
+        assertThat(settlement.latestPayoutStop()).isEmpty();
+    }
+
+    @Test
+    void aRunAfterMoneyServiceAnswersAgainPaysOutWithoutALift() {
+        PaidPayments payments = new PaidPayments(paid(1, "11", 9700));
+        SettlementService settlement = settlement(payments);
+        ledger.reconciliation = Optional.empty();
+        settlement.settlePaidPayments();
+        ledger.reconciliation = BALANCED;
+
+        settlement.settlePaidPayments();
+
+        assertThat(banking.transfers).containsExactly(new Transfer(FIRST_MERCHANT_ACCOUNT, 9700));
+        assertThat(payments.settled).containsExactly(1L);
+        assertThat(settlement.latestPayoutStop()).isEmpty();
+    }
+
+    @Test
+    void logsARunThatCannotReadTheLedgerAsAWarning() {
+        ledger.reconciliation = Optional.empty();
+
+        try (LogRecorder logs = LogRecorder.of(SettlementService.class)) {
+            settlement(new PaidPayments(paid(1, "11", 9700))).settlePaidPayments();
+
+            assertThat(logs.lines()).containsExactly("WARN Settlement pays nothing out in this run, because "
+                    + "money-service did not answer the reconciliation of the ledger");
+        }
     }
 
     @Test

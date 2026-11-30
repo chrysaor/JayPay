@@ -20,7 +20,7 @@ The admin gateway forwarded no staff identity. This PR forwards it the way the c
 
 ## Decision
 
-- Each settlement run first ends when a stop is in force, then reads the paid payments and ends when there are none, then reads the reconciliation once. A count that is not 0, an error, an empty body, a body without one of the counts or no answer within `jaypay.http.request-timeout` stores a stop with its reason, logs an error and pays nothing.
+- Each settlement run first ends when a stop is in force, then reads the paid payments and ends when there are none, then reads the reconciliation once. A count that is not 0 stores a stop with its reason, logs an error and pays nothing. An error, an empty body, a body without one of the counts or no answer within `jaypay.http.request-timeout` pays nothing in that run, logs a warning and stores no stop, so the next run that reads a reconciliation that balances pays out without a lift. The owner chose this on 2026-11-30 ([#331](https://github.com/chrysaor/JayPay/issues/331)), because a money-service that restarted stopped the payouts of a ledger that balanced until an admin lifted the stop. `LedgerNotReconciled` alerts when the reconciliation stays unread.
 - The migration `V4` adds `payout_stop` with `reason`, `stopped_at`, `lifted_by`, `lift_reason` and `lifted_at`. A partial unique index keeps one stop in force, and the check `payout_stop_lifted_by_someone_with_a_reason` keeps the lift columns empty together or filled with a name and a reason that are not blank. A lift fills its row and no row is deleted, so every stop and lift stays.
 - `GET /settlement/payout-stop` answers the newest stop. `POST /settlement/payout-stop/lift` takes a reason of 1 to 1000 characters and the name in `X-JayPay-Staff`. It answers 400 `LIFT_REASON_REQUIRED`, 403 `STAFF_NOT_NAMED` or 409 `PAYOUTS_NOT_STOPPED`.
 - The gateway routes the status for every staff role and the lift for `admin` only, through a new role group `admin: [admin]` of the existing Keycloak role. On the admin listener it removes `X-JayPay-Staff` from the client's request and writes `preferred_username` of the staff token into it, through `staff.nameClaim` and `staff.nameHeader`.
@@ -31,7 +31,8 @@ The admin gateway forwarded no staff identity. This PR forwards it the way the c
 
 - The reconciliation is read once, at the start of a run. A ledger that goes off during the run is found by the next run.
 - money-service builds the reconciliation from several queries, so a write that commits between them can stop the payouts with a difference that is not there. An admin lifts it.
-- A money-service that does not answer during a restart stops the payouts when a payment is due in that time.
+- While money-service does not answer, payments wait for the next run that reads the reconciliation.
+- A payment-service that cannot reach a money-service that reconciles has no alert of its own; its warning is in the logs.
 - A run with nothing to pay reads no reconciliation, so a ledger that is off raises no stop and no alert until a payment waits for settlement.
 - The issue says an operator lifts the stop. Only an admin lifts it, which the owner confirmed on 2026-11-30.
 - The alert has no value while the `payment` database does not answer, and no Alertmanager sends it anywhere.

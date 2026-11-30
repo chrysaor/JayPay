@@ -41,7 +41,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
-import static com.jaypay.payment.domain.Reconciliation.UNREAD;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
@@ -114,18 +113,44 @@ class SettlementTest {
                 arguments(new LedgerAnswer(200, ledgerOff("\"difference\":0", "\"unbalancedEntries\":2", "\"mismatchedWalletCount\":0"), 0),
                         "the ledger does not reconcile: difference 0, unbalancedEntries 2, mismatchedWalletCount 0"),
                 arguments(new LedgerAnswer(200, ledgerOff("\"difference\":0", "\"unbalancedEntries\":0", "\"mismatchedWalletCount\":1"), 0),
-                        "the ledger does not reconcile: difference 0, unbalancedEntries 0, mismatchedWalletCount 1"),
-                arguments(new LedgerAnswer(500, "{\"status\":500}", 0), UNREAD),
-                arguments(new LedgerAnswer(200, "", 0), UNREAD),
-                arguments(new LedgerAnswer(200, "{}", 0), UNREAD),
-                arguments(new LedgerAnswer(200, ledgerOff("\"difference\":null", "\"unbalancedEntries\":0", "\"mismatchedWalletCount\":0"), 0), UNREAD),
-                arguments(new LedgerAnswer(200, "not json", 0), UNREAD),
-                arguments(new LedgerAnswer(200, BALANCED_LEDGER, REQUEST_TIMEOUT.toMillis() + 1000), UNREAD));
+                        "the ledger does not reconcile: difference 0, unbalancedEntries 0, mismatchedWalletCount 1"));
+    }
+
+    static Stream<LedgerAnswer> answersThatAreNotRead() {
+        return Stream.of(
+                new LedgerAnswer(500, "{\"status\":500}", 0),
+                new LedgerAnswer(200, "", 0),
+                new LedgerAnswer(200, "{}", 0),
+                new LedgerAnswer(200, ledgerOff("\"difference\":null", "\"unbalancedEntries\":0", "\"mismatchedWalletCount\":0"), 0),
+                new LedgerAnswer(200, "not json", 0),
+                new LedgerAnswer(200, BALANCED_LEDGER, REQUEST_TIMEOUT.toMillis() + 1000));
+    }
+
+    @ParameterizedTest
+    @MethodSource("answersThatAreNotRead")
+    void aRunThatCannotReadTheReconciliationSendsNoPayoutAndTheNextRunThatReadsItPaysWithoutALift(LedgerAnswer answer) throws Exception {
+        String merchant = merchant();
+        long payment = paid(merchant, 9700);
+        RECONCILIATION.set(answer);
+
+        settlement.settlePaidPayments();
+
+        assertThat(sentFor(merchant)).isEmpty();
+        assertThat(payoutsOf(payment)).isEmpty();
+        assertThat(statusOf(payment)).containsOnly("PAID");
+        assertThat(database.queryForObject("SELECT count(*) FROM payout_stop WHERE lifted_at IS NULL", Integer.class)).isZero();
+        assertThat(payoutsStopped()).isZero();
+
+        RECONCILIATION.set(BALANCED);
+        settlement.settlePaidPayments();
+
+        assertThat(statusOf(payment)).containsOnly("SETTLED");
+        assertThat(sentFor(merchant)).containsExactly(account(merchant) + ":9700 SUCCEEDED");
     }
 
     @ParameterizedTest
     @MethodSource("answersThatStopThePayouts")
-    void aRunWhoseReconciliationIsOffOrUnreadSendsNoPayoutAndStops(LedgerAnswer answer, String reason) throws Exception {
+    void aRunWhoseReconciliationIsOffSendsNoPayoutAndStops(LedgerAnswer answer, String reason) throws Exception {
         String merchant = merchant();
         long payment = paid(merchant, 9700);
         RECONCILIATION.set(answer);
@@ -203,7 +228,7 @@ class SettlementTest {
                 .andExpect(jsonPath("$.error").value("PAYOUTS_NOT_STOPPED"));
 
         long next = paid(merchant, 1200);
-        RECONCILIATION.set(new LedgerAnswer(500, "{}", 0));
+        RECONCILIATION.set(new LedgerAnswer(200, ledgerOff("\"difference\":-1", "\"unbalancedEntries\":0", "\"mismatchedWalletCount\":0"), 0));
         settlement.settlePaidPayments();
 
         assertThat(statusOf(next)).containsOnly("PAID");
@@ -212,7 +237,7 @@ class SettlementTest {
                 .containsExactly(Map.of("lifted_by", "ops-admin", "lift_reason", "wallet 7 was corrected to the ledger"));
         mockMvc.perform(get("/settlement/payout-stop"))
                 .andExpect(jsonPath("$.stopped").value(true))
-                .andExpect(jsonPath("$.reason").value(UNREAD))
+                .andExpect(jsonPath("$.reason").value("the ledger does not reconcile: difference -1, unbalancedEntries 0, mismatchedWalletCount 0"))
                 .andExpect(jsonPath("$.liftedBy").value(nullValue()));
     }
 
