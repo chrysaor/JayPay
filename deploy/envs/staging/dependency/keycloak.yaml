@@ -28,7 +28,7 @@ secretEnv:
   CUSTOMER_ACCOUNTS_CLIENT_SECRET: CUSTOMER_ACCOUNTS_CLIENT_SECRET
 resources:
   requests:
-    cpu: 100m
+    cpu: 50m
     memory: 576Mi
   limits:
     memory: 768Mi
@@ -57,7 +57,7 @@ realmConfig:
     CUSTOMER_ACCOUNTS_CLIENT_SECRET: CUSTOMER_ACCOUNTS_CLIENT_SECRET
   resources:
     requests:
-      cpu: 100m
+      cpu: 50m
       memory: 512Mi
     limits:
       memory: 512Mi

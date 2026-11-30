@@ -13,7 +13,7 @@ env:
   JAVA_TOOL_OPTIONS: -Xmx384m
 resources:
   requests:
-    cpu: 100m
+    cpu: 50m
     memory: 704Mi
   limits:
     memory: 768Mi
