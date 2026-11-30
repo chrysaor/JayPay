@@ -403,10 +403,10 @@ trace_listed() {
 targets_up() {
   curl -sS --max-time 10 "$prometheus/api/v1/targets?state=active" >"$work/targets" 2>"$work/curl-error" || { observed "Prometheus: $(cat "$work/curl-error")"; return 1; }
   local report
-  if report=$(python3 - "$work/targets" "${#services[@]}" "$management_port" <<'PY'
+  if report=$(python3 - "$work/targets" "${#services[@]}" "$management_port" "${SMOKE_NAMESPACE:-}" <<'PY'
 import json, sys
 from urllib.parse import urlsplit
-targets = [t for t in json.load(open(sys.argv[1]))["data"]["activeTargets"] if t["labels"].get("job") == "jaypay"]
+targets = [t for t in json.load(open(sys.argv[1]))["data"]["activeTargets"] if t["labels"].get("job") == "jaypay" and t["labels"].get("namespace", "") == sys.argv[4]]
 down = sorted(f"{t['labels'].get('service', t['scrapeUrl'])} ({t['lastError'] or t['health']})" for t in targets if t["health"] != "up")
 elsewhere = sorted(t["scrapeUrl"] for t in targets if urlsplit(t["scrapeUrl"]).port != int(sys.argv[3]))
 print(f"{len(targets) - len(down)} of {len(targets)} targets up on port {sys.argv[3]}, expected {sys.argv[2]}"

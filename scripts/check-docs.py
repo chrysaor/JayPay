@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape
 
 DIAGRAM_DIR = os.path.join("docs", "diagrams")
 SERVICES_DOC = os.path.join("docs", "services.md")
-CALLS_FILE = os.path.join("deploy", "envs", "local", "network-policy", "calls.yaml")
+CALLS_FILE = os.path.join("deploy", "envs", "development", "network-policy", "calls.yaml")
 COMMON_LIB = os.path.join("backend", "libs", "common")
 
 CALL_PURPOSES = {

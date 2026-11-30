@@ -10,7 +10,7 @@ secretEnv:
   POSTGRES_PASSWORD: POSTGRES_PASSWORD
 resources:
   requests:
-    cpu: 100m
+    cpu: 50m
     memory: 192Mi
   limits:
     memory: 512Mi
