@@ -5,6 +5,8 @@
 [![Release](https://img.shields.io/github/v/release/chrysaor/JayPay)](https://github.com/chrysaor/JayPay/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
+> The Java version is frozen at [0.9.0](https://github.com/chrysaor/JayPay/releases/tag/v0.9.0). The backend is written again in Rust in [chrysaor/jaypay-rs](https://github.com/chrysaor/jaypay-rs), where the work continues. Decision [0069](docs/decisions/0069-java-version-frozen-and-continued-in-rust.md) says why, and [docs/handover.md](docs/handover.md) lists where each open issue goes.
+
 JayPay is a study project for a wallet-based payment service: members sign up, register a bank account, top up a wallet, send money and pay merchants, and a batch job settles the payments. The repository shows how to build that as Spring Boot services in a hexagonal layout and connect them with HTTP, Kafka and Axon Framework commands, events and sagas.
 
 Around the services it ships two React sites and a partner test site behind one gateway, a Docker Compose stack and a local Kubernetes cluster that run the same workloads, logs, traces and metrics for every service, and one `make` gate that CI runs. The project started in 2023 and was rebuilt on Java 25 and Spring Boot 4. The documents from before the rebuild are in [docs/legacy](docs/legacy/README.md).
@@ -231,6 +233,7 @@ JayPay is a study project and is not safe to run with real money or real users.
 | [CONTRIBUTING.md](CONTRIBUTING.md), [CLAUDE.md](CLAUDE.md) | Branches, the steps for a change and a release, and the rules that coding agents follow |
 | [CHANGELOG.md](CHANGELOG.md), [docs/news.md](docs/news.md) | What each release changed, and each release summed up with the next milestones |
 | [docs/decisions](docs/decisions/README.md), [docs/retrospectives](docs/retrospectives/README.md) | Why each decision was made and for which release, and what each bug taught |
+| [docs/handover.md](docs/handover.md) | Where each issue that was open at the freeze goes: to jaypay-rs, or closed with a reason |
 | [docs/scorecard.md](docs/scorecard.md), [docs/test-audit.md](docs/test-audit.md) | Merged pull requests, CI failure rate and coverage, and which behaviour has a test |
 | [SECURITY.md](SECURITY.md) | How to report a vulnerability, and the automated checks |
 | [docs/legacy](docs/legacy/README.md) | The documents from before the rebuild |
