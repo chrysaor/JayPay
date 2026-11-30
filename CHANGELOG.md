@@ -6,6 +6,7 @@ What each release adds and changes, newest first. Every PR into `develop` that c
 
 ### Changed
 
+- The services start with the serial collector, smaller thread stacks and code cache and the C1 compiler only, and use about 300 to 370 MiB instead of 380 to 470 MiB. Kafka runs with a 256 MiB heap and a 512 MiB limit instead of 384 MiB and 768 MiB. In the cluster, the memory requests follow measured use, about 5.3 GiB for one environment instead of 7.6 GiB, and the limits stay as in Compose ([#324](https://github.com/chrysaor/JayPay/issues/324))
 - In the cluster, ClickHouse, the OpenTelemetry Collector, Prometheus and Grafana run in the namespace `platform` instead of `jaypay`, where every environment sends to them. Prometheus labels each service with its `namespace`, and a port-forward to Grafana or Prometheus names `--namespace platform` ([#324](https://github.com/chrysaor/JayPay/issues/324))
 
 ### Fixed
