@@ -87,6 +87,5 @@ Approved for the cloud phases and not in the repository yet: External Secrets wi
 | gitleaks | Secret scan over the whole history | `Makefile`, `.github/workflows` |
 | curl image | Sends the Compose smoke test's calls to the services from inside the Compose network, because Compose publishes no service port | `scripts/smoke.sh` |
 | CodeQL | Static analysis of Java and TypeScript | `.github/workflows` |
-| Dependabot | Dependency update PRs | `.github/dependabot.yml` |
 | GitHub Actions | CI, release candidates and releases | `.github/workflows` |
 | GitHub Container Registry | Published images `ghcr.io/chrysaor/jaypay-<name>` | `.github/workflows/release.yml` |

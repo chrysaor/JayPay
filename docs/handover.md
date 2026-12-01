@@ -1,6 +1,6 @@
 # Open issues at the freeze
 
-The Java version is frozen at 0.9.0, and the backend continues in [chrysaor/jaypay-rs](https://github.com/chrysaor/jaypay-rs), see decision [0069](decisions/0069-java-version-frozen-and-continued-in-rust.md). The table lists every issue that was open on 2026-12-01 with a proposal: move it to jaypay-rs, or close it here with a reason. The owner decided that the issues of 0.10.0 and 0.11.0, and [#298](https://github.com/chrysaor/JayPay/issues/298), [#354](https://github.com/chrysaor/JayPay/issues/354) and [#358](https://github.com/chrysaor/JayPay/issues/358), move. The rest is a proposal for the owner, and an entry marked "Owner decides" has no proposal.
+The Java version is frozen at 0.9.0, and the backend continues in [chrysaor/jaypay-rs](https://github.com/chrysaor/jaypay-rs), see decision [0070](decisions/0070-java-version-frozen-and-continued-in-rust.md). The table lists every issue that was open on 2026-12-01 with a proposal: move it to jaypay-rs, or close it here with a reason. The owner decided that the issues of 0.10.0 and 0.11.0, and [#298](https://github.com/chrysaor/JayPay/issues/298), [#354](https://github.com/chrysaor/JayPay/issues/354) and [#358](https://github.com/chrysaor/JayPay/issues/358), move. The rest is a proposal for the owner, and an entry marked "Owner decides" has no proposal.
 
 | Issue | Milestone | Proposal | Reason |
 | --- | --- | --- | --- |

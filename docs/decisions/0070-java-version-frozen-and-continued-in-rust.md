@@ -1,4 +1,4 @@
-# 0069. The Java version is frozen at 0.9.0, and the backend is written again in Rust in jaypay-rs
+# 0070. The Java version is frozen at 0.9.0, and the backend is written again in Rust in jaypay-rs
 
 ## Release
 
