@@ -6,7 +6,7 @@
 
 ## Status
 
-accepted
+superseded by 0069
 
 ## Context
 

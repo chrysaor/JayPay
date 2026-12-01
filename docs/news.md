@@ -4,7 +4,7 @@ What each release was about, newest first: the theme, the changes that matter, t
 
 ## In progress and next
 
-The Java version is frozen at 0.9.0, see decision [0069](decisions/0069-java-version-frozen-and-continued-in-rust.md). The next milestones are built in [chrysaor/jaypay-rs](https://github.com/chrysaor/jaypay-rs), which takes over their issues. [handover.md](handover.md) lists where each open issue goes.
+The Java version is frozen at 0.9.0, see decision [0070](decisions/0070-java-version-frozen-and-continued-in-rust.md). The next milestones are built in [chrysaor/jaypay-rs](https://github.com/chrysaor/jaypay-rs), which takes over their issues. [handover.md](handover.md) lists where each open issue goes.
 
 | Milestone | Repository | Theme | Issues |
 | --- | --- | --- | --- |
