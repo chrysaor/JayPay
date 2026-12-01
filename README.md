@@ -215,7 +215,7 @@ JayPay is a study project and is not safe to run with real money or real users.
 - Grafana lets anyone on the machine view dashboards and query ClickHouse and Prometheus through them without a login.
 - Kafka, Axon Server and DynamoDB Local take any client on their loopback ports without credentials.
 
-[SECURITY.md](SECURITY.md) explains how to report a vulnerability and lists the CodeQL, Trivy, gitleaks and Dependabot checks and when each one runs. [Issue #53](https://github.com/chrysaor/JayPay/issues/53) tracks the endpoints and fixes that the two sites still need.
+[SECURITY.md](SECURITY.md) explains how to report a vulnerability and lists the CodeQL, Trivy and gitleaks checks and when each one runs. [Issue #53](https://github.com/chrysaor/JayPay/issues/53) tracks the endpoints and fixes that the two sites still need.
 
 ## Documents
 
