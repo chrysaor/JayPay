@@ -1,0 +1,36 @@
+# Open issues at the freeze
+
+The Java version is frozen at 0.9.0, and the backend continues in [chrysaor/jaypay-rs](https://github.com/chrysaor/jaypay-rs), see decision [0070](decisions/0070-java-version-frozen-and-continued-in-rust.md). The table lists every issue that was open on 2026-12-01 with a proposal: move it to jaypay-rs, or close it here with a reason. The owner decided that the issues of 0.10.0 and 0.11.0, and [#298](https://github.com/chrysaor/JayPay/issues/298), [#354](https://github.com/chrysaor/JayPay/issues/354) and [#358](https://github.com/chrysaor/JayPay/issues/358), move. The rest is a proposal for the owner, and an entry marked "Owner decides" has no proposal.
+
+| Issue | Milestone | Proposal | Reason |
+| --- | --- | --- | --- |
+| [#53](https://github.com/chrysaor/JayPay/issues/53) Endpoints the admin console and customer site still need | none | Close | The sign-in came with Keycloak ([#112](https://github.com/chrysaor/JayPay/issues/112), [#91](https://github.com/chrysaor/JayPay/issues/91)), the member list with [#261](https://github.com/chrysaor/JayPay/issues/261), and merchants with 0.8.0. The settlement history and runs are part of the settlement site, [#315](https://github.com/chrysaor/JayPay/issues/315), which moves. The other items are bugs of Java code from 2026-11-25, which jaypay-rs writes again from `docs/api-contract.md` |
+| [#62](https://github.com/chrysaor/JayPay/issues/62) DynamoDB: persistent local data, one table definition, verified AWS apply | none | Close | The owner decided on 2026-12-01 that jaypay-rs drops DynamoDB. The Rust money-query-service keeps its read model in PostgreSQL, so the table is never applied to AWS |
+| [#71](https://github.com/chrysaor/JayPay/issues/71) Roadmap: Kubernetes and GitOps foundation | none | Move | Phases 1 to 4 are done, and the promotion of phase 7 came with [#256](https://github.com/chrysaor/JayPay/issues/256), [#322](https://github.com/chrysaor/JayPay/issues/322) and [#323](https://github.com/chrysaor/JayPay/issues/323). The cloud modules of phase 5 are not built, because `infra/terraform/modules` has the DynamoDB module only, and Terraform is copied to jaypay-rs |
+| [#90](https://github.com/chrysaor/JayPay/issues/90) Admin sign-in: limit attempts, lock accounts, Content-Security-Policy | none | Close | Both Keycloak realms set `bruteForceProtected`. The gateway sends a Content-Security-Policy and `nosniff` with the sites, and `scripts/smoke.sh` checks the policy, since [#273](https://github.com/chrysaor/JayPay/issues/273) |
+| [#94](https://github.com/chrysaor/JayPay/issues/94) Admin console: manage members | none | Close | [#261](https://github.com/chrysaor/JayPay/issues/261) built the member list with search and pages and the member page with edits. One difference stays: the admin console lets an operator deactivate a member too, which the issue gave to the admin only |
+| [#99](https://github.com/chrysaor/JayPay/issues/99) Top-up saga and task flow: handle failure, verify tasks, bound the wait | none | Move | [#128](https://github.com/chrysaor/JayPay/pull/128) removed the task flow. The saga deadline still lives in memory in `SimpleDeadlineManager`, so a restart drops it. A deadline that is not lost is the first library candidate of jaypay-rs |
+| [#100](https://github.com/chrysaor/JayPay/issues/100) Trust between services | none | Move | The owner decided on [#325](https://github.com/chrysaor/JayPay/issues/325) that the Rust services check their caller from the start |
+| [#102](https://github.com/chrysaor/JayPay/issues/102) Supply chain of the release workflow | none | Move | The `images` job of `release.yml` still runs `make verify` with `packages: write`, and images are not signed. The workflows are copied to jaypay-rs. The Gradle checksums do not apply to Rust |
+| [#109](https://github.com/chrysaor/JayPay/issues/109) membership-service is OOM-killed at its 512m limit under load | none | Close | The memory is that of the JVM, which the Rust services do not run. Decision [0064](decisions/0064-requests-near-measured-use.md) started the JVMs smaller, and the load test is [#159](https://github.com/chrysaor/JayPay/issues/159), which moves |
+| [#112](https://github.com/chrysaor/JayPay/issues/112) Keycloak as the identity provider for staff and customers | none | Close | The three steps of its order are done: staff sign-in with [#120](https://github.com/chrysaor/JayPay/pull/120), customer sign-in with [#91](https://github.com/chrysaor/JayPay/issues/91), and auth-service removed with [#247](https://github.com/chrysaor/JayPay/pull/247) |
+| [#121](https://github.com/chrysaor/JayPay/issues/121) Scan the third-party images the stacks run | none | Move | The same third-party images run in the stacks that jaypay-rs copies, and the decision is still open |
+| [#135](https://github.com/chrysaor/JayPay/issues/135) Architecture review: service boundaries | 0.10.0 | Move | 0.10.0, reviewed with the design of jaypay-rs |
+| [#159](https://github.com/chrysaor/JayPay/issues/159) Load test | 0.10.0 | Move | 0.10.0 |
+| [#160](https://github.com/chrysaor/JayPay/issues/160) Failure drills | 0.10.0 | Move | 0.10.0 |
+| [#164](https://github.com/chrysaor/JayPay/issues/164) One reporting service | 0.10.0 | Move | 0.10.0, built in the Rust code |
+| [#166](https://github.com/chrysaor/JayPay/issues/166) Fewer synchronous membership checks | 0.10.0 | Move | 0.10.0, built in the Rust code |
+| [#190](https://github.com/chrysaor/JayPay/issues/190) Business metrics, a dashboard and alerts | 0.10.0 | Move | 0.10.0 |
+| [#202](https://github.com/chrysaor/JayPay/issues/202) Send alerts to Slack and Discord | 0.10.0 | Move | 0.10.0 |
+| [#250](https://github.com/chrysaor/JayPay/issues/250) A test shop | 0.11.0 | Move | 0.11.0 |
+| [#259](https://github.com/chrysaor/JayPay/issues/259) A security check of the running stack | 0.10.0 | Move | 0.10.0 |
+| [#262](https://github.com/chrysaor/JayPay/issues/262) A merchant API and an SDK | 0.11.0 | Move | 0.11.0 |
+| [#298](https://github.com/chrysaor/JayPay/issues/298) Judge a rollout with revgate | none | Move | Deferred by the owner to the Rust version |
+| [#312](https://github.com/chrysaor/JayPay/issues/312) Daily reconciliation against the bank statement | 0.10.0 | Move | 0.10.0, built in the Rust code |
+| [#313](https://github.com/chrysaor/JayPay/issues/313) Ledger adjustment with a second approver | 0.10.0 | Move | 0.10.0, built in the Rust code |
+| [#315](https://github.com/chrysaor/JayPay/issues/315) A settlement site | 0.10.0 | Move | 0.10.0, built in jaypay-rs |
+| [#316](https://github.com/chrysaor/JayPay/issues/316) ClickHouse reads payments and the ledger | 0.10.0 | Move | 0.10.0, built in jaypay-rs |
+| [#317](https://github.com/chrysaor/JayPay/issues/317) Exports of the settlement site | 0.10.0 | Move | 0.10.0, built in jaypay-rs |
+| [#325](https://github.com/chrysaor/JayPay/issues/325) Freeze the Java version | 0.10.0 | Close | Its last items are decision 0069, this list and the note in `README.md` |
+| [#354](https://github.com/chrysaor/JayPay/issues/354) Flow steps sent while Kafka restarts are lost | none | Move | Deferred by the owner to the Rust version |
+| [#358](https://github.com/chrysaor/JayPay/issues/358) Logs and traces of the Rust services | none | Move | Written for the Rust version |
