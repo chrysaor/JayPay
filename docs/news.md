@@ -4,9 +4,12 @@ What each release was about, newest first: the theme, the changes that matter, t
 
 ## In progress and next
 
-| Milestone | Theme | Issues |
-| --- | --- | --- |
-| 0.10.0 | The Rust version in its own repository, with the settlement site, the service boundaries, the ledger checks against the bank and the checks of a running stack | [#325](https://github.com/chrysaor/JayPay/issues/325), [#135](https://github.com/chrysaor/JayPay/issues/135), [#164](https://github.com/chrysaor/JayPay/issues/164), [#166](https://github.com/chrysaor/JayPay/issues/166), [#312](https://github.com/chrysaor/JayPay/issues/312), [#313](https://github.com/chrysaor/JayPay/issues/313), [#315](https://github.com/chrysaor/JayPay/issues/315), [#316](https://github.com/chrysaor/JayPay/issues/316), [#317](https://github.com/chrysaor/JayPay/issues/317), [#159](https://github.com/chrysaor/JayPay/issues/159), [#160](https://github.com/chrysaor/JayPay/issues/160), [#190](https://github.com/chrysaor/JayPay/issues/190), [#202](https://github.com/chrysaor/JayPay/issues/202), [#259](https://github.com/chrysaor/JayPay/issues/259) |
+The Java version is frozen at 0.9.0, see decision [0070](decisions/0070-java-version-frozen-and-continued-in-rust.md). The next milestones are built in [chrysaor/jaypay-rs](https://github.com/chrysaor/jaypay-rs), which takes over their issues. [handover.md](handover.md) lists where each open issue goes.
+
+| Milestone | Repository | Theme | Issues |
+| --- | --- | --- | --- |
+| 0.10.0 | jaypay-rs | The backend written again in Rust, with the settlement site, the service boundaries, the ledger checks against the bank and the checks of a running stack | [#135](https://github.com/chrysaor/JayPay/issues/135), [#164](https://github.com/chrysaor/JayPay/issues/164), [#166](https://github.com/chrysaor/JayPay/issues/166), [#312](https://github.com/chrysaor/JayPay/issues/312), [#313](https://github.com/chrysaor/JayPay/issues/313), [#315](https://github.com/chrysaor/JayPay/issues/315), [#316](https://github.com/chrysaor/JayPay/issues/316), [#317](https://github.com/chrysaor/JayPay/issues/317), [#159](https://github.com/chrysaor/JayPay/issues/159), [#160](https://github.com/chrysaor/JayPay/issues/160), [#190](https://github.com/chrysaor/JayPay/issues/190), [#202](https://github.com/chrysaor/JayPay/issues/202), [#259](https://github.com/chrysaor/JayPay/issues/259) |
+| 0.11.0 | jaypay-rs | A merchant checkout: a test shop that sends a purchase through a real payment and gets the result back | [#250](https://github.com/chrysaor/JayPay/issues/250), [#262](https://github.com/chrysaor/JayPay/issues/262) |
 
 The decisions that wait for the owner are listed under [Open decisions](decisions/README.md#open-decisions).
 

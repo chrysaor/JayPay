@@ -103,6 +103,7 @@ Keep it to one page. Leave out secrets, account values and request examples that
 | [0067](0067-staging-and-production-from-an-environment-repository.md) | Staging and production run the charts and values that a private environment repository pins | 0.9.0 | accepted | [#256](https://github.com/chrysaor/JayPay/issues/256) |
 | [0068](0068-promotion-pins-digests-and-records-their-checks.md) | A promotion pins each image by digest and lists the checks of the run that built it | 0.9.0 | accepted | [#322](https://github.com/chrysaor/JayPay/issues/322), [#323](https://github.com/chrysaor/JayPay/issues/323) |
 | [0069](0069-dependabot-is-off-while-the-java-version-is-frozen.md) | Dependabot is off while the Java version is frozen | 0.9.0 | accepted | [#373](https://github.com/chrysaor/JayPay/issues/373) |
+| [0070](0070-java-version-frozen-and-continued-in-rust.md) | The Java version is frozen at 0.9.0, and the backend is written again in Rust in jaypay-rs | 0.10.0 (unreleased) | accepted | [#325](https://github.com/chrysaor/JayPay/issues/325) |
 
 The release of each record comes from the changelog section that lists its PR, or from where the PR's merge falls between the release tags.
 
