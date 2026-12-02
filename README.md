@@ -5,7 +5,8 @@
 [![Release](https://img.shields.io/github/v/release/chrysaor/JayPay)](https://github.com/chrysaor/JayPay/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-> The Java version is frozen at [0.9.0](https://github.com/chrysaor/JayPay/releases/tag/v0.9.0). The backend is written again in Rust in [chrysaor/jaypay-rs](https://github.com/chrysaor/jaypay-rs), where the work continues. Decision [0069](docs/decisions/0070-java-version-frozen-and-continued-in-rust.md) says why, and [docs/handover.md](docs/handover.md) lists where each open issue goes.
+> [!IMPORTANT]
+> The Java version is frozen at [0.9.0](https://github.com/chrysaor/JayPay/releases/tag/v0.9.0). The backend is written again in Rust in [chrysaor/jaypay-rs](https://github.com/chrysaor/jaypay-rs), where the work continues. Decision [0069](docs/decisions/0070-java-version-frozen-and-continued-in-rust.md) says why, and [docs/handover.md](docs/handover.md) lists where each open issue goes. No feature, fix or dependency update is planned here.
 
 JayPay is a study project for a wallet-based payment service: members sign up, register a bank account, top up a wallet, send money and pay merchants, and a batch job settles the payments. The repository shows how to build that as Spring Boot services in a hexagonal layout and connect them with HTTP, Kafka and Axon Framework commands, events and sagas.
 
