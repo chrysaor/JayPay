@@ -5,6 +5,9 @@
 [![Release](https://img.shields.io/github/v/release/chrysaor/JayPay)](https://github.com/chrysaor/JayPay/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
+> [!IMPORTANT]
+> This repository is frozen. 0.9.0 is the last release of the Java version, and JayPay continues as a rewrite in Rust at [chrysaor/jaypay-rs](https://github.com/chrysaor/jaypay-rs). No feature, fix or dependency update is planned here.
+
 JayPay is a study project for a wallet-based payment service: members sign up, register a bank account, top up a wallet, send money and pay merchants, and a batch job settles the payments. The repository shows how to build that as Spring Boot services in a hexagonal layout and connect them with HTTP, Kafka and Axon Framework commands, events and sagas.
 
 Around the services it ships two React sites and a partner test site behind one gateway, a Docker Compose stack and a local Kubernetes cluster that run the same workloads, logs, traces and metrics for every service, and one `make` gate that CI runs. The project started in 2023 and was rebuilt on Java 25 and Spring Boot 4. The documents from before the rebuild are in [docs/legacy](docs/legacy/README.md).
